@@ -141,10 +141,21 @@ mapping it.
 Before editing code or changing repository state, inspect at least:
 
 - whether the working directory is a Git repository;
+- whether the repository has an established baseline commit;
 - the current branch or detached-HEAD state;
 - the working tree and index status;
 - relevant local and remote branch information when available;
-- the likely base branch and whether it is unambiguous from repository context.
+- the likely base branch, whether it is usable, and whether it is unambiguous
+  from repository context.
+
+Git initialization and baseline establishment are outside this skill. Do not
+run `git init` or create an initial or baseline commit as part of slice
+implementation. The base branch name is project-specific; do not assume or
+hard-code any specific base branch name.
+
+If the repository has no established baseline commit or no usable base branch,
+STOP and ask the user to establish the baseline outside this skill before
+continuing.
 
 Do not stash, discard, overwrite, move, or absorb existing changes merely to
 start the slice.
@@ -165,7 +176,17 @@ deciding. Include the ambiguity in the approval gate.
 
 ## 6. Mandatory pre-code implementation preview
 
-After reading the context, inspecting relevant code and tests, mapping the
+During inspection and preparation, resolve STOP conditions before presenting
+the implementation preview. If one or more unresolved material decisions are
+found, do not bundle them into the preview for implementation approval. STOP
+the affected work and resolve material decisions one at a time under the
+material-decision rules. After each resolution, reload or re-evaluate any
+implementation boundary, acceptance-criteria mapping, authority, Git plan, or
+other context that the decision could have changed.
+
+Apply the same pre-preview requirement to authoritative conflicts. Only after
+there are no unresolved material decisions or authoritative conflicts, and
+after reading the context, inspecting relevant code and tests, mapping the
 acceptance criteria, and inspecting Git state, present a concise preview before
 the first code edit or branch mutation.
 
@@ -210,9 +231,11 @@ The preview must contain:
 
 ### Material issues
 
-- unresolved material decisions, authoritative conflicts, or substantial
-  out-of-slice prerequisites, if any;
-- otherwise state `None found`.
+- explicitly state `Material issues: None` or an equivalent unambiguous clean
+  status. An unresolved material decision or authoritative conflict must have
+  been handled before this preview rather than included here for approval.
+- report substantial out-of-slice prerequisites separately when they prevent a
+  clean preview, following the applicable STOP rule.
 
 End with an explicit request for approval to proceed with this implementation.
 
@@ -221,6 +244,11 @@ End with an explicit request for approval to proceed with this implementation.
 Do not create or switch branches, edit code, generate migrations, install or
 update dependencies, format files, or otherwise mutate the project before the
 user explicitly approves the preview.
+
+The implementation approval gate is not a mechanism for approving unresolved
+material decisions or authoritative conflicts. Resolve those issues first,
+re-evaluate the implementation context, and only then present the final preview
+for approval to begin code changes.
 
 A request to use this skill or implement the slice is not itself approval of
 the preview. Approval must follow the preview and apply to the proposed
@@ -302,6 +330,14 @@ Do not classify a choice as material merely because it involves an endpoint,
 DTO, route, database, framework, component, or many lines of code. Conversely,
 a one-line choice can be material if its consequences cross these boundaries.
 
+Environment availability does not establish a project decision. An installed
+SDK, runtime, database, tool, package version, or other locally available
+technology is evidence only of the current environment, not authorization to
+select it as a project standard. If that selection is not already established
+by an authoritative project source and could have cross-slice, architectural,
+compatibility, persistence, deployment, security, public-contract, or other
+material consequences, treat it as an unresolved material decision and STOP.
+
 ## 11. STOP rules
 
 STOP only the affected implementation path when one of the following conditions
@@ -310,9 +346,12 @@ answer merely to keep moving.
 
 ### Unresolved material decision
 
-STOP when implementation reveals a material choice not established by the
-approved slice, confirmed design, applicable instructions, existing binding
-contract, or explicit user decision.
+STOP when inspection, preparation, or implementation reveals a material choice
+not established by the approved slice, confirmed design, applicable
+instructions, existing binding contract, or explicit user decision. When
+several material decisions are unresolved, resolve them one at a time and
+re-evaluate the affected implementation boundary and context after each
+resolution.
 
 Report:
 
