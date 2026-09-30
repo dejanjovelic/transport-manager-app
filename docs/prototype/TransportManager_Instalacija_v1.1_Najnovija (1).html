@@ -1,0 +1,2450 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TransportManager - Samostalna Offline Instalacija</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              customDark: '#0f141c',
+              customPanel: '#141b24',
+              sky: {
+                50: '#f0f9ff',
+                150: '#e0f2fe',
+                200: '#bae6fd',
+                500: '#3b82f6',
+                600: '#2563eb',
+                700: '#1d4ed8',
+              }
+            }
+          }
+        }
+      }
+    </script>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+      body {
+        font-family: 'Inter', sans-serif;
+        background-color: #f8fafc;
+      }
+      .font-mono-custom {
+        font-family: 'JetBrains Mono', monospace;
+      }
+      .animate-fade-in {
+        animation: fadeIn 0.25s ease-out forwards;
+      }
+      .animate-slide-up {
+        animation: slideUp 0.25s ease-out forwards;
+      }
+      @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes slideUp {
+        from { transform: translateY(8px); opacity: 0; }
+        to { transform: translateY(0); opacity: 1; }
+      }
+      @media print {
+        .print\:hidden { display: none !important; }
+        body { background-color: #ffffff !important; color: #000000 !important; }
+        #printable-report-sheet { border: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; color: #000000 !important; }
+      }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-600 min-h-screen flex flex-col font-sans select-none">
+
+    <!-- BANER ZA SINHRONIZACIJU PODATAKA -->
+    <div id="data-sync-banner" class="bg-sky-50 border-b border-sky-200 px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between text-xs text-sky-800 gap-3 animate-fade-in hidden print:hidden">
+        <div class="flex items-center gap-2">
+            <i data-lucide="upload-cloud" class="w-4 h-4 text-sky-600 animate-bounce"></i>
+            <span>
+                <strong>Pronađeni su novi podaci u preuzetom programu!</strong> 
+                Podaci u preuzetom fajlu se razlikuju od onih koji su trenutno sačuvani u vašem pretraživaču.
+            </span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+            <button onclick="overwriteWithInjectedData()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-md transition-all cursor-pointer text-[11px]">
+                Učitaj preuzete podatke
+            </button>
+            <button onclick="dismissSyncBanner()" class="px-3 py-1.5 bg-sky-100 hover:bg-sky-200 text-sky-700 font-bold rounded-md transition-all cursor-pointer text-[11px]">
+                Zadrži trenutne
+            </button>
+        </div>
+    </div>
+
+    <!-- ZAGLAVLJE PROGRAMA -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-40 px-6 py-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 shadow-sm print:hidden">
+        <div class="flex items-center justify-between xl:justify-start gap-4">
+            <div class="flex items-center gap-3">
+                <div class="p-2 bg-gradient-to-tr from-sky-500 to-blue-500 rounded-lg shadow-sm shadow-sky-500/10">
+                    <i data-lucide="truck" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-md font-bold text-slate-800 tracking-wide uppercase">TransportManager</h1>
+                    <p class="text-[10px] text-emerald-600 font-sans flex items-center gap-1.5 mt-0.5 leading-none">
+                        <span class="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse inline-block"></span>
+                        Kompletan program (Samostalna Licenca)
+                    </p>
+                </div>
+            </div>
+            
+            <!-- Sistem Debug dugme za offline verziju -->
+            <button onclick="openDebugModal()" class="xl:hidden flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-bold rounded-lg text-[10px] transition-all">
+                <i data-lucide="wrench" class="w-3 h-3"></i>
+                <span>Debug</span>
+            </button>
+        </div>
+
+        <nav class="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+            <button onclick="switchTab('dashboard')" id="tab-dashboard" class="flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold bg-sky-500 text-white shadow-sm transition-all">
+                <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>
+                <span>Glavni Panel</span>
+            </button>
+            <button onclick="switchTab('vehicles')" id="tab-vehicles" class="flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-all">
+                <i data-lucide="truck" class="w-3.5 h-3.5"></i>
+                <span>Kamioni</span>
+            </button>
+            <button onclick="switchTab('routes')" id="tab-routes" class="flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-all">
+                <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+                <span>Evidencija Tura</span>
+            </button>
+            <button onclick="switchTab('expenses')" id="tab-expenses" class="flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-all">
+                <i data-lucide="credit-card" class="w-3.5 h-3.5"></i>
+                <span>Troškovi</span>
+            </button>
+            <button onclick="switchTab('analysis')" id="tab-analysis" class="flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-all">
+                <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+                <span>Analiza Vozila</span>
+            </button>
+            <button onclick="switchTab('reports')" id="tab-reports" class="flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-all">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                <span>Izveštaji</span>
+            </button>
+            <button onclick="switchTab('salaries')" id="tab-salaries" class="flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-all">
+                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                <span>Obračun Plata</span>
+            </button>
+        </nav>
+
+        <div class="flex items-center justify-between xl:justify-end gap-4">
+            <!-- Sistem Debug dugme za desktop rezolucije -->
+            <button onclick="openDebugModal()" class="hidden xl:flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-bold rounded-lg text-xs transition-all cursor-pointer">
+                <i data-lucide="wrench" class="w-3.5 h-3.5 animate-pulse"></i>
+                <span>Sistem Debug</span>
+            </button>
+
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-full bg-sky-50 flex items-center justify-center border border-sky-100 text-sky-600 font-bold text-xs font-mono">
+                    LO
+                </div>
+                <div>
+                    <div class="text-xs font-semibold text-slate-700">Lokalni Administrator</div>
+                    <div class="text-[9.5px] text-slate-500 font-medium">Lokalni Računar (Offline)</div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN APP WRAPPER -->
+    <main class="flex-1 p-6 md:p-8 space-y-6 max-w-7xl mx-auto w-full">
+        
+        <!-- 1. GLAVNI PANEL (TAB-1) -->
+        <section id="section-dashboard" class="space-y-6 animate-fade-in">
+            <div class="border-b border-slate-200 pb-5">
+                <h2 class="text-xl font-bold text-slate-800 tracking-tight">GLAVNI PANEL</h2>
+                <p class="text-xs text-slate-500 mt-1">Zbirni finansijski pregled i analiza operacija transportnog tima.</p>
+            </div>
+
+            <!-- METRIKE -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between hover:border-slate-300 transition-all">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold text-slate-450 block tracking-wider uppercase">Ukupni Prihod</span>
+                        <div class="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg">
+                            <i data-lucide="trending-up" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <p id="stat-prihod" class="text-2xl font-bold text-emerald-600 font-mono-custom">0 RSD</p>
+                        <p class="text-[11px] text-slate-400 mt-1">Sabirni rezultat tura</p>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between hover:border-slate-300 transition-all">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold text-slate-450 block tracking-wider uppercase">Ukupni Troškovi</span>
+                        <div class="p-1.5 bg-rose-50 text-rose-600 rounded-lg">
+                            <i data-lucide="credit-card" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <p id="stat-troskovi" class="text-2xl font-bold text-rose-600 font-mono-custom">0 RSD</p>
+                        <p class="text-[11px] text-slate-400 mt-1">Svi evidentirani rashodi i troškovi</p>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between hover:border-slate-300 transition-all">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold text-slate-450 block tracking-wider uppercase">Neto Profit</span>
+                        <div class="p-1.5 bg-sky-50 text-sky-600 rounded-lg">
+                            <i data-lucide="dollar-sign" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <p id="stat-profit" class="text-2xl font-bold text-sky-600 font-mono-custom">0 RSD</p>
+                        <p class="text-[11px] text-slate-400 mt-1">Neto zarada tima</p>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between hover:border-slate-300 transition-all">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold text-slate-450 block tracking-wider uppercase">Broj Tura</span>
+                        <div class="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg">
+                            <i data-lucide="compass" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <p id="stat-ture" class="text-2xl font-bold text-slate-700 font-mono-custom">0</p>
+                        <p class="text-[11px] text-slate-400 mt-1">Završeni radni nalozi</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TABELA POSLEDNJIH AKTIVNOSTI -->
+            <div class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-800 uppercase tracking-wider">Pregled Poslednjih Aktivnosti</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Poslednje dodate rute i tura u sistemu.</p>
+                    </div>
+                    <span class="text-xs text-sky-600 font-bold hover:underline cursor-pointer" onclick="switchTab('routes')">Vidi sve</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase tracking-widest text-[9px]">
+                                <th class="px-4 py-3">Datum</th>
+                                <th class="px-4 py-3">Vozač</th>
+                                <th class="px-4 py-3">Relacija / Dionica</th>
+                                <th class="px-4 py-3 text-right">Prihod</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dashboard-recent-rows" class="divide-y divide-slate-200">
+                            <!-- Popunjava JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. VOZNI PARK (TAB-2) -->
+        <section id="section-vehicles" class="space-y-6 hidden animate-fade-in">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800 tracking-tight">VOZNI PARK (FLOTA)</h2>
+                    <p class="text-xs text-slate-500 mt-1">Upravljajte kamionima u vašoj transportnoj floti.</p>
+                </div>
+                <button onclick="openVehicleModal()" class="bg-sky-500 hover:bg-sky-600 text-white font-bold py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 text-xs transition-all shadow-sm cursor-pointer">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Novi Kamion</span>
+                </button>
+            </div>
+
+            <!-- Pretraga i Filter -->
+            <div class="flex flex-col md:flex-row gap-3">
+                <div class="relative max-w-md w-full">
+                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-450">
+                        <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                    </span>
+                    <input id="vehicle-search" oninput="renderVehiclesTab()" type="text" placeholder="Pretraži kamione..." class="w-full bg-white border border-slate-200 rounded-lg py-2.5 pl-9 pr-4 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500 transition-all font-sans shadow-sm">
+                </div>
+                <select id="vehicle-filter-status" onchange="renderVehiclesTab()" class="bg-slate-50 border border-slate-200 text-xs text-slate-700 rounded-lg px-3 py-2 cursor-pointer font-semibold focus:outline-none focus:ring-1 focus:ring-sky-500/30">
+                    <option value="all">Svi Statusi</option>
+                    <option value="Aktivno">Aktivno</option>
+                    <option value="Slobodno">Slobodno</option>
+                    <option value="Na Servisu">Na Servisu</option>
+                </select>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 border-b border-slate-200 font-bold uppercase tracking-widest text-[9px]">
+                                <th class="px-5 py-4">Kamion</th>
+                                <th class="px-5 py-4">Registarska oznaka</th>
+                                <th class="px-5 py-4">Status</th>
+                                <th class="px-5 py-4 text-right">Pređeni kilometri</th>
+                                <th class="px-5 py-4 text-right">Prosečna Potrošnja</th>
+                                <th class="px-5 py-4 text-center w-36">Akcije</th>
+                            </tr>
+                        </thead>
+                        <tbody id="vehicles-table-tbody" class="divide-y divide-slate-200 text-slate-700">
+                            <!-- Popunjava JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. EVIDENCIJA TURA (TAB-3) -->
+        <section id="section-routes" class="space-y-6 hidden animate-fade-in">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800 tracking-tight">EVIDENCIJA TURA</h2>
+                    <p class="text-xs text-slate-500 mt-1">Unosite i brišite obavljene relacije. Svi proračuni se trenutno ažuriraju.</p>
+                </div>
+                <button onclick="openRouteModal()" class="bg-sky-500 hover:bg-sky-600 text-white font-bold py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 text-xs transition-all shadow-sm cursor-pointer">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Nova Tura</span>
+                </button>
+            </div>
+
+            <!-- Pretraga rute -->
+            <div class="max-w-md">
+                <div class="relative">
+                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-450">
+                        <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                    </span>
+                    <input id="route-search" oninput="renderRoutes()" type="text" placeholder="Pretraži po vozaču ili relaciji..." class="w-full bg-white border border-slate-200 rounded-lg py-2.5 pl-9 pr-4 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500 transition-all font-sans shadow-sm">
+                </div>
+            </div>
+
+            <!-- Bulk actions za tura u standalone verziji -->
+            <div id="route-bulk-actions-bar" class="hidden p-3 bg-rose-50 border border-rose-200 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 font-sans">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 bg-rose-500 rounded-full animate-ping"></span>
+                    <span class="text-xs font-bold text-rose-800">
+                        Čekirano: <span id="route-bulk-count" class="font-mono text-sm">0</span> tura za brisanje
+                    </span>
+                </div>
+                <button onclick="deleteSelectedRoutes()" class="bg-rose-600 hover:bg-rose-700 text-white font-bold py-1.5 px-4 rounded-lg flex items-center justify-center gap-1.5 text-xs transition-all shadow-md cursor-pointer">
+                    <span>Obriši čekirane ture</span>
+                </button>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 border-b border-slate-200 font-bold uppercase tracking-widest text-[9px]">
+                                <th class="px-4 py-4 w-12 text-center select-none">
+                                    <input id="checkbox-select-all-routes-standalone" type="checkbox" onchange="toggleSelectAllRoutes()" class="rounded border-slate-300 text-sky-500 focus:ring-sky-500 cursor-pointer w-4 h-4">
+                                </th>
+                                <th class="px-5 py-4">Datum</th>
+                                <th class="px-5 py-4">Vozilo / Kamion</th>
+                                <th class="px-5 py-4">Vozač</th>
+                                <th class="px-5 py-4">Relacija</th>
+                                <th class="px-5 py-4 text-right">Cena Prevoza (EUR / RSD)</th>
+                                <th class="px-5 py-4 text-right">Kilometraža (km)</th>
+                                <th class="px-5 py-4 text-center w-28">Akcije</th>
+                            </tr>
+                        </thead>
+                        <tbody id="routes-table-tbody" class="divide-y divide-slate-200 text-slate-700">
+                            <!-- Popunjava JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. EVIDENCIJA TROŠKOVA (TAB-4) -->
+        <section id="section-expenses" class="space-y-6 hidden animate-fade-in">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800 tracking-tight">EVIDENCIJA TROŠKOVA &amp; RASHODA</h2>
+                    <p class="text-xs text-slate-500 mt-1">Unosite i pratite sve rashode goriva, servisa, putarina i ostalih troškova.</p>
+                </div>
+                <button onclick="openExpenseModal()" class="bg-rose-500 hover:bg-rose-600 text-white font-bold py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 text-xs transition-all shadow-sm cursor-pointer">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Dodaj Trošak</span>
+                </button>
+            </div>
+
+            <!-- Pretraga i Filter po kategoriji -->
+            <div class="flex flex-col md:flex-row gap-3">
+                <div class="relative max-w-md w-full">
+                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-450">
+                        <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                    </span>
+                    <input id="expense-search" oninput="renderExpensesTab()" type="text" placeholder="Pretraži po opisu ili fakturi..." class="w-full bg-white border border-slate-200 rounded-lg py-2.5 pl-9 pr-4 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500 transition-all font-sans shadow-sm">
+                </div>
+                <select id="expense-filter-cat" onchange="renderExpensesTab()" class="bg-slate-50 border border-slate-200 text-xs text-slate-700 rounded-lg px-3 py-2 cursor-pointer font-semibold focus:outline-none focus:ring-1 focus:ring-sky-500/30">
+                    <option value="all">Sve Kategorije</option>
+                    <option value="Gorivo">Gorivo</option>
+                    <option value="Servis">Servis</option>
+                    <option value="Putarine">Putarine</option>
+                    <option value="Ostalo">Ostalo</option>
+                </select>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 border-b border-slate-200 font-bold uppercase tracking-widest text-[9px]">
+                                <th class="px-5 py-4">Datum</th>
+                                <th class="px-5 py-4">Kamion</th>
+                                <th class="px-5 py-4">Kategorija</th>
+                                <th class="px-5 py-4">Opis / Svrha troška</th>
+                                <th class="px-5 py-4">Broj Fakture</th>
+                                <th class="px-5 py-4 text-right">Iznos (RSD)</th>
+                                <th class="px-5 py-4 text-center w-20">Ukloni</th>
+                            </tr>
+                        </thead>
+                        <tbody id="expenses-table-tbody" class="divide-y divide-slate-200 text-slate-700">
+                            <!-- Popunjava JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. ANALIZA VOZILA (TAB-5) -->
+        <section id="section-analysis" class="space-y-6 hidden animate-fade-in">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800 tracking-tight">ANALIZA PO VOZILIMA</h2>
+                    <p class="text-xs text-slate-500 mt-1">Selektujte pojedinačni kamion da biste pregledali tehničke podatke i izdvojene troškove.</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                <!-- Bočna lista vozila -->
+                <div class="space-y-2">
+                    <h3 class="text-[9.5px] font-bold text-slate-400 uppercase tracking-widest mb-3">Izaberite Vozilo</h3>
+                    <div id="analysis-vehicles-list" class="space-y-1.5 max-h-[300px] lg:max-h-none overflow-y-auto pr-1">
+                        <!-- Popunjava JS -->
+                    </div>
+                </div>
+
+                <!-- Centralni detalji i troškovi -->
+                <div class="lg:col-span-3 space-y-6">
+                    <!-- Tehnička kartica -->
+                    <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                            <span class="text-[9px] uppercase font-bold text-slate-400 tracking-wider">Odabrano Vozilo</span>
+                            <h4 id="analysis-chosen-title" class="text-md font-bold text-slate-800 mt-1"></h4>
+                            <span id="analysis-chosen-plate" class="text-xs font-mono text-slate-600 mt-1 inline-block px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50"></span>
+                        </div>
+                        <div>
+                            <span class="text-[9px] uppercase font-bold text-slate-400 tracking-wider">Pređena kilometraža</span>
+                            <p id="analysis-chosen-km" class="text-md font-bold text-slate-800 mt-1 font-mono-custom">0 km</p>
+                        </div>
+                        <div>
+                            <span class="text-[9px] uppercase font-bold text-slate-400 tracking-wider">Potrošnja goriva</span>
+                            <p id="analysis-chosen-fuel" class="text-md font-bold text-slate-800 mt-1 font-mono-custom">0 L/100 km</p>
+                        </div>
+                    </div>
+
+                    <!-- Lista evidentiranih troškova -->
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                            <h3 class="text-[10px] font-bold text-slate-800 uppercase tracking-widest">EVIDENCIJA RASHODA ZA SELEKTOVANI KAMION</h3>
+                            <span id="analysis-expenses-count" class="text-[9px] bg-red-50 text-red-600 px-2 py-0.5 rounded font-semibold font-mono">0 troškova</span>
+                        </div>
+
+                        <div class="overflow-x-auto text-xs">
+                            <table class="w-full text-left text-xs">
+                                <thead>
+                                    <tr class="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase tracking-widest text-[9px]">
+                                        <th class="px-4 py-3">Datum</th>
+                                        <th class="px-4 py-3">Kategorija</th>
+                                        <th class="px-4 py-3">Opis troška</th>
+                                        <th class="px-4 py-3 text-right">Iznos (RSD)</th>
+                                        <th class="px-4 py-3 text-center w-16">Ukloni</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="analysis-expenses-tbody" class="divide-y divide-slate-200 text-slate-700">
+                                    <!-- Popunjava JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. IZVEŠTAJI (TAB-6) PRINT VIEW -->
+        <section id="section-reports" class="space-y-6 hidden animate-fade-in">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5 print:hidden">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800 tracking-tight">IZVEŠTAJI KAMIONA</h2>
+                    <p class="text-xs text-slate-500 mt-1">Generišite službenu specifikaciju i štampajte rezime rada za svako pojedinačno vozilo.</p>
+                </div>
+                <div class="flex items-center gap-3">
+                    <select id="report-vehicle-dropdown" onchange="renderReport()" class="bg-slate-50 border border-slate-200 text-xs text-slate-750 rounded-lg px-3 py-2 cursor-pointer font-semibold focus:outline-none">
+                        <!-- Popunjava JS -->
+                    </select>
+                    <button onclick="window.print()" class="bg-sky-500 hover:bg-sky-600 text-white font-bold py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 text-xs transition-all shadow-sm cursor-pointer">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Štampaj Izveštaj</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- LIST ZA ŠTAMPU - SLIČNO KAO NA RADNOM EKRANU -->
+            <article id="printable-report-sheet" class="max-w-4xl mx-auto bg-white border border-slate-200 rounded-xl shadow-sm p-8 md:p-12 relative overflow-hidden animate-slide-up print:bg-white print:text-black">
+                
+                <!-- Glava službenog izveštaja -->
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b-2 border-slate-200 pb-6 mb-8 print:border-black">
+                    <div>
+                        <div class="text-[9px] font-bold tracking-widest text-sky-600 uppercase leading-none print:text-black">Službeni Izveštaj transporta</div>
+                        <h1 id="rep-vehicle-title" class="text-2xl font-black text-slate-800 tracking-tight mt-1 print:text-black">Izveštaj o Kamionu</h1>
+                        <p class="text-xs text-slate-500 font-mono mt-1 print:text-slate-500">Svi podaci zabeleženi u lokalnoj bazi preduzeća.</p>
+                    </div>
+                    <div class="text-right">
+                        <span id="rep-vehicle-plate" class="text-lg font-mono font-black border-2 border-slate-200 px-3 py-1 rounded inline-block bg-slate-50 text-slate-800 print:text-black print:border-black"></span>
+                        <p class="text-[9px] text-slate-500 mt-1 uppercase font-semibold leading-none print:text-black">Registarska Tablica</p>
+                    </div>
+                </div>
+
+                <!-- Mini metrički pokazatelji u izveštaju -->
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8 border-b border-slate-200 pb-6 print:border-black">
+                    <div>
+                        <span class="text-[9px] text-slate-400 uppercase font-bold tracking-wider block">Ukupni Prihod</span>
+                        <p id="rep-total-prihod" class="text-md font-bold text-emerald-600 font-mono-custom print:text-black">0 RSD</p>
+                    </div>
+                    <div>
+                        <span class="text-[9px] text-slate-400 uppercase font-bold tracking-wider block">Ukupni Troškovi</span>
+                        <p id="rep-total-troskovi" class="text-md font-bold text-rose-600 font-mono-custom print:text-black">0 RSD</p>
+                    </div>
+                    <div>
+                        <span class="text-[9px] text-slate-400 uppercase font-bold tracking-wider block">Neto Profit</span>
+                        <p id="rep-total-profit" class="text-md font-bold text-sky-600 font-mono-custom print:text-black">0 RSD</p>
+                    </div>
+                    <div>
+                        <span class="text-[9px] text-slate-400 uppercase font-bold tracking-wider block">Kilometraža</span>
+                        <p id="rep-total-km" class="text-md font-bold text-slate-800 font-mono-custom print:text-black">0 km</p>
+                    </div>
+                </div>
+
+                <!-- Tabela obavljenih vožnji -->
+                <div class="space-y-3 mb-6">
+                    <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider print:text-black">Radni Nalozi / Ture Kamiona</h3>
+                    <div class="border border-slate-200 rounded-lg overflow-hidden print:border-black">
+                        <table class="w-full text-left text-[11px]">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase print:bg-slate-100 print:text-black print:border-black">
+                                    <th class="px-4 py-2">Datum</th>
+                                    <th class="px-4 py-2">Vozač</th>
+                                    <th class="px-4 py-2">Relacija dionice</th>
+                                    <th class="px-4 py-2 text-right font-semibold">Zarada</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rep-routes-tbody" class="divide-y divide-slate-200 text-slate-600 print:text-black print:divide-black">
+                                <!-- Popunjava JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Tabela troškova -->
+                <div class="space-y-3">
+                    <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider print:text-black">Evidentirani Rashodi / Troškovi</h3>
+                    <div class="border border-slate-200 rounded-lg overflow-hidden print:border-black">
+                        <table class="w-full text-left text-[11px]">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 uppercase print:bg-slate-100 print:text-black print:border-black">
+                                    <th class="px-4 py-2">Datum</th>
+                                    <th class="px-4 py-2">Kategorija</th>
+                                    <th class="px-4 py-2">Opis troška</th>
+                                    <th class="px-4 py-2 text-right font-semibold">Iznos</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rep-expenses-tbody" class="divide-y divide-slate-200 text-slate-600 print:text-black print:divide-black">
+                                <!-- Popunjava JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="mt-12 pt-6 border-t border-slate-200 flex justify-between text-[10px] text-slate-400 print:text-black print:border-black">
+                    <p>Izdao: TransportManager Lokalni Sistem</p>
+                    <p>Status: Samostalna offline licenca</p>
+                </div>
+            </article>
+        </section>
+
+        <!-- 7. OBRAČUN PLATA (TAB-7) -->
+        <section id="section-salaries" class="space-y-6 hidden animate-fade-in text-xs text-slate-600">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5 print:hidden">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800 tracking-tight flex items-center gap-2">
+                        <i data-lucide="coins" class="text-sky-500 w-6 h-6"></i>
+                        Obračun Plata Vozača
+                    </h2>
+                    <p class="text-xs text-slate-500 mt-1">Obračun plata po realizaciji tura, dnevnica i plaćanja noćenja.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex flex-col">
+                        <label class="text-[10px] font-bold text-slate-400 uppercase mb-1">Izaberi Vozača</label>
+                        <select id="salary-driver-dropdown" onchange="renderSalariesTab()" class="bg-white border border-slate-200 text-xs font-bold text-slate-750 rounded-lg px-3 py-2 cursor-pointer focus:outline-none focus:border-sky-500 min-w-[180px]">
+                            <!-- Popunjava JS -->
+                        </select>
+                    </div>
+                    <div class="flex flex-col">
+                        <label class="text-[10px] font-bold text-slate-400 uppercase mb-1">Mesec obračuna</label>
+                        <input id="salary-month-input" type="month" onchange="renderSalariesTab()" class="bg-white border border-slate-200 text-xs font-bold text-slate-750 rounded-lg px-3 py-1.5 cursor-pointer focus:outline-none focus:border-sky-500">
+                    </div>
+                    <button onclick="window.print()" class="bg-sky-500 hover:bg-sky-600 text-white border border-slate-200 font-bold py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 text-xs transition-all shadow-sm cursor-pointer mt-4">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Štampaj Obračun</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- PRINT BANNER (Samo za štampu) -->
+            <div class="hidden print:block mb-8 bg-white border border-slate-300 p-6 rounded-lg text-slate-900">
+                <div class="flex justify-between items-start border-b pb-4 border-slate-200">
+                    <div>
+                        <h1 class="text-xl font-bold uppercase tracking-wider">TRANSPORT MANAGER</h1>
+                        <p class="text-xs text-slate-500 mt-1">Službena evidencija i obračun rada vozača</p>
+                    </div>
+                    <div class="text-right text-xs">
+                        <p class="font-bold text-slate-800">Datum obračuna: <span id="print-salary-calc-date"></span></p>
+                        <p class="text-slate-500">Mesec rada: <span id="print-salary-work-month"></span></p>
+                    </div>
+                </div>
+                <div class="mt-4 grid grid-cols-2 gap-4 text-xs">
+                    <div>
+                        <p class="text-slate-500 uppercase font-bold tracking-wider text-[10px]">Vozač:</p>
+                        <p id="print-salary-driver-name" class="text-base font-bold text-slate-800"></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CONTENT SPLIT -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- LEVA STRANA: STATS & PODRAZUMEVANE CENE -->
+                <div class="lg:col-span-1 space-y-6 print:col-span-3 print:grid print:grid-cols-3 print:gap-4 print:space-y-0">
+                    <!-- Kartica: Za isplatu -->
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center justify-between relative overflow-hidden print:border-slate-300">
+                        <div class="space-y-1 z-10">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Za Isplatu (Dnevnice + Noćenja)</span>
+                            <h3 id="salary-total-pay" class="text-lg font-black text-sky-600 font-mono">0 RSD</h3>
+                            <p class="text-[10px] text-slate-500">Ukupan iznos za odabrani period.</p>
+                        </div>
+                    </div>
+
+                    <!-- Kartica: Dnevnice -->
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center justify-between relative overflow-hidden print:border-slate-300">
+                        <div class="space-y-1">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Zarada od Tura (Dnevnice)</span>
+                            <h4 id="salary-dnevnice-pay" class="text-md font-bold text-slate-800 font-mono">0 RSD</h4>
+                            <p id="salary-dnevnice-meta" class="text-[10px] text-slate-500">Realizovano 0 tura (0 km).</p>
+                        </div>
+                    </div>
+
+                    <!-- Kartica: Noćenje -->
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center justify-between relative overflow-hidden print:border-slate-300">
+                        <div class="space-y-1">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Isplaćeno Noćenje Vozaču</span>
+                            <h4 id="salary-nocenja-pay" class="text-md font-bold text-slate-800 font-mono">0 RSD</h4>
+                            <p class="text-[10px] text-slate-500">Troškovi hotelskog ili kabinskog smeštaja.</p>
+                        </div>
+                    </div>
+
+                    <!-- BRZO PODEŠAVANJE PODRAZUMEVANIH CENA (Samo online, skriveno pri štampi) -->
+                    <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4 print:hidden">
+                        <div class="flex items-center gap-2 border-b border-slate-150 pb-2.5">
+                            <i data-lucide="settings" class="w-4 h-4 text-slate-400"></i>
+                            <h4 class="font-bold text-slate-800 text-[10px] uppercase tracking-wider">Konfiguracija Dnevnica (RSD)</h4>
+                        </div>
+                        <div class="space-y-3 text-xs">
+                            <div class="space-y-1">
+                                <label class="text-[10px] font-semibold text-slate-500 block">Ruma, Šabac, Morović</label>
+                                <div class="relative">
+                                    <input type="number" id="offline-rate-ruma" class="w-full bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-xs text-slate-800 font-mono outline-none focus:border-sky-500" min="0" oninput="saveDefaultRatesOffline()">
+                                    <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">RSD</span>
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[10px] font-semibold text-slate-500 block">Bor</label>
+                                <div class="relative">
+                                    <input type="number" id="offline-rate-bor" class="w-full bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-xs text-slate-800 font-mono outline-none focus:border-sky-500" min="0" oninput="saveDefaultRatesOffline()">
+                                    <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">RSD</span>
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[10px] font-semibold text-slate-500 block">Ostale relacije</label>
+                                <div class="relative">
+                                    <input type="number" id="offline-rate-ostalo" class="w-full bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-xs text-slate-800 font-mono outline-none focus:border-sky-500" min="0" oninput="saveDefaultRatesOffline()">
+                                    <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">RSD</span>
+                                </div>
+                            </div>
+                            <p class="text-[9px] text-slate-400 italic">Promene cena se odmah primenjuju na sve obračune i čuvaju u pretraživaču.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DESNA STRANA: TABELA REALIZACIJA -->
+                <div class="lg:col-span-2 space-y-4 print:col-span-3">
+                    <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs print:border-slate-300">
+                        <div class="px-5 py-4 border-b border-slate-150 bg-slate-50/50 flex items-center justify-between print:bg-white">
+                            <span class="text-[10px] font-black text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                                <i data-lucide="file-text" class="w-4 h-4 text-slate-400"></i>
+                                Realizovane Ture (<span id="salary-routes-count">0</span>)
+                            </span>
+                            <span id="salary-month-header-label" class="text-[10.5px] font-bold text-slate-400 font-mono font-bold">Sve</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider border-b border-slate-150 print:bg-white">
+                                        <th class="px-4 py-3">Datum</th>
+                                        <th class="px-4 py-3">Relacija (Ruta)</th>
+                                        <th class="px-4 py-3 text-right">Km</th>
+                                        <th class="px-4 py-3 text-right">Dnevnica</th>
+                                        <th class="px-4 py-3 text-right">Noćenje</th>
+                                        <th class="px-4 py-3 text-right">Ukupno</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="salary-routes-tbody" class="divide-y divide-slate-100 text-[11px] text-slate-600">
+                                    <!-- Popunjava JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- REKVIZIT POTPISA (Samo za štampu) -->
+                    <div class="hidden print:block mt-16 pt-8 border-t border-dashed border-slate-300">
+                        <div class="flex justify-between text-xs text-slate-700">
+                            <div class="text-center w-48">
+                                <div class="border-b border-slate-400 h-10 w-full mb-1"></div>
+                                <p>Obračun sastavio</p>
+                            </div>
+                            <div class="text-center w-48">
+                                <div class="border-b border-slate-400 h-10 w-full mb-1"></div>
+                                <p>Potpis vozača</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 1. MODAL ZA DODAVANJE NOVOG KAMIONA -->
+    <div id="vehicle-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50 print:hidden">
+        <div class="bg-white border border-slate-200 w-full max-w-sm rounded-xl shadow-2xl overflow-hidden animate-slide-up text-slate-600">
+            <div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase">
+                    <i data-lucide="plus" class="w-4 h-4 text-sky-500"></i> Dodaj Novi Kamion
+                </h3>
+                <button onclick="closeVehicleModal()" class="text-slate-400 hover:text-slate-800 font-bold text-lg cursor-pointer">&times;</button>
+            </div>
+            <form id="vehicle-form" onsubmit="saveVehicle(event)" class="p-5 space-y-4 text-xs">
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Naziv kamiona (Model)</label>
+                    <input type="text" id="vform-naziv" required placeholder="Npr. Scania R450" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Registarska Tablica</label>
+                    <input type="text" id="vform-tablica" required placeholder="Npr. BG-123-AA" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Ime i Prezime Vozača</label>
+                    <input type="text" id="vform-vozac" placeholder="Npr. Jovan Petrović" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Početna Kilometraža (km)</label>
+                        <input type="number" id="vform-kilometraza" required value="150000" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500">
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Potrošnja (L / 100km)</label>
+                        <input type="number" step="0.1" id="vform-potrosnja" required value="28.5" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Početna KM za mesec</label>
+                        <input type="number" id="vform-pocetna" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500" placeholder="Nije uneto">
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Krajnja KM za mesec</label>
+                        <input type="number" id="vform-krajnja" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500" placeholder="Nije uneto">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Istek Registracije</label>
+                        <input type="date" id="vform-registracija" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500">
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">6-mesečni pregled</label>
+                        <input type="date" id="vform-sestomesecni" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Trenutni Status vozila</label>
+                    <select id="vform-status" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-sky-500">
+                        <option value="Aktivno">Aktivno</option>
+                        <option value="Slobodno">Slobodno</option>
+                        <option value="Na Servisu">Na Servisu</option>
+                    </select>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button type="button" onclick="closeVehicleModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg cursor-pointer">Poništi</button>
+                    <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-lg cursor-pointer">Sačuvaj</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 1B. MODAL ZA IZMENU KAMIONA -->
+    <div id="edit-vehicle-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50 print:hidden">
+        <div class="bg-white border border-slate-200 w-full max-w-sm rounded-xl shadow-2xl overflow-hidden animate-slide-up text-slate-600">
+            <div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase">
+                    <i data-lucide="edit" class="w-4 h-4 text-sky-500"></i> Izmeni Podatke o Kamionu
+                </h3>
+                <button onclick="closeEditVehicleModal()" class="text-slate-400 hover:text-slate-800 font-bold text-lg cursor-pointer">&times;</button>
+            </div>
+            <form id="edit-vehicle-form" onsubmit="updateVehicleStandalone(event)" class="p-5 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
+                <input type="hidden" id="evform-id">
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Naziv kamiona (Model)</label>
+                    <input type="text" id="evform-naziv" required placeholder="Npr. Scania R450" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Registarska Tablica</label>
+                    <input type="text" id="evform-tablica" required placeholder="Npr. BG-123-AA" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Ime i Prezime Vozača</label>
+                    <input type="text" id="evform-vozac" placeholder="Npr. Jovan Petrović" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Ukupna Kilometraža (km)</label>
+                        <input type="number" id="evform-kilometraza" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500">
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Potrošnja (L / 100km)</label>
+                        <input type="number" step="0.1" id="evform-potrosnja" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Početna KM za mesec</label>
+                        <input type="number" id="evform-pocetna" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500" placeholder="Nije uneto">
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Krajnja KM za mesec</label>
+                        <input type="number" id="evform-krajnja" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500" placeholder="Nije uneto">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Istek Registracije</label>
+                        <input type="date" id="evform-registracija" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500">
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">6-mesečni pregled</label>
+                        <input type="date" id="evform-sestomesecni" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono focus:outline-none focus:border-sky-500">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Trenutni Status vozila</label>
+                    <select id="evform-status" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-sky-500">
+                        <option value="Aktivno">Aktivno</option>
+                        <option value="Slobodno">Slobodno</option>
+                        <option value="Na Servisu">Na Servisu</option>
+                    </select>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button type="button" onclick="closeEditVehicleModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg cursor-pointer">Poništi</button>
+                    <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-lg cursor-pointer">Sačuvaj izmene</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 2. ROBO-MODAL ZA DODAVANJE NOVE TURE -->
+    <div id="route-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50 print:hidden">
+        <div class="bg-white border border-slate-200 w-full max-w-sm rounded-xl shadow-2xl overflow-hidden animate-slide-up text-slate-600">
+            <div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <h3 id="route-modal-title" class="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase">
+                    <i data-lucide="plus" class="w-4 h-4 text-sky-500"></i> Dodaj Novu Turu
+                </h3>
+                <button onclick="closeRouteModal()" class="text-slate-400 hover:text-slate-800 font-bold text-lg cursor-pointer">&times;</button>
+            </div>
+            <form id="route-form" onsubmit="saveRoute(event)" class="p-5 space-y-4 text-xs">
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Datum Ture</label>
+                    <input type="date" id="form-datum" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Kamion / Vozilo</label>
+                    <select id="form-voziloId" onchange="handleRouteVehicleChange()" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-sky-500">
+                        <!-- Popunjava JS -->
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Službeni Vozač</label>
+                    <input type="text" id="form-vozac" required placeholder="Ime i prezime vozača" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Relacija deonice</label>
+                    <input type="text" id="form-relacija" required placeholder="Npr. Kragujevac - Beograd" oninput="updateSuggestedRateOffline()" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="block text-slate-500 font-bold leading-none">Cena Prevoza / Osnovica (EUR)</label>
+                            <label class="inline-flex items-center gap-1 cursor-pointer text-[10px] text-sky-600 font-bold select-none hover:text-sky-700 leading-none">
+                                <input type="checkbox" id="form-pdv-checkbox" onchange="calcRoutePdvPreviewOffline()" class="rounded border-slate-300 text-sky-500 w-3 h-3 cursor-pointer">
+                                <span>Dodaj PDV (20%)</span>
+                            </label>
+                        </div>
+                        <input type="number" id="form-prihod" required value="800" oninput="calcRoutePdvPreviewOffline()" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono font-semibold focus:outline-none focus:border-sky-500" min="1">
+                        <div id="form-pdv-preview" class="mt-1.5 p-2 bg-slate-100/80 rounded-md border border-slate-200 text-[10.5px] font-mono"></div>
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Dužina (km)</label>
+                        <input type="number" id="form-kilometraza-ruta" required value="350" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono font-semibold focus:outline-none focus:border-sky-500">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Dnevnica (RSD)</label>
+                        <input type="number" id="form-dnevnica" required value="6000" class="w-full bg-white border border-slate-200 rounded-lg p-2 text-slate-800 font-mono font-semibold focus:outline-none focus:border-sky-500" min="0">
+                    </div>
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="block text-slate-500 font-bold leading-none">Noćenje (RSD)</label>
+                            <label class="inline-flex items-center gap-1 cursor-pointer text-[10px] text-sky-600 font-bold select-none hover:text-sky-700 leading-none">
+                                <input type="checkbox" id="form-nocenje-checkbox" onchange="toggleNocenjeCheckboxOffline(this.checked)" class="rounded border-slate-300 text-sky-500 w-3 h-3 cursor-pointer">
+                                <span>3000 RSD</span>
+                            </label>
+                        </div>
+                        <input type="number" id="form-nocenje" required value="0" oninput="document.getElementById('form-nocenje-checkbox').checked = (this.value == 3000)" class="w-full bg-white border border-slate-200 rounded-lg p-2 text-slate-800 font-mono font-semibold focus:outline-none focus:border-sky-500" min="0">
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button type="button" onclick="closeRouteModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg cursor-pointer">Poništi</button>
+                    <button type="submit" id="route-submit-btn" class="px-4 py-2 bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-lg cursor-pointer">Dodaj</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 3. ROBO-MODAL ZA DODAVANJE TROŠKOVA -->
+    <div id="expense-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50 print:hidden text-slate-600">
+        <div class="bg-white border border-slate-200 w-full max-w-sm rounded-xl shadow-2xl overflow-hidden animate-slide-up">
+            <div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase">
+                    <i data-lucide="plus" class="w-4 h-4 text-red-500"></i> Dodaj Novi Trošak
+                </h3>
+                <button onclick="closeExpenseModal()" class="text-slate-400 hover:text-slate-800 font-bold text-lg cursor-pointer">&times;</button>
+            </div>
+            <form id="expense-form" onsubmit="saveExpense(event)" class="p-5 space-y-4 text-xs">
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Kamion</label>
+                    <select id="expform-voziloId" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-sky-500">
+                        <!-- Popunjava JS -->
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Datum Rashoda</label>
+                    <input type="date" id="expform-datum" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Kategorija</label>
+                        <select id="expform-kategorija" required class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-sky-500">
+                            <option value="Gorivo">Gorivo</option>
+                            <option value="Servis">Servis</option>
+                            <option value="Putarine">Putarine</option>
+                            <option value="Ostalo">Ostalo</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 font-bold mb-1">Broj Fakture</label>
+                        <input type="text" id="expform-faktura" placeholder="Npr. FAK-2026-001" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="block text-slate-500 font-bold leading-none">Iznos / Osnovica (RSD)</label>
+                        <label class="inline-flex items-center gap-1 cursor-pointer text-[10px] text-sky-600 font-bold select-none hover:text-sky-700 leading-none">
+                            <input type="checkbox" id="expform-pdv" onchange="calcExpPdvPreviewOffline()" class="rounded border-slate-300 text-sky-500 w-3 h-3 cursor-pointer">
+                            <span>Dodaj PDV (20%)</span>
+                        </label>
+                    </div>
+                    <input type="number" id="expform-iznos" oninput="calcExpPdvPreviewOffline()" required value="20000" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-mono font-semibold focus:outline-none focus:border-sky-500" min="1">
+                    <div id="expform-pdv-preview" class="mt-1.5 p-2 bg-slate-100/80 rounded-md border border-slate-200 text-[10.5px] font-mono"></div>
+                </div>
+                <div>
+                    <label class="block text-slate-500 font-bold mb-1">Opis / Napomena</label>
+                    <input type="text" id="expform-opis" required placeholder="Npr. Točenje goriva, zamena filtera..." class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button type="button" onclick="closeExpenseModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg cursor-pointer">Poništi</button>
+                    <button type="submit" class="px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-bold rounded-lg cursor-pointer">Sačuvaj</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 4. MODAL ZA SISTEM DEBUG & AI STUDIO VEZU -->
+    <div id="debug-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50 print:hidden text-slate-300">
+        <div class="bg-white border border-slate-200 w-full max-w-lg rounded-xl shadow-2xl overflow-hidden animate-slide-up text-slate-600">
+            <!-- Header -->
+            <div class="px-5 py-4 border-b border-slate-200 bg-amber-50 flex items-center justify-between">
+                <h3 class="text-xs font-bold text-amber-950 flex items-center gap-2 uppercase tracking-wide">
+                    <i data-lucide="wrench" class="text-amber-700 animate-pulse w-4 h-4"></i>
+                    Dijagnostika &amp; Sinhronizacija sa AI Studiom
+                </h3>
+                <button onclick="closeDebugModal()" class="text-amber-800 hover:text-black font-bold text-lg cursor-pointer">&times;</button>
+            </div>
+
+            <!-- Telo -->
+            <div class="p-6 space-y-4 text-xs leading-relaxed max-h-[70vh] overflow-y-auto">
+                <div id="debug-success" class="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg font-bold text-[11px] hidden animate-pulse"></div>
+                <div id="debug-error" class="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg font-bold text-[11px] hidden"></div>
+
+                <div class="space-y-1 bg-slate-50 border border-slate-200 p-3.5 rounded-xl text-slate-700">
+                    <span class="text-[9px] uppercase tracking-widest font-extrabold text-slate-400 block mb-2">Integritet offline baze podataka</span>
+                    <div class="grid grid-cols-2 gap-3.5 text-[11px]">
+                        <div>
+                            <span class="text-slate-500">Kamioni:</span>
+                            <strong id="debug-v-count" class="text-slate-800 ml-1.5 font-mono">0</strong>
+                        </div>
+                        <div>
+                            <span class="text-slate-500">Ture:</span>
+                            <strong id="debug-r-count" class="text-slate-800 ml-1.5 font-mono">0</strong>
+                        </div>
+                        <div>
+                            <span class="text-slate-500">Troškovi:</span>
+                            <strong id="debug-e-count" class="text-slate-800 ml-1.5 font-mono">0</strong>
+                        </div>
+                        <div>
+                            <span class="text-slate-500">Memorija (Skladište):</span>
+                            <strong id="debug-storage-size" class="text-slate-800 ml-1.5 font-mono">0 KB</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="border border-sky-100 bg-sky-50/40 p-4 rounded-xl space-y-2.5 text-slate-700">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="terminal" class="w-4 h-4 text-sky-600"></i>
+                        <h4 class="font-bold text-slate-800 text-[11.5px]">Izveštaj za AI Studio</h4>
+                    </div>
+                    <p class="text-slate-500 text-[10.5px]">
+                        Ukoliko sistem u offline radu prijavi neku grešku ili želite da dodate nove funkcionalnosti, kopirajte ovaj dijagnostički izveštaj i samo ga nalepite u čet u AI Studio! Naš AI asistent će odmah prepoznati sve vaše unose i rešiti problem bez gubitka podataka.
+                    </p>
+                    <button onclick="copyDiagnosticsReport()" class="w-full py-2 bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition-all shadow-md shadow-sky-500/15 cursor-pointer">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                        <span>Kopiraj Dijagnostiku za AI Studio</span>
+                    </button>
+                </div>
+
+                <div class="border border-rose-100 bg-rose-50/20 p-4 rounded-xl space-y-3">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600"></i>
+                        <h4 class="font-bold text-slate-800 text-[11.5px]">Bekap i Hitno Resetovanje</h4>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10.5px]">
+                        <button onclick="triggerResetToDefault()" class="py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold border border-rose-200 rounded-lg text-left flex items-center gap-1.5 transition-all cursor-pointer">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                            <span>Vrati na fabričke podatke</span>
+                        </button>
+                        <button onclick="downloadJsonBackup()" class="py-2 px-3 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold border border-slate-200 rounded-lg text-left flex items-center gap-1.5 transition-all cursor-pointer">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>Sačuvaj JSON bekap</span>
+                        </button>
+                    </div>
+
+                    <div class="pt-2.5 border-t border-slate-200">
+                        <span class="text-slate-500 text-[10px] block mb-1.5 font-bold">UČITAJ JSON BEKAP (RESTORE DATA):</span>
+                        <input type="file" accept=".json" id="debug-file-input" onchange="importJsonBackup(event)" class="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-[10px] file:font-bold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100 cursor-pointer" />
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
+                <button onclick="closeDebugModal()" class="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-lg text-xs transition-all cursor-pointer">Zatvori</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- STOPA PROGRAMA -->
+    <footer class="bg-slate-100 border-t border-slate-200 py-6 text-center text-xs text-slate-500 mt-auto print:hidden">
+        <p>&copy; 2026 TransportManager. Samostalan offline softver za preduzeće.</p>
+    </footer>
+
+    <!-- Toast container za brze notifikacije -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none"></div>
+
+    <!-- SKRIPTE ZA BAZU I INTERAKCIJU -->
+    <script>
+        // Fabrički podaci o vozilima
+        const defaultVehicles = [{"id":"v-1784275299422","naziv":"DAF","tablica":"SM057LA","status":"Slobodno","kilometraza":650100,"prosecnaPotrosnja":28.5,"avatarTip":"daf","pocetnaKilometrazaMesec":651000,"krajnjaKilometrazaMesec":0,"datumRegistracije":"2026-12-31","datumSestomesecnogPregleda":"2026-08-31","vozac":"Nenad Ribarac"}];
+        const defaultRoutes = [];
+        const defaultExpenses = [];
+
+        // Standardni demo podaci za slučaj da su svi nizi potpuno prazni - ispražnjeni za čistu instalaciju bez predefinisanih kamiona
+        const fallbackVehicles = [];
+
+        const fallbackRoutes = [];
+
+        const fallbackExpenses = [];
+
+        // Učitavanje iz localStorage pod ključevima lp_standalone_* kako bi offline instalacija bila izolovana i čista
+        let vehicles = JSON.parse(localStorage.getItem('lp_standalone_vehicles'));
+        if (vehicles === null) {
+            vehicles = defaultVehicles.length ? defaultVehicles : fallbackVehicles;
+            localStorage.setItem('lp_standalone_vehicles', JSON.stringify(vehicles));
+        }
+
+        let routes = JSON.parse(localStorage.getItem('lp_standalone_routes'));
+        if (routes === null) {
+            routes = defaultRoutes.length ? defaultRoutes : fallbackRoutes;
+            localStorage.setItem('lp_standalone_routes', JSON.stringify(routes));
+        }
+
+        let expenses = JSON.parse(localStorage.getItem('lp_standalone_expenses'));
+        if (expenses === null) {
+            expenses = defaultExpenses.length ? defaultExpenses : fallbackExpenses;
+            localStorage.setItem('lp_standalone_expenses', JSON.stringify(expenses));
+        }
+
+        // Selektovano vozilo za izveštaj i analizu
+        let selectedVehicleId = vehicles[0] ? vehicles[0].id : '';
+
+        // Selektovani ID-jevi tura za bulk delete u standalone verziji
+        let selectedRouteIdsStandalone = [];
+        let currentEditingRouteId = null;
+
+        function toggleNocenjeCheckboxOffline(checked) {
+            const nocenjeInput = document.getElementById('form-nocenje');
+            if (nocenjeInput) {
+                nocenjeInput.value = checked ? 3000 : 0;
+            }
+        }
+
+        function toggleSelectAllRoutes() {
+            const selectAllCheckbox = document.getElementById('checkbox-select-all-routes-standalone');
+            const search = document.getElementById('route-search').value.toLowerCase();
+            const filtered = routes.filter(r => {
+                return r.vozac.toLowerCase().includes(search) || r.relacija.toLowerCase().includes(search);
+            });
+
+            if (selectAllCheckbox.checked) {
+                selectedRouteIdsStandalone = filtered.map(r => r.id);
+            } else {
+                selectedRouteIdsStandalone = [];
+            }
+            renderRoutes();
+            updateRouteBulkActionsBar();
+        }
+
+        function toggleSelectRoute(id) {
+            if (selectedRouteIdsStandalone.includes(id)) {
+                selectedRouteIdsStandalone = selectedRouteIdsStandalone.filter(x => x !== id);
+            } else {
+                selectedRouteIdsStandalone.push(id);
+            }
+            
+            const search = document.getElementById('route-search').value.toLowerCase();
+            const filtered = routes.filter(r => {
+                return r.vozac.toLowerCase().includes(search) || r.relacija.toLowerCase().includes(search);
+            });
+            const allSelected = filtered.length > 0 && filtered.every(r => selectedRouteIdsStandalone.includes(r.id));
+            const selectAllCheckbox = document.getElementById('checkbox-select-all-routes-standalone');
+            if (selectAllCheckbox) {
+                selectAllCheckbox.checked = allSelected;
+            }
+
+            renderRoutes();
+            updateRouteBulkActionsBar();
+        }
+
+        function updateRouteBulkActionsBar() {
+            const bar = document.getElementById('route-bulk-actions-bar');
+            const countEl = document.getElementById('route-bulk-count');
+            if (!bar || !countEl) return;
+            
+            selectedRouteIdsStandalone = selectedRouteIdsStandalone.filter(id => routes.some(r => r.id === id));
+
+            if (selectedRouteIdsStandalone.length > 0) {
+                bar.classList.remove('hidden');
+                bar.classList.add('flex');
+                countEl.innerText = selectedRouteIdsStandalone.length;
+            } else {
+                bar.classList.add('hidden');
+                bar.classList.remove('flex');
+            }
+        }
+
+        function deleteSelectedRoutes() {
+            if (selectedRouteIdsStandalone.length === 0) return;
+
+            const isAll = selectedRouteIdsStandalone.length === routes.length;
+            let confirmMessage = 'Da li ste sigurni da želite obrisati selektovanih ' + selectedRouteIdsStandalone.length + ' tura?';
+
+            if (isAll) {
+                confirmMessage = '⚠️⚠️ PAŽNJA! Čekirali ste SVE transportne ture iz baze za brisanje (ukupno ' + selectedRouteIdsStandalone.length + ' tura)!\n\nOvom akcijom ćete TRAJNO i NEPOVRATNO izbrisati sve podatke o turama!\n\nDa li ste apsolutno sigurni da želite da obrišete sve?';
+            }
+
+            if (confirm(confirmMessage)) {
+                // Smanji kilometražu vozila za obrisane ture
+                const routesToDelete = routes.filter(r => selectedRouteIdsStandalone.includes(r.id));
+                routesToDelete.forEach(r => {
+                    vehicles = vehicles.map(v => {
+                        if (v.id === r.voziloId) {
+                            return { ...v, kilometraza: Math.max(0, v.kilometraza - (r.kilometraza || 0)) };
+                        }
+                        return v;
+                    });
+                });
+                localStorage.setItem('lp_standalone_vehicles', JSON.stringify(vehicles));
+
+                routes = routes.filter(r => !selectedRouteIdsStandalone.includes(r.id));
+                localStorage.setItem('lp_standalone_routes', JSON.stringify(routes));
+                selectedRouteIdsStandalone = [];
+                updateRouteBulkActionsBar();
+                renderAll();
+            }
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const toast = document.createElement('div');
+            toast.className = 'pointer-events-auto relative flex items-center gap-3 p-4 pr-10 rounded-xl border shadow-lg backdrop-blur-md max-w-sm w-full font-sans text-xs font-medium overflow-hidden animate-slide-up transition-opacity duration-300';
+            
+            let bg = 'bg-slate-500/10 border-slate-500/20 text-slate-800';
+            let icon = '<i data-lucide="save" class="w-5 h-5 text-slate-500 shrink-0"></i>';
+            let progressBg = 'bg-slate-500';
+
+            if (type === 'success') {
+                bg = 'bg-emerald-500/10 border-emerald-500/20 text-emerald-800';
+                icon = '<i data-lucide="check-circle" class="w-5 h-5 text-emerald-500 shrink-0"></i>';
+                progressBg = 'bg-emerald-500';
+            } else if (type === 'delete') {
+                bg = 'bg-rose-500/10 border-rose-500/20 text-rose-800';
+                icon = '<i data-lucide="trash-2" class="w-5 h-5 text-rose-500 shrink-0"></i>';
+                progressBg = 'bg-rose-500';
+            } else if (type === 'info') {
+                bg = 'bg-sky-500/10 border-sky-500/20 text-sky-800';
+                icon = '<i data-lucide="info" class="w-5 h-5 text-sky-500 shrink-0"></i>';
+                progressBg = 'bg-sky-500';
+            }
+
+            toast.className += ' ' + bg;
+            toast.innerHTML = `
+                ${icon}
+                <div class="flex-1 leading-relaxed">${message}</div>
+                <button onclick="this.parentElement.remove()" class="absolute top-3.5 right-3 text-slate-400 hover:text-slate-600 transition-colors p-0.5 rounded hover:bg-black/5 cursor-pointer">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+                <div class="absolute bottom-0 left-0 h-1 ${progressBg} transition-all duration-[3500ms] ease-linear" style="width: 100%;"></div>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons({node: toast});
+
+            // Animate progress bar
+            setTimeout(() => {
+                const bar = toast.querySelector('.absolute.bottom-0');
+                if (bar) bar.style.width = '0%';
+            }, 50);
+
+            // Auto remove
+            setTimeout(() => {
+                toast.classList.add('opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function formatRSD(val) {
+            return new Intl.NumberFormat('sr-RS').format(val) + ' RSD';
+        }
+
+        function formatEUR(val) {
+            return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(val);
+        }
+
+        // RENDER CELE APLIKACIJE
+        function renderAll() {
+            // 1. Preračunavanje glavnih metrika na Glavnom Panelu (konverzija iz EUR u RSD sa kursom 117)
+            let ukupniPrihod = routes.reduce((sum, r) => sum + Number(r.prihod * 117), 0);
+            let ukupniProfit = routes.reduce((sum, r) => sum + Number(r.profit * 117), 0);
+            let ukupniTroskoviIzBaze = expenses.reduce((sum, e) => sum + Number(e.iznos), 0);
+            // Ukupni troškovi = Rashodi iz baze + (Zarada - Neto Profit tura)
+            let ukupniTroskovi = (ukupniPrihod - ukupniProfit) + ukupniTroskoviIzBaze;
+            let netoProfit = ukupniProfit - ukupniTroskoviIzBaze;
+
+            document.getElementById('stat-prihod').innerText = formatRSD(ukupniPrihod);
+            document.getElementById('stat-troskovi').innerText = formatRSD(ukupniTroskovi);
+            document.getElementById('stat-profit').innerText = formatRSD(netoProfit);
+            document.getElementById('stat-ture').innerText = routes.length;
+
+            // 2. Glavni panel - tabela poslednjih aktivnosti
+            const recentTbody = document.getElementById('dashboard-recent-rows');
+            recentTbody.innerHTML = '';
+            if (routes.length === 0) {
+                recentTbody.innerHTML = '<tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">Nema evidentiranih tura u sistemu.</td></tr>';
+            } else {
+                routes.slice(0, 5).forEach(r => {
+                    const tr = document.createElement('tr');
+                    tr.className = 'hover:bg-slate-50/80 transition-all border-b border-slate-100';
+                    tr.innerHTML = `
+                        <td class="px-4 py-3 font-mono text-slate-500 font-medium">${r.datum.split('-').reverse().join('.')}</td>
+                        <td class="px-4 py-3 font-bold text-slate-800">${r.vozac}</td>
+                        <td class="px-4 py-3 text-slate-700 font-semibold">${r.relacija}</td>
+                        <td class="px-4 py-3 text-right font-bold text-emerald-600 font-mono-custom">
+                            ${formatEUR(r.prihod)}
+                            <span class="text-slate-400 font-normal text-[10px] block">~ ${formatRSD(r.prihod * 117)}</span>
+                        </td>
+                    `;
+                    recentTbody.appendChild(tr);
+                });
+            }
+
+            // Pozivamo renders za sve ostale tabove
+            renderVehiclesTab();
+            renderRoutes();
+            renderExpensesTab();
+            renderAnalysis();
+            renderReport();
+            populateVehicleSelects();
+            initSalaries();
+            renderSalariesTab();
+        }
+
+        // POPUNJAVANJE SELECT BOKSOVA ZA KAMIONE U FORMAMA
+        function populateVehicleSelects() {
+            const selects = ['form-voziloId', 'expform-voziloId', 'report-vehicle-dropdown'];
+            selects.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    const currentVal = el.value;
+                    el.innerHTML = '';
+                    vehicles.forEach(v => {
+                        const opt = document.createElement('option');
+                        opt.value = v.id;
+                        opt.innerText = `${v.naziv} (${v.tablica})`;
+                        el.appendChild(opt);
+                    });
+                    if (currentVal && vehicles.find(v => v.id === currentVal)) {
+                        el.value = currentVal;
+                    }
+                }
+            });
+        }
+
+        // TAB 2: RENDERING VOZILA (KAMIONA)
+        function renderVehiclesTab() {
+            const tbody = document.getElementById('vehicles-table-tbody');
+            const search = document.getElementById('vehicle-search').value.toLowerCase();
+            const filter = document.getElementById('vehicle-filter-status').value;
+
+            tbody.innerHTML = '';
+            const filtered = vehicles.filter(v => {
+                const matchSearch = v.naziv.toLowerCase().includes(search) || v.tablica.toLowerCase().includes(search);
+                const matchFilter = filter === 'all' || v.status === filter;
+                return matchSearch && matchFilter;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-8 text-center text-slate-500">Nema pronađenih vozila.</td></tr>';
+                return;
+            }
+
+            filtered.forEach(v => {
+                let statusBadge = '';
+                if (v.status === 'Aktivno') {
+                    statusBadge = '<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Aktivno</span>';
+                } else if (v.status === 'Slobodno') {
+                    statusBadge = '<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-50 text-slate-600 border border-slate-200">Slobodno</span>';
+                } else {
+                    statusBadge = '<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Na Servisu</span>';
+                }
+
+                const serviceInterval = 50000;
+                const kmSinceLast = v.kilometraza % serviceInterval;
+                const kmToNext = serviceInterval - kmSinceLast;
+                const pctRemaining = (kmToNext / serviceInterval) * 100;
+                const nextServiceAt = (Math.ceil(v.kilometraza / serviceInterval) * serviceInterval) || serviceInterval;
+                const barColor = kmToNext <= 5000 ? 'bg-rose-500' : kmToNext <= 12000 ? 'bg-amber-500' : 'bg-emerald-500';
+                const textColor = kmToNext <= 5000 ? 'text-rose-600' : kmToNext <= 12000 ? 'text-amber-600' : 'text-emerald-600';
+                const pulseClass = kmToNext <= 5000 ? 'animate-pulse' : '';
+
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50/80 transition-all border-b border-slate-100';
+                tr.innerHTML = `
+                    <td class="px-5 py-3 font-semibold text-slate-800">
+                        <div class="flex flex-col">
+                            <span>${v.naziv}</span>
+                            ${v.vozac ? `<span class="text-[9px] font-bold text-sky-600 bg-sky-50 px-1 py-0.5 rounded-sm mt-0.5 w-max">Vozač: ${v.vozac}</span>` : ''}
+                        </div>
+                    </td>
+                    <td class="px-5 py-3 font-mono text-slate-500 uppercase font-medium">${v.tablica}</td>
+                    <td class="px-5 py-3">${statusBadge}</td>
+                    <td class="px-5 py-3 text-right font-mono-custom">
+                        <div class="flex flex-col items-end">
+                            <span class="font-semibold text-slate-700">${new Intl.NumberFormat('sr-RS').format(v.kilometraza)} km</span>
+                            <div class="w-32 mt-1" title="Sledeći servis na ${new Intl.NumberFormat('sr-RS').format(nextServiceAt)} km">
+                                <div class="flex justify-between text-[8px] mb-0.5 font-sans font-medium text-slate-400">
+                                    <span>Servis za:</span>
+                                    <span class="font-bold ${textColor}">${new Intl.NumberFormat('sr-RS').format(kmToNext)} km</span>
+                                </div>
+                                <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
+                                    <div class="h-full rounded-full transition-all duration-500 ${barColor} ${pulseClass}" style="width: ${pctRemaining}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-5 py-3 text-right font-mono-custom font-semibold text-slate-700">${v.prosecnaPotrosnja} L / 100 km</td>
+                    <td class="px-5 py-3 text-center">
+                        <div class="flex items-center justify-center gap-2">
+                            <button onclick="openEditVehicleModal('${v.id}')" class="text-sky-600 hover:text-sky-800 hover:bg-sky-50 px-2 py-1 rounded-md transition-all text-xs font-bold cursor-pointer">
+                                Izmeni
+                            </button>
+                            <button onclick="deleteVehicle('${v.id}')" class="text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-2 py-1 rounded-md transition-all text-xs font-bold cursor-pointer">
+                                Obriši
+                            </button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // TAB 3: RENDERING TURA
+        function renderRoutes() {
+            const tbody = document.getElementById('routes-table-tbody');
+            const search = document.getElementById('route-search').value.toLowerCase();
+
+            tbody.innerHTML = '';
+            const filtered = routes.filter(r => {
+                return r.vozac.toLowerCase().includes(search) || r.relacija.toLowerCase().includes(search);
+            });
+
+            // Ažuriramo "Select All" checkbox u zavisnosti od toga da li su svi filtrirani selektovani
+            const allSelected = filtered.length > 0 && filtered.every(r => selectedRouteIdsStandalone.includes(r.id));
+            const selectAllCheckbox = document.getElementById('checkbox-select-all-routes-standalone');
+            if (selectAllCheckbox) {
+                selectAllCheckbox.checked = allSelected;
+            }
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" class="px-5 py-8 text-center text-slate-500">Nema pronađenih tura.</td></tr>';
+                return;
+            }
+
+            filtered.forEach(r => {
+                const vehicle = vehicles.find(v => v.id === r.voziloId);
+                const vehicleName = vehicle ? `${vehicle.naziv} (${vehicle.tablica})` : 'Nepoznato';
+                const isChecked = selectedRouteIdsStandalone.includes(r.id);
+
+                let routePdvHtml = '';
+                if (r.imaPdv) {
+                    const baseVal = r.prihodBezPdv || Math.round(r.prihod / 1.2);
+                    routePdvHtml = '<span class="text-[9.5px] text-emerald-700 font-semibold flex items-center justify-end gap-1 mt-0.5"><span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-1 py-0.2 rounded text-[9px] font-bold">PDV 20%</span><span class="text-slate-400 font-mono">(Osnovica: ' + baseVal + ' €)</span></span>';
+                } else {
+                    routePdvHtml = '<span class="text-[9px] text-slate-400 italic block mt-0.5">Bez PDV-a</span>';
+                }
+
+                const tr = document.createElement('tr');
+                tr.className = isChecked ? 'bg-sky-50 hover:bg-sky-100/80 transition-all border-b border-slate-100' : 'hover:bg-slate-50/80 transition-all border-b border-slate-100';
+                tr.innerHTML = `
+                    <td class="px-4 py-3 text-center select-none">
+                        <input type="checkbox" onchange="toggleSelectRoute('${r.id}')" class="rounded border-slate-300 text-sky-500 focus:ring-sky-500 cursor-pointer w-4 h-4" ${isChecked ? 'checked' : ''}>
+                    </td>
+                    <td class="px-5 py-3 font-mono text-slate-500 font-medium">${r.datum.split('-').reverse().join('.')}</td>
+                    <td class="px-5 py-3 font-semibold text-slate-800">${vehicleName}</td>
+                    <td class="px-5 py-3 text-slate-700 font-medium">${r.vozac}</td>
+                    <td class="px-5 py-3 font-bold text-slate-800">${r.relacija}</td>
+                    <td class="px-5 py-3 text-right font-mono-custom">
+                        <div class="font-bold text-emerald-600">${formatEUR(r.prihod)}</div>
+                        <span class="text-slate-400 font-normal text-[10px] block">~ ${formatRSD(r.prihod * 117)}</span>
+                        ${routePdvHtml}
+                    </td>
+                    <td class="px-5 py-3 text-right font-mono-custom font-semibold text-slate-700">${r.kilometraza || 0} km</td>
+                    <td class="px-5 py-3 text-center">
+                        <div class="flex items-center justify-center gap-1.5">
+                            <button onclick="editRoute('${r.id}')" class="text-sky-600 hover:text-sky-800 hover:bg-sky-50 px-2 py-1 rounded-md transition-all font-bold text-xs cursor-pointer">
+                                Izmeni
+                            </button>
+                            <button onclick="deleteRoute('${r.id}')" class="text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-2 py-1 rounded-md transition-all font-bold text-xs cursor-pointer">
+                                Obriši
+                            </button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // TAB 4: RENDERING SVIH TROŠKOVA
+        function renderExpensesTab() {
+            const tbody = document.getElementById('expenses-table-tbody');
+            const search = document.getElementById('expense-search').value.toLowerCase();
+            const filter = document.getElementById('expense-filter-cat').value;
+
+            tbody.innerHTML = '';
+            const filtered = expenses.filter(e => {
+                const matchSearch = e.opis.toLowerCase().includes(search) || (e.brojFakture && e.brojFakture.toLowerCase().includes(search));
+                const matchFilter = filter === 'all' || e.kategorija === filter;
+                return matchSearch && matchFilter;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-8 text-center text-slate-500">Nema pronađenih rashoda.</td></tr>';
+                return;
+            }
+
+            filtered.forEach(e => {
+                const vehicle = vehicles.find(v => v.id === e.voziloId);
+                const vehicleName = vehicle ? `${vehicle.naziv} (${vehicle.tablica})` : 'Nepoznato';
+
+                let catBadge = '';
+                if (e.kategorija === 'Gorivo') catBadge = '<span class="px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/10">Gorivo</span>';
+                else if (e.kategorija === 'Servis') catBadge = '<span class="px-2 py-0.5 rounded bg-red-500/10 text-red-400 border border-red-500/10">Servis</span>';
+                else if (e.kategorija === 'Putarine') catBadge = '<span class="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/10">Putarine</span>';
+                else catBadge = '<span class="px-2 py-0.5 rounded bg-slate-500/10 text-slate-400 border border-slate-500/10">Ostalo</span>';
+
+                let pdvBadgeHtml = '';
+                if (e.imaPdv) {
+                    const baseVal = e.iznosBezPdv || Math.round(e.iznos / 1.2);
+                    pdvBadgeHtml = '<div class="text-[9.5px] text-emerald-700 font-semibold flex items-center justify-end gap-1 mt-0.5"><span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-1 py-0.2 rounded font-bold">PDV 20%</span><span class="text-slate-400 font-mono">(Osnovica: ' + formatRSD(baseVal) + ')</span></div>';
+                } else {
+                    pdvBadgeHtml = '<div class="text-[9px] text-slate-400 italic">Bez PDV-a</div>';
+                }
+
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50/80 transition-all border-b border-slate-100';
+                tr.innerHTML = `
+                    <td class="px-5 py-3 font-mono text-slate-500 font-medium">${e.datum.split('-').reverse().join('.')}</td>
+                    <td class="px-5 py-3 font-semibold text-slate-800">${vehicleName}</td>
+                    <td class="px-5 py-3">${catBadge}</td>
+                    <td class="px-5 py-3 text-slate-700 font-medium">${e.opis}</td>
+                    <td class="px-5 py-3 font-mono text-slate-500 font-medium">${e.brojFakture || '/'}</td>
+                    <td class="px-5 py-3 text-right font-mono">
+                        <div class="font-bold text-rose-600 font-mono-custom">${formatRSD(e.iznos)}</div>
+                        ${pdvBadgeHtml}
+                    </td>
+                    <td class="px-5 py-3 text-center">
+                        <button onclick="deleteExpense('${e.id}')" class="text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-2 py-1 rounded-md transition-all text-xs font-bold cursor-pointer">
+                            Ukloni
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // TAB 5: RENDERING ANALIZE PO VOZILU
+        function renderAnalysis() {
+            const asideList = document.getElementById('analysis-vehicles-list');
+            asideList.innerHTML = '';
+            
+            if (vehicles.length === 0) {
+                asideList.innerHTML = '<p class="text-xs text-slate-500 p-2">Nema kamiona.</p>';
+                return;
+            }
+
+            // Ako odabrano vozilo ne postoji, selektuj prvo
+            if (!vehicles.find(v => v.id === selectedVehicleId)) {
+                selectedVehicleId = vehicles[0] ? vehicles[0].id : '';
+            }
+
+            vehicles.forEach(v => {
+                const isActive = v.id === selectedVehicleId;
+                const div = document.createElement('div');
+                
+                // Odabir boja za status značku u zavisnosti od aktivnosti i selekcije
+                let badgeClass = '';
+                if (v.status === 'Slobodno') {
+                    badgeClass = isActive 
+                        ? 'bg-emerald-100 text-emerald-850 border-emerald-350 font-extrabold' 
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold';
+                } else if (v.status === 'Aktivno') {
+                    badgeClass = isActive 
+                        ? 'bg-sky-100 text-sky-850 border-sky-350 font-extrabold' 
+                        : 'bg-slate-100 text-slate-700 border-slate-200 font-bold';
+                } else { // Na Servisu
+                    badgeClass = isActive 
+                        ? 'bg-amber-100 text-amber-850 border-amber-350 font-extrabold' 
+                        : 'bg-amber-50 text-amber-700 border-amber-200 font-bold';
+                }
+
+                div.className = `flex items-center justify-between px-4 py-3.5 rounded-xl border transition-all cursor-pointer shadow-xs ${
+                    isActive 
+                        ? 'bg-sky-50/90 border-sky-300 text-sky-950 font-bold shadow-sm' 
+                        : 'bg-slate-50/60 border-slate-250/70 text-slate-600 hover:bg-slate-100 hover:border-slate-300'
+                }`;
+                div.onclick = () => {
+                    selectedVehicleId = v.id;
+                    renderAnalysis();
+                };
+                div.innerHTML = `
+                    <div class="flex flex-col gap-0.5">
+                        <span class="block font-black text-xs ${isActive ? 'text-sky-950' : 'text-slate-800'}">${v.naziv}</span>
+                        <span class="text-[10px] font-mono font-bold ${isActive ? 'text-sky-700' : 'text-slate-500'}">${v.tablica}</span>
+                    </div>
+                    <span class="text-[9px] px-2 py-0.5 rounded-md border tracking-wide uppercase font-sans ${badgeClass}">${v.status}</span>
+                `;
+                asideList.appendChild(div);
+            });
+
+            const activeV = vehicles.find(v => v.id === selectedVehicleId);
+            if (!activeV) return;
+
+            document.getElementById('analysis-chosen-title').innerText = activeV.naziv;
+            document.getElementById('analysis-chosen-plate').innerText = activeV.tablica;
+            document.getElementById('analysis-chosen-km').innerText = new Intl.NumberFormat('sr-RS').format(activeV.kilometraza) + ' km';
+            document.getElementById('analysis-chosen-fuel').innerText = activeV.prosecnaPotrosnja + ' L / 100 km';
+
+            const expTbody = document.getElementById('analysis-expenses-tbody');
+            expTbody.innerHTML = '';
+            const filteredExps = expenses.filter(e => e.voziloId === selectedVehicleId);
+            document.getElementById('analysis-expenses-count').innerText = `${filteredExps.length} troškova`;
+
+            if (filteredExps.length === 0) {
+                expTbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-550 text-slate-500">Nema evidentiranih troškova za ovaj kamion.</td></tr>';
+                return;
+            }
+
+            filteredExps.forEach(e => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-800/30 transition-all';
+                tr.innerHTML = `
+                    <td class="px-4 py-2.5 font-mono text-slate-400">${e.datum.split('-').reverse().join('.')}</td>
+                    <td class="px-4 py-2.5 text-xs font-bold text-red-400"><span class="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/10">${e.kategorija}</span></td>
+                    <td class="px-4 py-2.5 text-slate-300">${e.opis}</td>
+                    <td class="px-4 py-2.5 text-right font-bold text-white font-mono-custom">${formatRSD(e.iznos)}</td>
+                    <td class="px-4 py-2.5 text-center">
+                        <button onclick="deleteExpense('${e.id}')" class="text-slate-500 hover:text-red-450 hover:bg-red-500/10 p-1 rounded-md cursor-pointer text-xs">
+                            Ukloni
+                        </button>
+                    </td>
+                `;
+                expTbody.appendChild(tr);
+            });
+        }
+
+        // TAB 6: SLUŽBENI IZVEŠTAJ O KAMIONU
+        function renderReport() {
+            const dropdown = document.getElementById('report-vehicle-dropdown');
+            if (dropdown && dropdown.value) {
+                selectedVehicleId = dropdown.value;
+            }
+
+            const activeV = vehicles.find(v => v.id === selectedVehicleId) || vehicles[0];
+            if (!activeV) return;
+
+            document.getElementById('rep-vehicle-title').innerText = `Izveštaj o Kamionu: ${activeV.naziv}`;
+            document.getElementById('rep-vehicle-plate').innerText = activeV.tablica;
+            document.getElementById('rep-total-km').innerText = new Intl.NumberFormat('sr-RS').format(activeV.kilometraza) + ' km';
+
+            const filteredRoutes = routes.filter(r => r.voziloId === selectedVehicleId);
+            const filteredExps = expenses.filter(e => e.voziloId === selectedVehicleId);
+
+            const prihod = filteredRoutes.reduce((sum, r) => sum + Number(r.prihod * 117), 0);
+            const trosak = filteredExps.reduce((sum, e) => sum + Number(e.iznos), 0);
+
+            document.getElementById('rep-total-prihod').innerText = formatEUR(prihod / 117) + ' (' + formatRSD(prihod) + ')';
+            document.getElementById('rep-total-troskovi').innerText = formatRSD(trosak);
+            document.getElementById('rep-total-profit').innerText = formatRSD(prihod - trosak);
+
+            // Popunjavanje tabele tura u izveštaju
+            const rTbody = document.getElementById('rep-routes-tbody');
+            rTbody.innerHTML = '';
+            if (filteredRoutes.length === 0) {
+                rTbody.innerHTML = '<tr><td colspan="4" class="px-4 py-4 text-center text-slate-500">Nema zabeleženih vožnji u bazi.</td></tr>';
+            } else {
+                filteredRoutes.forEach(r => {
+                    const tr = document.createElement('tr');
+                    tr.className = 'print:text-black';
+                    tr.innerHTML = `
+                        <td class="px-4 py-2.5 font-mono text-slate-400 print:text-black">${r.datum.split('-').reverse().join('.')}</td>
+                        <td class="px-4 py-2.5 font-semibold text-slate-300 print:text-black">${r.vozac}</td>
+                        <td class="px-4 py-2.5 text-slate-300 print:text-black">${r.relacija}</td>
+                        <td class="px-4 py-2.5 text-right font-bold text-white font-mono-custom print:text-black">
+                            ${formatEUR(r.prihod)}
+                            <span class="text-slate-400 font-normal text-[10px] block print:hidden">~ ${formatRSD(r.prihod * 117)}</span>
+                        </td>
+                    `;
+                    rTbody.appendChild(tr);
+                });
+            }
+
+            // Popunjavanje tabele rashoda u izveštaju
+            const eTbody = document.getElementById('rep-expenses-tbody');
+            eTbody.innerHTML = '';
+            if (filteredExps.length === 0) {
+                eTbody.innerHTML = '<tr><td colspan="4" class="px-4 py-4 text-center text-slate-500">Nema evidentiranih troškova.</td></tr>';
+            } else {
+                filteredExps.forEach(e => {
+                    const tr = document.createElement('tr');
+                    tr.className = 'print:text-black';
+                    tr.innerHTML = `
+                        <td class="px-4 py-2.5 font-mono text-slate-400 print:text-black">${e.datum.split('-').reverse().join('.')}</td>
+                        <td class="px-4 py-2.5 font-semibold text-red-400 print:text-red-700">${e.kategorija}</td>
+                        <td class="px-4 py-2.5 text-slate-300 print:text-black">${e.opis}</td>
+                        <td class="px-4 py-2.5 text-right font-bold text-white font-mono-custom print:text-black">${formatRSD(e.iznos)}</td>
+                    `;
+                    eTbody.appendChild(tr);
+                });
+            }
+        }
+
+        // NAVIGACIONI PREKIDAČ TABOVA
+        function switchTab(tabId) {
+            const tabIds = ['dashboard', 'vehicles', 'routes', 'expenses', 'analysis', 'reports', 'salaries'];
+            tabIds.forEach(t => {
+                document.getElementById('section-' + t).classList.add('hidden');
+                document.getElementById('tab-' + t).className = 'flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all cursor-pointer';
+            });
+
+            document.getElementById('section-' + tabId).classList.remove('hidden');
+            document.getElementById('tab-' + tabId).className = 'flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold bg-sky-500 text-white shadow-sm transition-all cursor-pointer';
+
+            // Dodatni render zavisno od taba
+            if (tabId === 'analysis') renderAnalysis();
+            else if (tabId === 'reports') renderReport();
+            else if (tabId === 'vehicles') renderVehiclesTab();
+            else if (tabId === 'expenses') renderExpensesTab();
+            else if (tabId === 'salaries') renderSalariesTab();
+        }
+
+        // KREIRANJE I UKLANJANJE KAMIONA
+        function openVehicleModal() {
+            document.getElementById('vehicle-modal').classList.remove('hidden');
+            document.getElementById('vehicle-modal').classList.add('flex');
+        }
+
+        function closeVehicleModal() {
+            document.getElementById('vehicle-modal').classList.add('hidden');
+            document.getElementById('vehicle-modal').classList.remove('flex');
+        }
+
+        function saveVehicle(e) {
+            e.preventDefault();
+            const naziv = document.getElementById('vform-naziv').value;
+            const tablica = document.getElementById('vform-tablica').value.toUpperCase().trim();
+            const kilometraza = Number(document.getElementById('vform-kilometraza').value);
+            const prosecnaPotrosnja = Number(document.getElementById('vform-potrosnja').value);
+            const status = document.getElementById('vform-status').value;
+            const vozac = document.getElementById('vform-vozac').value.trim();
+
+            const pocetnaVal = document.getElementById('vform-pocetna').value;
+            const krajnjaVal = document.getElementById('vform-krajnja').value;
+            const pocetnaKilometrazaMesec = pocetnaVal !== '' ? Number(pocetnaVal) : undefined;
+            const krajnjaKilometrazaMesec = krajnjaVal !== '' ? Number(krajnjaVal) : undefined;
+
+            const datumRegistracije = document.getElementById('vform-registracija').value || undefined;
+            const datumSestomesecnogPregleda = document.getElementById('vform-sestomesecni').value || undefined;
+
+            const newV = {
+                id: 'v-' + Date.now(),
+                naziv,
+                tablica,
+                kilometraza,
+                prosecnaPotrosnja,
+                status,
+                vozac: vozac || undefined,
+                pocetnaKilometrazaMesec,
+                krajnjaKilometrazaMesec,
+                datumRegistracije,
+                datumSestomesecnogPregleda
+            };
+
+            vehicles.push(newV);
+            localStorage.setItem('lp_standalone_vehicles', JSON.stringify(vehicles));
+            closeVehicleModal();
+            document.getElementById('vehicle-form').reset();
+            renderAll();
+            showToast('Novi kamion je uspešno dodat i sačuvan!', 'success');
+        }
+
+        function deleteVehicle(id) {
+            if (confirm('Da li ste sigurni da želite obrisati izabrani kamion? Sve njegove vožnje i troškovi biće obrisani!')) {
+                vehicles = vehicles.filter(v => v.id !== id);
+                routes = routes.filter(r => r.voziloId !== id);
+                expenses = expenses.filter(e => e.voziloId !== id);
+
+                localStorage.setItem('lp_standalone_vehicles', JSON.stringify(vehicles));
+                localStorage.setItem('lp_standalone_routes', JSON.stringify(routes));
+                localStorage.setItem('lp_standalone_expenses', JSON.stringify(expenses));
+                renderAll();
+                showToast('Kamion i svi povezani podaci su uspešno obrisani!', 'delete');
+            }
+        }
+
+        function openEditVehicleModal(id) {
+            const v = vehicles.find(item => item.id === id);
+            if (!v) return;
+            document.getElementById('evform-id').value = v.id;
+            document.getElementById('evform-naziv').value = v.naziv;
+            document.getElementById('evform-tablica').value = v.tablica;
+            document.getElementById('evform-vozac').value = v.vozac || '';
+            document.getElementById('evform-kilometraza').value = v.kilometraza;
+            document.getElementById('evform-potrosnja').value = v.prosecnaPotrosnja;
+            document.getElementById('evform-pocetna').value = v.pocetnaKilometrazaMesec !== undefined && v.pocetnaKilometrazaMesec !== null ? v.pocetnaKilometrazaMesec : '';
+            document.getElementById('evform-krajnja').value = v.krajnjaKilometrazaMesec !== undefined && v.krajnjaKilometrazaMesec !== null ? v.krajnjaKilometrazaMesec : '';
+            document.getElementById('evform-registracija').value = v.datumRegistracije || '';
+            document.getElementById('evform-sestomesecni').value = v.datumSestomesecnogPregleda || '';
+            document.getElementById('evform-status').value = v.status;
+
+            document.getElementById('edit-vehicle-modal').classList.remove('hidden');
+            document.getElementById('edit-vehicle-modal').classList.add('flex');
+        }
+
+        function closeEditVehicleModal() {
+            document.getElementById('edit-vehicle-modal').classList.add('hidden');
+            document.getElementById('edit-vehicle-modal').classList.remove('flex');
+        }
+
+        function updateVehicleStandalone(e) {
+            e.preventDefault();
+            const id = document.getElementById('evform-id').value;
+            const naziv = document.getElementById('evform-naziv').value;
+            const tablica = document.getElementById('evform-tablica').value.toUpperCase().trim();
+            const kilometraza = Number(document.getElementById('evform-kilometraza').value);
+            const prosecnaPotrosnja = Number(document.getElementById('evform-potrosnja').value);
+            const status = document.getElementById('evform-status').value;
+            const vozac = document.getElementById('evform-vozac').value.trim();
+
+            const pocetnaVal = document.getElementById('evform-pocetna').value;
+            const krajnjaVal = document.getElementById('evform-krajnja').value;
+            const pocetnaKilometrazaMesec = pocetnaVal !== '' ? Number(pocetnaVal) : undefined;
+            const krajnjaKilometrazaMesec = krajnjaVal !== '' ? Number(krajnjaVal) : undefined;
+
+            const datumRegistracije = document.getElementById('evform-registracija').value || undefined;
+            const datumSestomesecnogPregleda = document.getElementById('evform-sestomesecni').value || undefined;
+
+            const index = vehicles.findIndex(item => item.id === id);
+            if (index !== -1) {
+                vehicles[index] = {
+                    ...vehicles[index],
+                    naziv,
+                    tablica,
+                    kilometraza,
+                    prosecnaPotrosnja,
+                    status,
+                    pocetnaKilometrazaMesec,
+                    krajnjaKilometrazaMesec,
+                    datumRegistracije,
+                    datumSestomesecnogPregleda,
+                    vozac: vozac || undefined
+                };
+                localStorage.setItem('lp_standalone_vehicles', JSON.stringify(vehicles));
+                closeEditVehicleModal();
+                renderAll();
+                showToast('Izmene na kamionu su uspešno sačuvane!', 'success');
+            }
+        }
+
+        // KREIRANJE I UKLANJANJE TURA
+        function calcRoutePdvPreviewOffline() {
+            const prihodInput = document.getElementById('form-prihod');
+            const pdvCheck = document.getElementById('form-pdv-checkbox');
+            const previewEl = document.getElementById('form-pdv-preview');
+            if (!prihodInput || !previewEl) return;
+
+            const baseAmount = Number(prihodInput.value) || 0;
+            const hasPdv = pdvCheck ? pdvCheck.checked : false;
+
+            if (hasPdv) {
+                const pdv = Math.round(baseAmount * 0.2);
+                const total = baseAmount + pdv;
+                previewEl.innerHTML = '<div class="space-y-0.5">' +
+                    '<div class="flex justify-between text-slate-500"><span>Osnovica:</span><span>' + baseAmount + ' € (~ ' + formatRSD(baseAmount * 117) + ')</span></div>' +
+                    '<div class="flex justify-between text-emerald-600 font-semibold"><span>PDV (20%):</span><span>+ ' + pdv + ' € (~ ' + formatRSD(pdv * 117) + ')</span></div>' +
+                    '<div class="flex justify-between text-slate-800 font-bold border-t border-slate-200 pt-0.5 text-[11px]"><span>Ukupno sa PDV-om:</span><span>' + total + ' € (~ ' + formatRSD(total * 117) + ')</span></div>' +
+                    '</div>';
+            } else {
+                previewEl.innerHTML = '<div class="flex justify-between text-slate-600 font-medium"><span>Ukupno (bez PDV-a):</span><span class="font-bold">' + baseAmount + ' € (~ ' + formatRSD(baseAmount * 117) + ')</span></div>';
+            }
+        }
+
+        function openRouteModal() {
+            currentEditingRouteId = null;
+            document.getElementById('route-modal-title').innerHTML = '<i data-lucide="plus" class="w-4 h-4 text-sky-500"></i> DODAJ NOVU TURU';
+            document.getElementById('route-submit-btn').innerText = 'Dodaj';
+            
+            document.getElementById('form-datum').value = new Date().toISOString().split('T')[0];
+            document.getElementById('form-relacija').value = '';
+            document.getElementById('form-prihod').value = '800';
+            const pdvCheck = document.getElementById('form-pdv-checkbox');
+            if (pdvCheck) pdvCheck.checked = false;
+            calcRoutePdvPreviewOffline();
+            document.getElementById('form-kilometraza-ruta').value = '350';
+            document.getElementById('form-dnevnica').value = '6000';
+            document.getElementById('form-nocenje').value = '0';
+            document.getElementById('form-nocenje-checkbox').checked = false;
+            
+            // Auto-fill driver
+            const voziloId = document.getElementById('form-voziloId').value;
+            if (voziloId) {
+                const v = vehicles.find(item => item.id === voziloId);
+                document.getElementById('form-vozac').value = v ? (v.vozac || '') : '';
+            } else {
+                document.getElementById('form-vozac').value = '';
+            }
+
+            document.getElementById('route-modal').classList.remove('hidden');
+            document.getElementById('route-modal').classList.add('flex');
+            
+            if (window.lucide) {
+                window.lucide.createIcons();
+            }
+        }
+
+        function handleRouteVehicleChange() {
+            const voziloId = document.getElementById('form-voziloId').value;
+            const v = vehicles.find(item => item.id === voziloId);
+            document.getElementById('form-vozac').value = v ? (v.vozac || '') : '';
+        }
+
+        function closeRouteModal() {
+            document.getElementById('route-modal').classList.add('hidden');
+            document.getElementById('route-modal').classList.remove('flex');
+        }
+
+        function editRoute(id) {
+            const r = routes.find(item => item.id === id);
+            if (!r) return;
+
+            currentEditingRouteId = id;
+            document.getElementById('route-modal-title').innerHTML = '<i data-lucide="edit" class="w-4 h-4 text-sky-500"></i> IZMENI DETALJE TURE';
+            document.getElementById('route-submit-btn').innerText = 'Sačuvaj izmene';
+
+            document.getElementById('form-datum').value = r.datum || '';
+            document.getElementById('form-voziloId').value = r.voziloId || '';
+            document.getElementById('form-vozac').value = r.vozac || '';
+            document.getElementById('form-relacija').value = r.relacija || '';
+            
+            const basePrihod = r.prihodBezPdv !== undefined ? r.prihodBezPdv : (r.imaPdv ? Math.round(r.prihod / 1.2) : (r.prihod || 0));
+            document.getElementById('form-prihod').value = basePrihod;
+            const pdvCheck = document.getElementById('form-pdv-checkbox');
+            if (pdvCheck) pdvCheck.checked = !!r.imaPdv;
+            calcRoutePdvPreviewOffline();
+
+            document.getElementById('form-kilometraza-ruta').value = r.kilometraza || 0;
+            document.getElementById('form-dnevnica').value = r.dnevnica !== undefined ? r.dnevnica : 6000;
+            document.getElementById('form-nocenje').value = r.nocenje || 0;
+            document.getElementById('form-nocenje-checkbox').checked = (r.nocenje === 3000);
+
+            document.getElementById('route-modal').classList.remove('hidden');
+            document.getElementById('route-modal').classList.add('flex');
+            
+            if (window.lucide) {
+                window.lucide.createIcons();
+            }
+        }
+
+        function saveRoute(e) {
+            e.preventDefault();
+            const datum = document.getElementById('form-datum').value;
+            const voziloId = document.getElementById('form-voziloId').value;
+            const vozac = document.getElementById('form-vozac').value;
+            const relacija = document.getElementById('form-relacija').value;
+            const basePrihod = Number(document.getElementById('form-prihod').value) || 0;
+            const pdvCheck = document.getElementById('form-pdv-checkbox');
+            const imaPdv = pdvCheck ? pdvCheck.checked : false;
+            const pdvIznos = imaPdv ? Math.round(basePrihod * 0.2) : 0;
+            const prihod = basePrihod + pdvIznos;
+            const profit = prihod; // profit se automatski računa kao jednak ceni prevoza (prihodu)
+            const km = Number(document.getElementById('form-kilometraza-ruta').value);
+            const dnevnica = Number(document.getElementById('form-dnevnica').value || '6000');
+            const nocenje = Number(document.getElementById('form-nocenje').value || '0');
+
+            if (currentEditingRouteId) {
+                // Edit mode
+                const rIndex = routes.findIndex(r => r.id === currentEditingRouteId);
+                if (rIndex > -1) {
+                    const oldR = routes[rIndex];
+                    const oldKm = oldR.kilometraza || 0;
+                    const oldVoziloId = oldR.voziloId;
+
+                    // Update route values
+                    routes[rIndex] = {
+                        ...oldR,
+                        datum,
+                        voziloId,
+                        vozac,
+                        relacija,
+                        prihod,
+                        profit,
+                        imaPdv,
+                        prihodBezPdv: basePrihod,
+                        pdvIznos,
+                        kilometraza: km,
+                        dnevnica,
+                        nocenje
+                    };
+
+                    // Update vehicles' mileage
+                    vehicles = vehicles.map(v => {
+                        let currentKm = v.kilometraza;
+                        if (v.id === voziloId && v.id === oldVoziloId) {
+                            currentKm = v.kilometraza - oldKm + km;
+                        } else if (v.id === oldVoziloId) {
+                            currentKm = v.kilometraza - oldKm;
+                        } else if (v.id === voziloId) {
+                            currentKm = v.kilometraza + km;
+                        }
+                        return { ...v, kilometraza: Math.max(0, currentKm) };
+                    });
+                }
+                currentEditingRouteId = null;
+                showToast('Podaci o transportnoj turi su uspešno ažurirani!', 'success');
+            } else {
+                // Add mode
+                const newR = {
+                    id: 'route-' + Date.now(),
+                    datum,
+                    voziloId,
+                    vozac,
+                    relacija,
+                    prihod,
+                    profit,
+                    imaPdv,
+                    prihodBezPdv: basePrihod,
+                    pdvIznos,
+                    kilometraza: km,
+                    dnevnica,
+                    nocenje
+                };
+
+                routes.unshift(newR);
+
+                // Povećavamo kilometražu izabranog vozila
+                vehicles = vehicles.map(v => {
+                    if (v.id === voziloId) {
+                        return { ...v, kilometraza: v.kilometraza + km };
+                    }
+                    return v;
+                });
+                showToast('Nova transportna tura je uspešno dodata i sačuvana!', 'success');
+            }
+
+            localStorage.setItem('lp_standalone_routes', JSON.stringify(routes));
+            localStorage.setItem('lp_standalone_vehicles', JSON.stringify(vehicles));
+
+            closeRouteModal();
+            document.getElementById('route-form').reset();
+            renderAll();
+        }
+
+        function deleteRoute(id) {
+            if (confirm('Da li ste sigurni da želite obrisati izabranu transportnu turu?')) {
+                const routeToDelete = routes.find(r => r.id === id);
+                if (routeToDelete) {
+                    vehicles = vehicles.map(v => {
+                        if (v.id === routeToDelete.voziloId) {
+                            return { ...v, kilometraza: Math.max(0, v.kilometraza - (routeToDelete.kilometraza || 0)) };
+                        }
+                        return v;
+                    });
+                    localStorage.setItem('lp_standalone_vehicles', JSON.stringify(vehicles));
+                }
+                routes = routes.filter(r => r.id !== id);
+                localStorage.setItem('lp_standalone_routes', JSON.stringify(routes));
+                renderAll();
+                showToast('Transportna tura je obrisana, a promene su sačuvane!', 'delete');
+            }
+        }
+
+        // KREIRANJE I UKLANJANJE TROŠKOVA
+        function calcExpPdvPreviewOffline() {
+            const iznosInput = document.getElementById('expform-iznos');
+            const pdvCheck = document.getElementById('expform-pdv');
+            const previewEl = document.getElementById('expform-pdv-preview');
+            if (!iznosInput || !previewEl) return;
+
+            const baseAmount = Number(iznosInput.value) || 0;
+            const hasPdv = pdvCheck ? pdvCheck.checked : false;
+
+            if (hasPdv) {
+                const pdv = Math.round(baseAmount * 0.2);
+                const total = baseAmount + pdv;
+                previewEl.innerHTML = '<div class="space-y-0.5">' +
+                    '<div class="flex justify-between text-slate-500"><span>Osnovica:</span><span>' + formatRSD(baseAmount) + '</span></div>' +
+                    '<div class="flex justify-between text-rose-600 font-semibold"><span>PDV (20%):</span><span>+ ' + formatRSD(pdv) + '</span></div>' +
+                    '<div class="flex justify-between text-slate-800 font-bold border-t border-slate-200 pt-0.5 text-[11px]"><span>Ukupno za plaćanje:</span><span>' + formatRSD(total) + '</span></div>' +
+                    '</div>';
+            } else {
+                previewEl.innerHTML = '<div class="flex justify-between text-slate-600 font-medium"><span>Ukupno (bez PDV-a):</span><span class="font-bold">' + formatRSD(baseAmount) + '</span></div>';
+            }
+        }
+
+        function openExpenseModal() {
+            document.getElementById('expform-datum').value = new Date().toISOString().split('T')[0];
+            const pdvCheck = document.getElementById('expform-pdv');
+            if (pdvCheck) pdvCheck.checked = false;
+            calcExpPdvPreviewOffline();
+            document.getElementById('expense-modal').classList.remove('hidden');
+            document.getElementById('expense-modal').classList.add('flex');
+        }
+
+        function closeExpenseModal() {
+            document.getElementById('expense-modal').classList.add('hidden');
+            document.getElementById('expense-modal').classList.remove('flex');
+        }
+
+        function saveExpense(e) {
+            e.preventDefault();
+            const voziloId = document.getElementById('expform-voziloId').value;
+            const datum = document.getElementById('expform-datum').value;
+            const kategorija = document.getElementById('expform-kategorija').value;
+            const baseAmount = Number(document.getElementById('expform-iznos').value) || 0;
+            const pdvCheck = document.getElementById('expform-pdv');
+            const imaPdv = pdvCheck ? pdvCheck.checked : false;
+            const pdvIznos = imaPdv ? Math.round(baseAmount * 0.2) : 0;
+            const totalIznos = baseAmount + pdvIznos;
+            const opis = document.getElementById('expform-opis').value;
+            const brojFakture = document.getElementById('expform-faktura').value || '';
+
+            const newExp = {
+                id: 'exp-' + Date.now(),
+                voziloId,
+                datum,
+                kategorija,
+                iznos: totalIznos,
+                imaPdv: imaPdv,
+                iznosBezPdv: baseAmount,
+                pdvIznos: pdvIznos,
+                opis,
+                brojFakture
+            };
+
+            expenses.unshift(newExp);
+            localStorage.setItem('lp_standalone_expenses', JSON.stringify(expenses));
+
+            closeExpenseModal();
+            document.getElementById('expense-form').reset();
+            renderAll();
+            showToast('Novi rashod je uspešno zabeležen i sačuvan!', 'success');
+        }
+
+        function deleteExpense(id) {
+            if (confirm('Da li ste sigurni da želite obrisati izabrani rashod?')) {
+                expenses = expenses.filter(e => e.id !== id);
+                localStorage.setItem('lp_standalone_expenses', JSON.stringify(expenses));
+                renderAll();
+                showToast('Rashod je uspešno obrisan, a promene su sačuvane!', 'delete');
+            }
+        }
+
+        // SISTEM DEBUG MODAL & AI STUDIO VEZA
+        function openDebugModal() {
+            document.getElementById('debug-modal').classList.remove('hidden');
+            document.getElementById('debug-modal').classList.add('flex');
+            
+            // Popunjavanje statusa u debug modalu
+            document.getElementById('debug-v-count').innerText = vehicles.length;
+            document.getElementById('debug-r-count').innerText = routes.length;
+            document.getElementById('debug-e-count').innerText = expenses.length;
+            
+            // Izračunaj veličinu
+            const size = (JSON.stringify(localStorage).length / 1024).toFixed(2);
+            document.getElementById('debug-storage-size').innerText = size + ' KB';
+        }
+
+        function closeDebugModal() {
+            document.getElementById('debug-modal').classList.add('hidden');
+            document.getElementById('debug-modal').classList.remove('flex');
+            document.getElementById('debug-success').classList.add('hidden');
+            document.getElementById('debug-error').classList.add('hidden');
+        }
+
+        function showDebugSuccess(msg) {
+            const box = document.getElementById('debug-success');
+            box.innerText = msg;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 5000);
+        }
+
+        function showDebugError(msg) {
+            const box = document.getElementById('debug-error');
+            box.innerText = msg;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 5000);
+        }
+
+        function copyDiagnosticsReport() {
+            try {
+                const report = {
+                    timestamp: new Date().toISOString(),
+                    appVersion: '1.0.0-offline',
+                    userAgent: navigator.userAgent,
+                    vehicles: vehicles,
+                    routes: routes,
+                    expenses: expenses,
+                    integrity: 'OK',
+                    storageBytes: JSON.stringify(localStorage).length
+                };
+                navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+                showDebugSuccess('Izveštaj o greškama i celokupna baza su uspešno kopirani u privremenu memoriju (Clipboard)! Sada samo uradite nalepi (Ctrl+V) u AI Studio čet.');
+            } catch (err) {
+                showDebugError('Greška prilikom kopiranja izveštaja na računar.');
+            }
+        }
+
+        function downloadJsonBackup() {
+            try {
+                const backup = { vehicles, routes, expenses };
+                const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'TransportManager_Backup_' + new Date().toISOString().split('T')[0] + '.json';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showDebugSuccess('Sigurnosna kopija baze (.json) uspešno preuzeta na vaš računar!');
+            } catch (err) {
+                showDebugError('Neuspešno kreiranje bekap fajla.');
+            }
+        }
+
+        function importJsonBackup(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (parsed.vehicles && parsed.routes && parsed.expenses) {
+                        vehicles = parsed.vehicles;
+                        routes = parsed.routes;
+                        expenses = parsed.expenses;
+
+                        localStorage.setItem('lp_standalone_vehicles', JSON.stringify(vehicles));
+                        localStorage.setItem('lp_standalone_routes', JSON.stringify(routes));
+                        localStorage.setItem('lp_standalone_expenses', JSON.stringify(expenses));
+
+                        showDebugSuccess('Baza podataka je uspešno restaurirana iz fajla! Osvežavam aplikaciju...');
+                        setTimeout(() => window.location.reload(), 1500);
+                    } else {
+                        showDebugError('Format bekap fajla je neispravan (nedostaju ključne tabele).');
+                    }
+                } catch (err) {
+                    showDebugError('Greška pri parsiranju JSON fajla.');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function triggerResetToDefault() {
+            if (confirm('Da li ste sigurni da želite da obrišete sve izmene i učitate fabričke podatke? Svi vaši unosi će biti zamenjeni.')) {
+                localStorage.removeItem('lp_standalone_vehicles');
+                localStorage.removeItem('lp_standalone_routes');
+                localStorage.removeItem('lp_standalone_expenses');
+                showDebugSuccess('Lokalna baza obrisana! Vraćam fabričke vrednosti i osvežavam ekran...');
+                setTimeout(() => window.location.reload(), 1200);
+            }
+        }
+
+        function initSalaries() {
+            // Set current month in input if not already set
+            const monthInput = document.getElementById('salary-month-input');
+            if (monthInput && !monthInput.value) {
+                const now = new Date();
+                const year = now.getFullYear();
+                const month = String(now.getMonth() + 1).padStart(2, '0');
+                monthInput.value = `${year}-${month}`;
+            }
+
+            // Fill default rates input fields from localStorage
+            const rateRuma = localStorage.getItem('tm_rate_ruma') || '5000';
+            const rateBor = localStorage.getItem('tm_rate_bor') || '9000';
+            const rateOstalo = localStorage.getItem('tm_rate_ostalo') || '6000';
+
+            const rumaInput = document.getElementById('offline-rate-ruma');
+            const borInput = document.getElementById('offline-rate-bor');
+            const ostaloInput = document.getElementById('offline-rate-ostalo');
+
+            if (rumaInput) rumaInput.value = rateRuma;
+            if (borInput) borInput.value = rateBor;
+            if (ostaloInput) ostaloInput.value = rateOstalo;
+
+            // Populate driver dropdown
+            populateDriverDropdown();
+        }
+
+        function populateDriverDropdown() {
+            const dropdown = document.getElementById('salary-driver-dropdown');
+            if (!dropdown) return;
+            
+            const currentSelected = dropdown.value;
+            dropdown.innerHTML = '';
+
+            // Get unique drivers from vehicles
+            const drivers = Array.from(new Set(vehicles.map(v => v.vozac).filter(Boolean)));
+            
+            if (drivers.length === 0) {
+                dropdown.innerHTML = '<option value="">Nema vozača</option>';
+                return;
+            }
+
+            drivers.forEach(driver => {
+                const opt = document.createElement('option');
+                opt.value = driver;
+                opt.innerText = driver;
+                if (driver === currentSelected) {
+                    opt.selected = true;
+                }
+                dropdown.appendChild(opt);
+            });
+        }
+
+        function saveDefaultRatesOffline() {
+            const rumaVal = document.getElementById('offline-rate-ruma').value || '5000';
+            const borVal = document.getElementById('offline-rate-bor').value || '9000';
+            const ostaloVal = document.getElementById('offline-rate-ostalo').value || '6000';
+
+            localStorage.setItem('tm_rate_ruma', rumaVal);
+            localStorage.setItem('tm_rate_bor', borVal);
+            localStorage.setItem('tm_rate_ostalo', ostaloVal);
+
+            // Re-render
+            renderSalariesTab();
+        }
+
+        function getSuggestedRateOffline(relation) {
+            const rel = (relation || '').toLowerCase().trim();
+            const rateRuma = Number(localStorage.getItem('tm_rate_ruma') || '5000');
+            const rateBor = Number(localStorage.getItem('tm_rate_bor') || '9000');
+            const rateOstalo = Number(localStorage.getItem('tm_rate_ostalo') || '6000');
+
+            if (!rel) return rateOstalo;
+            if (rel.includes('ruma') || rel.includes('šabac') || rel.includes('sabac') || rel.includes('morović') || rel.includes('morovic')) {
+                return rateRuma;
+            }
+            if (rel.includes('bor')) {
+                return rateBor;
+            }
+            return rateOstalo;
+        }
+
+        function updateSuggestedRateOffline() {
+            const relVal = document.getElementById('form-relacija').value;
+            const rateInput = document.getElementById('form-dnevnica');
+            if (rateInput) {
+                rateInput.value = getSuggestedRateOffline(relVal);
+            }
+        }
+
+        function renderSalariesTab() {
+            // Make sure initialized
+            populateDriverDropdown();
+
+            const driverSelect = document.getElementById('salary-driver-dropdown');
+            const driver = driverSelect ? driverSelect.value : '';
+            
+            const monthInput = document.getElementById('salary-month-input');
+            const monthVal = monthInput ? monthInput.value : ''; // Format YYYY-MM
+            
+            // Filter routes for driver
+            let filtered = routes.filter(r => r.vozac === driver);
+            
+            // Filter by month
+            if (monthVal) {
+                const [year, month] = monthVal.split('-');
+                filtered = filtered.filter(r => {
+                    if (!r.datum) return false;
+                    const parts = r.datum.split('-'); // YYYY-MM-DD
+                    return parts[0] === year && parts[1] === month;
+                });
+            }
+
+            // Calculations
+            let totalDnevnice = 0;
+            let totalNocenja = 0;
+            let totalKm = 0;
+
+            const tbody = document.getElementById('salary-routes-tbody');
+            tbody.innerHTML = '';
+
+            // Update month header label
+            const headerLabel = document.getElementById('salary-month-header-label');
+            if (headerLabel) {
+                if (monthVal) {
+                    const [year, month] = monthVal.split('-');
+                    headerLabel.innerText = `${month}.${year}`;
+                } else {
+                    headerLabel.innerText = 'Sve tura';
+                }
+            }
+
+            // Set Print Banner Details
+            const printDateEl = document.getElementById('print-salary-calc-date');
+            if (printDateEl) printDateEl.innerText = new Date().toLocaleDateString('sr-RS');
+            
+            const printMonthEl = document.getElementById('print-salary-work-month');
+            if (printMonthEl && monthVal) {
+                const [year, month] = monthVal.split('-');
+                printMonthEl.innerText = `${month}.${year}`;
+            }
+
+            const printDriverEl = document.getElementById('print-salary-driver-name');
+            if (printDriverEl) printDriverEl.innerText = driver || 'Nije odabran vozač';
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400 font-medium font-bold">Nema realizovanih tura za odabranog vozača u ovom mesecu.</td></tr>';
+            } else {
+                filtered.forEach(r => {
+                    const rate = r.dnevnica !== undefined ? Number(r.dnevnica) : getSuggestedRateOffline(r.relacija);
+                    const nocenje = r.nocenje !== undefined ? Number(r.nocenje) : 0;
+                    const rowTotal = rate + nocenje;
+
+                    totalDnevnice += rate;
+                    totalNocenja += nocenje;
+                    totalKm += (r.kilometraza || 0);
+
+                    const tr = document.createElement('tr');
+                    tr.className = 'hover:bg-slate-50 border-b border-slate-100 transition-all';
+                    tr.innerHTML = `
+                        <td class="px-4 py-3 font-mono text-slate-400">${r.datum.split('-').reverse().join('.')}</td>
+                        <td class="px-4 py-3 font-bold text-slate-800">${r.relacija}</td>
+                        <td class="px-4 py-3 text-right font-mono">${new Intl.NumberFormat('sr-RS').format(r.kilometraza || 0)} km</td>
+                        <td class="px-4 py-3 text-right font-bold font-mono text-slate-700">${new Intl.NumberFormat('sr-RS').format(rate)} RSD</td>
+                        <td class="px-4 py-3 text-right font-bold font-mono text-amber-700">${nocenje > 0 ? '+' + new Intl.NumberFormat('sr-RS').format(nocenje) + ' RSD' : '/'}</td>
+                        <td class="px-4 py-3 text-right font-black font-mono text-sky-600">${new Intl.NumberFormat('sr-RS').format(rowTotal)} RSD</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+
+            const totalPay = totalDnevnice + totalNocenja;
+
+            // Update stats cards
+            document.getElementById('salary-total-pay').innerText = new Intl.NumberFormat('sr-RS').format(totalPay) + ' RSD';
+            document.getElementById('salary-dnevnice-pay').innerText = new Intl.NumberFormat('sr-RS').format(totalDnevnice) + ' RSD';
+            document.getElementById('salary-dnevnice-meta').innerText = `Realizovano ${filtered.length} tura (${new Intl.NumberFormat('sr-RS').format(totalKm)} km).`;
+            document.getElementById('salary-nocenja-pay').innerText = new Intl.NumberFormat('sr-RS').format(totalNocenja) + ' RSD';
+            document.getElementById('salary-routes-count').innerText = filtered.length;
+        }
+
+        // INICIJALIZACIJA PROGRAMA NAKON ŠTO SE STRANICA UČITA
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            renderAll();
+        });
+    </script>
+</body>
+</html>

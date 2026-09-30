@@ -1,0 +1,339 @@
+# TransportManager Design
+
+Status: the supplementary design interview for authentication has been completed; the confirmed decisions are ready to return to planning. This document is not an implementation plan and does not contain tickets or vertical slices.
+
+## Goal and scope of the first version
+
+- The goal is a central internal web application with no more than six active accounts: at least one administrator and up to five additional users, with one to two users expected to be actively entering data.
+- The first version is available only within the same company LAN. Public internet access is not part of the first version.
+- The existing HTML prototype is used only as a functional and visual reference. Data from its `localStorage` storage will not be migrated.
+- The new database starts without prototype business data; a repeatable demonstration data seed will be provided.
+- The production seed automatically adds only required system and reference data: roles, VAT rates, vehicle statuses, expense categories, and the initial country. It does not add users, vehicles, drivers, trips, or expenses.
+- Demonstration business data is seeded only by an explicit local command in a development or dedicated demo environment.
+- The demonstration seed must be repeatable without duplicates and must refuse to run against a database that already contains business data.
+- The first version includes authentication and users, vehicles, drivers, completed trips, expenses, the dashboard, analysis, and reports.
+- Payroll calculation is intentionally deferred to a later phase, after its business rules have been defined separately.
+- A future standalone edition should remain the same browser-based web application installed on a single computer, not a separate native desktop product.
+- Future remote access should be considered through a VPN; direct public exposure of the application should not be assumed.
+
+## Architecture and source code structure
+
+One backend application and one separate frontend project in the same solution structure have been confirmed:
+
+```text
+/
+├── TransportManager-be/
+│   └── TransportManager.Api/
+│       ├── Controllers/
+│       ├── Domain/
+│       ├── Infrastructure/
+│       ├── Services/
+│       ├── Startup/
+│       └── Program.cs
+├── TransportManager-fe/
+│   ├── src/
+│   ├── package.json
+│   └── vite.config.ts
+├── Tests/
+└── TransportManager.sln
+```
+
+- The frontend uses Vite, React, and TypeScript.
+- Styling uses SCSS; Tailwind is not carried over from the prototype.
+- In production, the frontend and backend run from the same origin; ASP.NET Core serves the built frontend files and the API.
+- The backend DTO/API contract is the source of truth. TypeScript DTO types are generated from the OpenAPI specification, while Axios API services are written manually.
+- React Router manages routes, React Hook Form manages forms, and TanStack Query manages server state, caching, and invalidation.
+- React Context is limited to authentication and small, truly global settings.
+
+### Backend runtime
+
+- The backend targets .NET 10.
+- All backend projects and backend test projects use .NET 10 unless a future
+  explicitly approved project decision changes the target framework.
+
+The architectural context and source-code-structure trade-off are recorded in [ADR-0001](adr/0001-modular-monolith-and-source-layout.md).
+
+## Database
+
+- SQLite is the only confirmed database provider for the first LAN version.
+- The root `AGENTS.md` is aligned with this decision; the previous PostgreSQL requirement no longer applies.
+- The expected load is no more than six active accounts, with one to two users actively entering data.
+- Only the backend process accesses the SQLite file. Client computers do not access it directly, and the file is not shared as a network share.
+- SQLite runs in WAL mode. The database remains on the local disk of the same computer because WAL is not supported for a network database file.
+- Transactions must be short and must not remain open while a user fills in a form or waits for an interaction.
+- Every database connection uses a busy timeout of 5 seconds.
+- On `SQLITE_BUSY`, after the initial attempt, the backend makes no more than two automatic retry attempts with short randomized delays.
+- A retry covers the entire transaction and is permitted only when the backend can reliably determine that the previous attempt was not committed.
+- There is no infinite or unbounded retry behavior.
+- After all attempts fail, the API returns `503 Service Unavailable` with a stable error code; `409 Conflict` remains reserved for an optimistic concurrency conflict in the business version.
+- On `503`, the frontend does not close the form or clear the input, clearly states that the data was not saved, and allows the user to save again manually.
+- Repeated locking problems are written to the technical log and produce an administrator warning.
+
+The context and trade-off of the database choice are described in [ADR-0004](adr/0004-use-sqlite-for-lan-edition.md).
+
+## Authentication, sessions, and users
+
+- ASP.NET Core Identity with individual accounts is used.
+- Authentication uses a protected same-origin `HttpOnly` cookie; JWT storage in the browser was not selected.
+- Requests that modify data must have CSRF/anti-forgery protection.
+- Production traffic uses a Kestrel HTTPS endpoint at the stable LAN address `https://transport-manager`.
+- LAN HTTPS uses the company's internal certificate authority; a public domain and publicly trusted certificate are not required for the first version.
+- The internal CA signs the server certificate, and its root certificate is installed as trusted only on approved user computers.
+- The server certificate must contain `transport-manager` as a DNS name in the Subject Alternative Name field.
+- Local DNS directs the name `transport-manager` to the current server computer; moving to a dedicated computer changes the DNS mapping, not the user-facing address.
+- The internal root CA certificate is valid for 10 years, and its private key is stored outside the application server.
+- The server certificate is valid for one year.
+- The system warns the administrator at least 30 days before the server certificate expires.
+- Server certificate renewal is a controlled administrator operation after which the Windows Service is restarted.
+- Server certificate renewal does not require redistributing the root certificate while the same internal CA remains valid.
+- The ASP.NET Core development certificate is not used in production.
+- A session has a sliding inactivity period of 30 minutes and a non-renewable absolute duration of no more than 8 hours from sign-in; there is no `Remember me` option.
+- Actual authenticated user actions renew the inactivity period. Merely leaving a browser tab open and automatic passive background refreshes do not keep the session active.
+- Before the inactivity period expires, the user receives a warning and can explicitly choose to continue the session. Continuation is possible only while the session is still valid and does not move the absolute 8-hour limit.
+- The absolute 8-hour limit cannot be extended; after it expires, a new sign-in is required.
+- The warning is displayed 5 minutes before both idle and absolute expiration. The idle warning displays a countdown and a `Continue session` option; the absolute warning displays a countdown and asks the user to save their work, without an extension option.
+- When the server confirms that authentication is no longer valid, the frontend immediately clears the authenticated state, hides private content, clears all private TanStack Query data and other private in-memory data, and discards unsaved forms without automatically resubmitting them.
+- After confirmed loss of authentication, the sign-in screen is displayed with a clear message that the session has expired or is no longer valid and that unsaved changes were not saved. Private data and drafts are not carried through a new sign-in because a different user may sign in.
+- A temporary network interruption or unavailable server is not treated as confirmed loss of authentication. In that case, the authenticated state and unsaved form remain in memory, the user is shown the connection problem, and retry is available without automatically duplicating requests.
+- A password change, account deactivation, or administrator reset must terminate all existing sessions for that user.
+- A password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one digit, and one special character.
+- The same policy applies to temporary passwords and passwords users set themselves.
+- Passwords do not have mandatory periodic expiration; the user or administrator changes them when needed, and a change or reset terminates existing sessions.
+- After 5 consecutive failed sign-in attempts, the account is temporarily locked for 15 minutes.
+- A successful sign-in resets the failure counter, and an administrator can unlock the account earlier.
+- Failed sign-ins and lockouts are recorded without recording the attempted password.
+- Only an administrator creates user accounts and assigns roles.
+- The system permits no more than six active accounts in total: at least one administrator and up to five additional users. Deactivated accounts do not count toward this limit.
+- A user account has a unique required `Username` for sign-in, separate required `First name` and `Last name` fields, and exactly one required role: `Administrator`, `Operator`, or `Viewer`.
+- A user account contains optional `Email` and `Phone number` contact details as user master data.
+- In the first version, email and phone are not used for sign-in, verification, password reset, or notifications; sign-in remains based on username and password.
+- Email and phone are not unique. An entered email must have a valid format, while a phone number is stored as text after leading, trailing, and redundant whitespace is removed.
+- The user must change the temporary password at first sign-in.
+- A successful sign-in with a temporary password establishes only a restricted session: the user can see the password-change requirement, change the password, or sign out, but has no access to business data or other application functions.
+- The restriction applies to the initial temporary password, a temporary password after an administrator reset, and a temporary password set by the recovery procedure.
+- Every successful password change revokes the session from which the change was made. After the change, including a mandatory temporary-password change, the user must sign in again with the new password.
+- A voluntary password change during a normal session requires entry and verification of the current password, followed by the new password and its confirmation.
+- A mandatory change in a restricted session requires the new password and its confirmation, but does not require re-entering the temporary password that was just verified at sign-in. The same rule applies after an administrator reset and the recovery procedure.
+- An administrator can deactivate an account and reset its password.
+- The system must reject account deactivation or a role change if it would leave no active administrator. The rule also applies when an administrator edits their own account; the local recovery command is not a substitute for this regular safeguard.
+- There is no public registration or password reset by email.
+- The initial administrator account is created with the local interactive command `TransportManager.Api.exe --bootstrap-admin` before the service is started for the first time.
+- Bootstrap runs only when no administrator account exists yet; a later attempt is rejected and recorded.
+- The username and temporary password are entered interactively on the server, and the password is entered using hidden input and confirmed.
+- The temporary password must not be a command-line argument, hardcoded value, `.env` value, configuration value, or log content.
+- ASP.NET Core Identity stores only the password hash, and the first sign-in requires the temporary password to be changed.
+- Recovery of the sole administrator uses the local elevated command `TransportManager.Api.exe --recover-admin` on the server computer.
+- The recovery command is not a web endpoint and is not available over the network; it requires an elevated Windows administrator process.
+- The command selects an existing administrator account and receives a new temporary password using hidden input; it does not reveal the existing password or silently create an additional administrator.
+- Recovery reactivates or unlocks the selected account when necessary, updates the Identity security stamp, and terminates all of its existing sessions.
+- The recovered administrator must change the temporary password at the next sign-in.
+- The recovery event is recorded as a local system operation in protected technical and audit records.
+
+### Bootstrap administrator profile data
+
+- The bootstrap administrator requires a username, first name, last name,
+  and temporary password.
+- The bootstrap command collects the username, first name, and last name
+  interactively from the local server operator.
+- First name and last name are required and must not be blank.
+- The temporary password is entered and confirmed interactively using hidden
+  console input.
+- First name and last name are not treated as credentials or secrets, but
+  they must not be unnecessarily included in authentication/security logs.
+
+The decision on cookie authentication and same-origin hosting is described in [ADR-0002](adr/0002-same-origin-cookie-authentication.md).
+
+## Roles and permissions
+
+- `Administrator` manages users, system settings, and all business data.
+- `Operator` enters and modifies business data but does not manage users.
+- `Viewer` can view, filter, search, print, and export data but cannot modify it.
+- The backend is the authority for authorization; hiding controls in the frontend is not a security control.
+
+## Lifecycle, audit, and concurrent changes
+
+- All business-data changes have an audit trail separate from technical logs.
+- The audit records the user, time, operation, record type and identifier, and the previous/new values of relevant changed fields.
+- Regular users cannot modify audit data.
+- Trips and expenses use soft delete with the time, user, and a required deletion reason.
+- An operator can soft-delete trips and expenses regardless of which operator entered them, with explicit confirmation and a required reason.
+- Soft-deleting a trip is blocked while it has expenses that are not soft-deleted. Before deleting the trip, associated expenses must be reassigned to another permitted ownership type or soft-deleted individually; the system does not delete them automatically and does not leave active expenses associated with a deleted trip.
+- Restoring a soft-deleted trip does not automatically restore its previously soft-deleted expenses. An administrator restores the trip and each expense through separate explicit actions.
+- Restoring an expense of type `Tura` is blocked while its associated trip is soft-deleted. Before restoring the expense, an administrator must restore the trip or change the expense ownership to another permitted value.
+- An administrator can restore a historical expense of type `Vozilo` even when the associated vehicle is inactive. The inactive vehicle remains unavailable for creating a new expense and for newly reassigning an existing expense.
+- Vehicles and drivers do not use soft delete; they use the explicit state `Aktivan/Neaktivan`.
+- An operator can deactivate a vehicle or driver with explicit confirmation and a required reason.
+- A deactivated vehicle or driver cannot be selected for a new trip, expense, or new assignment but remains visible in historical records and reports.
+- Deactivating a vehicle automatically removes its current driver assignment but does not deactivate the driver or change historical trips.
+- Deactivating a driver removes their current vehicle assignment but does not change historical trips.
+- Only an administrator can restore a soft-deleted trip/expense or reactivate a vehicle/driver.
+- A reactivated vehicle receives the operational status `SLOBODNO` and remains without a currently assigned driver; the previous status and assignment are not restored automatically.
+- An operator cannot deactivate or manage the lifecycle of countries, cities, VAT rates, or other reference data; an administrator has that right.
+- A viewer has no right to soft-delete, deactivate, restore, or reactivate.
+- The first version has no function for physically deleting business or audit data; data is retained without a time limit.
+- Used reference data and users are deactivated instead of deleted.
+- Vehicles, trips, and expenses use optimistic concurrency. A stale change must not overwrite a newer one, and the API returns `409 Conflict`.
+
+The context of the data-retention decision is described in [ADR-0003](adr/0003-audit-soft-delete-and-no-purge.md).
+
+## Vehicles, drivers, and mileage
+
+- `Vozac` is a separate entity and can be active or inactive.
+- A driver has separate required `Ime` and `Prezime` text fields, optional `Broj telefona` and `Napomena` fields, and a system-internal identifier.
+- First name and last name are not unique; different drivers may have the same name and are distinguished by the internal identifier.
+- A new driver is created as `Aktivan`.
+- The driver's license number and its expiration date are not part of the first version.
+- A vehicle can optionally have a currently assigned driver.
+- A completed trip must reference the driver who completed it.
+- Selecting a vehicle can preselect its currently assigned driver, but the operator can select a different driver for the specific trip.
+- Changing the vehicle's current driver does not change historical trips.
+- A vehicle's estimated mileage equals its starting mileage when the vehicle was entered plus the sum of the distances of all its trips that are not soft-deleted.
+- Starting mileage is a required nonnegative value in whole kilometers; the value `0` is permitted.
+- Creating, editing, moving, soft-deleting, and restoring a trip changes the derived estimated mileage of the affected vehicles.
+- The value must be clearly labeled as estimated, not as the exact odometer reading.
+- `StatusVozila` is a reference entity separate from the vehicle lifecycle state `Aktivan/Neaktivan`.
+- The initial vehicle-status values are exactly `SLOBODNO`, `NA_SERVISU`, and `NA_TURI`.
+- A new vehicle is created as `Aktivno` with the operational status `SLOBODNO`; the current driver can optionally be assigned during entry or later.
+- The operator changes the vehicle's operational status manually; the status is not derived automatically from completed trips because the first version has no planning or currently active trip tracking.
+- An administrator manages vehicle-status definitions, while an operator selects an existing status on a vehicle.
+- A vehicle registration plate is required and unique across all vehicles, including inactive vehicles.
+- The registration plate uniqueness check ignores letter case, spaces, and hyphens, so their variations cannot produce a duplicate.
+- The registration plate is normalized before storage and is then stored and displayed exclusively in uppercase in a uniform format; for example, the input `bg 253-kl` becomes `BG 253-KL`. The original input form is not retained for display.
+- A vehicle has two separate required text fields, `Marka` and `Model`; no separate reference catalog of manufacturers or models is introduced.
+- The registration expiration date and the date of the next six-month inspection are optional calendar dates without a time component.
+- When either date is entered, the application displays it and uses it for a warning. Passing the date does not block use of the vehicle and does not automatically change its operational status or `Aktivan/Neaktivan` state.
+- For both dates, the `Uskoro ističe` warning begins 30 calendar days before the date. Starting on the first day after the date, the `Isteklo` state is displayed and remains until a new date is entered.
+- Warnings are visible to all signed-in roles on the dashboard and vehicle overview. The first version does not send email or other external notifications for these dates.
+- A vehicle stores average fuel consumption expressed in liters per 100 km.
+- In the first version, average consumption is informational and is not used for automatic fuel allocation, expense calculation, or operating-result calculation.
+- Average consumption is optional; when entered, it must be strictly greater than zero. The system does not require an invented default value when consumption is unknown.
+
+## Trips
+
+- The first version records only completed trips; it does not support planned or canceled trips, and a trip has no `Aktivna/Pasivna` status.
+- The trip completion date is a required calendar date without a time component and must not be in the future relative to the server's local date. Today and earlier dates are permitted.
+- A trip references an origin and destination city and can have an optional route note.
+- The origin and destination city may be the same; even then, a route note is not required.
+- Trip distance is required, strictly greater than zero, and expressed in kilometers with no more than one decimal place.
+- The trip price can be expressed only in EUR or RSD. The currency is required, has no default value, and the operator must explicitly select it before saving.
+- The trip-price net amount is required, strictly greater than zero, and has no more than two decimal places.
+- A VAT rate is required for every trip. The operator must explicitly select one active `PdvStopa` value; the field has no default value, and the trip cannot be saved without a selection.
+- Per diem and overnight stay are optional amounts in RSD, must be nonnegative, and may have no more than two decimal places. An empty value is treated as `0` when saved.
+- For an EUR trip, the EUR/RSD exchange rate is a required field that the operator can freely enter or change; for an RSD trip, the rate is neither displayed nor stored as an applied value.
+- The exchange rate must be strictly greater than zero and may have no more than four decimal places. Final monetary amounts from conversion and calculation are rounded to two decimal places using `MidpointRounding.AwayFromZero` (`10,125` becomes `10,13`).
+- A new EUR trip is prefilled with the rate from the previously recorded trip, but the operator must clearly see and explicitly confirm the rate before saving; prefilling alone is not confirmation.
+- Every EUR trip stores its own exchange rate so future changes do not alter historical amounts.
+- The first version does not display profitability per trip.
+- A trip displays revenue and known direct items, but fuel is neither estimated nor allocated to the trip.
+
+## Expenses and profitability
+
+- An expense belongs to one of three ownership categories: `Tura`, `Vozilo`, or `Opšti`.
+- Expense ownership is exclusive: an expense of type `Tura` must reference exactly one existing completed trip that is not soft-deleted; an expense of type `Vozilo` must reference exactly one active vehicle without a trip association; an `Opšti` expense references neither a trip nor a vehicle.
+- The trip completion date does not restrict linking an expense, so an expense can be associated retroactively with any non-deleted completed trip.
+- An expense cannot belong to both a trip and a vehicle, preventing double counting.
+- Every expense must reference one `KategorijaTroska` value.
+- `KategorijaTroska` has a name, stable internal code, display order, and `Aktivna/Neaktivna` status.
+- An operator selects an existing active category but cannot create, modify, or deactivate categories.
+- An administrator can add, rename, and deactivate an expense category.
+- A used category is not deleted; a deactivated category remains on historical expenses but is not offered for new entries.
+- Categories in the first version have no special program logic; `Gorivo` remains an ordinary vehicle expense.
+- The initial category seed contains exactly the following stable codes and names: `GORIVO` — Gorivo, `PUTARINA` — Putarine, `SERVIS` — Servis i održavanje, `REGISTRACIJA` — Registracija i tehnički pregledi, `OSIGURANJE` — Osiguranje, and `OSTALO` — Ostalo.
+- Per diems and overnight stays are not expense categories because they belong to trip data and must not be duplicated through expenses.
+- Trip and vehicle expenses are expected in initial use; the general expense remains supported for future shared or office expenditures.
+- In the first version, expenses are entered exclusively in RSD.
+- The business date of the expense or invoice is a required calendar date without a time component and must not be in the future relative to the server's local date.
+- The expense net amount is required, strictly greater than zero, and may have no more than two decimal places.
+- The expense VAT rate is required, has no default value, and the operator must explicitly select one active `PdvStopa` value before saving.
+- The invoice number is a required text field but is not unique because different issuers may use the same number.
+- The expense description is required text and must not be empty after leading and trailing whitespace is removed.
+- Fuel is an ordinary vehicle expense. Additional fields for liters, mileage at refueling, and consumption calculations are not part of the first version.
+- Profitability is displayed only at the vehicle and whole-company levels.
+- The dashboard and profitability analysis use amounts excluding VAT.
+- Gross amounts and VAT are displayed separately.
+- For the selected period, a vehicle's operating result equals the sum, in RSD, of the revenue net amounts of its completed trips, reduced by the net amounts of expenses directly associated with its trips, the net amounts of expenses associated with the vehicle, and the per diems and overnight stays of its trips.
+- EUR trip revenue is converted using the trip's stored exchange rate; RSD revenue is used directly.
+- The company's operating result equals the sum of the operating results of all vehicles, reduced by the net amounts of general expenses.
+- Soft-deleted records are excluded from the calculation.
+- The result is called `operating result`, not `accounting profit`, because the application does not guarantee coverage of all accounting expenses, taxes, and depreciation.
+- The reports page must allow period selection using `date from` and `date to` filters and calculate the result only for that period.
+- On the vehicle analysis page, the records and operating result of the selected vehicle must support the same `date from` and `date to` filter.
+- `Date from` and `date to` are inclusive calendar dates without a time component.
+- A trip belongs to a period according to its completion date; per diem and overnight stay belong to the same date.
+- An expense belongs to a period according to the business date of the expense or invoice, not the time it was entered into the application.
+- The on-screen view, operating calculation, and Excel export must apply exactly the same period policy.
+- Audit and technical creation times store a full timestamp but do not determine inclusion in a business reporting period.
+
+## VAT and currencies
+
+- `PdvStopa` is a separate reference entity.
+- The initial values are `Bez PDV-a` (0), `10%`, and `20%`.
+- A separate `PdvSePrimenjuje` boolean is not stored; treatment is derived from the selected VAT rate.
+- A trip and expense store a reference to the rate, a snapshot of the numeric rate, the net amount, VAT amount, total amount, and currency.
+- VAT amounts, currency conversions, and final monetary amounts are consistently rounded to two decimal places using `MidpointRounding.AwayFromZero`.
+- A used VAT rate is not deleted; it may be deactivated for future entries.
+- Changing a reference rate must not retroactively alter historical records.
+
+## Countries and cities
+
+- `Drzava` is a reference entity with a name, ISO code, and active status.
+- `Grad` belongs to a country and has a name, postal code, abbreviation, and active status.
+- A trip's origin and destination reference cities.
+- Administrators and operators can enter cities.
+- The combination of country and postal code must be unique; the same postal code cannot belong to two cities within the same country, while an identical number in different countries is not considered a duplicate.
+- A normalized city name can be repeated within the same country only when the postal code differs. Because the combination of country and postal code is unique, the same name and same postal code in the same country cannot produce a duplicate.
+- A city that has been used is not deleted but deactivated.
+- The seed contains at least Serbia; other countries and cities can be added when the need arises.
+
+## Lists, filtering, and export
+
+- Vehicle, trip, expense, driver, city, and user lists use server-side pagination, filtering, and sorting.
+- On-screen lists have a fixed maximum of 25 rows per page; the user does not select the page size.
+- A paginated response contains the page number, `pageSize = 25`, total result count, and total page count.
+- Excel `.xlsx` export includes all results matching the active filters, independently of on-screen pagination.
+- Printed views may span multiple A4 pages, repeat the table header, and must not force all 25 on-screen rows onto one page.
+- In the first version, PDF is produced through browser `Print to PDF`; a separate server-side PDF generator has not been confirmed.
+- The backend reapplies authorization and filters during export.
+- Export is recorded in the audit trail.
+
+## Backup, host computer, and future variants
+
+- The first LAN version initially runs on an existing Windows computer.
+- The project must support later migration to a dedicated computer without changing business logic or data.
+- The production process runs as a Windows Service and uses Kestrel directly, without IIS.
+- The Windows Service must be configured to start automatically with Windows.
+- The React production build and API are served from the same ASP.NET Core application and the same origin.
+- The SQLite database, logs, Data Protection keys, configuration, and backup data must be separate from replaceable application publish files.
+- Automatic daily backup is confirmed.
+- The latest 30 daily backup copies are retained.
+- A backup must be a consistent SQLite snapshot; uncontrolled copying of an active `.db` file is not an acceptable backup procedure.
+- A newer successful copy must not remove the previous one until it has been confirmed that the new copy was created successfully.
+- A copy older than the retention period is deleted only when at least one confirmed valid newer copy exists.
+- Every daily backup has a local copy on the server computer and a secondary copy on another physical device.
+- The secondary destination is a configurable network directory on another computer or NAS; an external USB drive is an acceptable temporary substitute but not the only long-term strategy.
+- Failure of secondary copying does not delete the local copy and must produce a clear administrator warning.
+- Access to the secondary destination is limited to the service identity required for backup.
+- Every daily backup automatically undergoes a SQLite integrity check.
+- Once a month, the system performs an automated test restore of the latest copy in a temporary isolated directory.
+- The test restore must not open or overwrite the production database; it verifies the expected schema and the ability to read key tables.
+- The results of integrity checks and test restores are written to the technical log.
+- The administrator sees the dates of the last successful local backup, secondary copy, and test restore check.
+- A check failure produces a clear administrator warning and never triggers an automatic restore over the production database.
+- The Windows Service runs under a dedicated service identity that is not a local administrator and has no interactive sign-in right.
+- The service identity has only read/execute access to publish files, read/write access to the database, logs, Data Protection keys, and local backup, read access to the server certificate private key, and write access to the confirmed secondary backup destination.
+- The exact identity type is intentionally selected only during deployment verification: a dedicated domain service account when Active Directory is available, or a dedicated local account with separately protected credentials for network backup in a workgroup environment.
+- Installation must not assume AD or workgroup and must not complete production deployment until the environment and access to the secondary backup have been verified.
+
+The context and trade-off of production hosting are described in [ADR-0005](adr/0005-host-lan-edition-as-windows-service-with-kestrel.md).
+
+The trust model for LAN HTTPS is described in [ADR-0006](adr/0006-use-an-internal-certificate-authority.md).
+
+## Testing
+
+- Automated tests are introduced from the first phase.
+- The backend has unit tests for business rules and calculations.
+- The backend has integration API tests with an isolated test database using the appropriate selected database provider.
+- Authorization for `Administrator`, `Operator`, and `Viewer` must be tested.
+- The frontend uses Vitest and React Testing Library for important forms and display of permitted actions.
+- End-to-end tests cover sign-in and key flows once the first complete functional flow exists.
+- No arbitrary mandatory code-coverage percentage is introduced.
