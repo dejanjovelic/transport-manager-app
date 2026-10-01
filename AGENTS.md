@@ -120,12 +120,18 @@ A one-line change can still represent a material decision.
 Use:
 
 - C#
+- NET 10
 - ASP.NET Core
 - Entity Framework Core
 - SQLite
 - ASP.NET Core Identity for users
 - AutoMapper
 - Serilog
+
+## Backend Testing
+
+- Use xUnit as the backend test framework.
+
 
 Do not replace these technologies unless explicitly requested.
 
