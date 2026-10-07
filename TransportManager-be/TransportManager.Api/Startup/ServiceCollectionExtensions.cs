@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using TransportManager.Api.Domain;
 using TransportManager.Api.Infrastructure;
+using TransportManager.Api.Infrastructure.Repositories;
 using TransportManager.Api.LocalCommands;
 using TransportManager.Api.Services;
 using TransportManager.Api.Services.IServices;
@@ -96,6 +97,7 @@ public static class ServiceCollectionExtensions
         services.AddControllersWithViews();
         services.AddOpenApi();
 
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAdministratorBootstrapService, AdministratorBootstrapService>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IUserClaimsPrincipalFactory<ApplicationUser>, AuthenticationClaimsPrincipalFactory>();

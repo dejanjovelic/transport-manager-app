@@ -1,6 +1,4 @@
-using System.Data;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using TransportManager.Api.Domain;
 using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.IServices;
@@ -9,7 +7,7 @@ using TransportManager.Api.Services.Models;
 namespace TransportManager.Api.Services;
 
 public sealed class AdministratorBootstrapService(
-    AppDbContext dbContext,
+    IUnitOfWork unitOfWork,
     UserManager<ApplicationUser> userManager,
     RoleManager<IdentityRole> roleManager,
     SqliteBusyRetryPolicy sqliteBusyRetryPolicy,
@@ -21,7 +19,7 @@ public sealed class AdministratorBootstrapService(
         var administratorExists = await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
             "AdministratorBootstrapAvailabilityRead",
             AdministratorExistsAsync,
-            dbContext.ChangeTracker.Clear,
+            unitOfWork.DiscardFailedAttempt,
             cancellationToken);
 
         if (!administratorExists)
@@ -49,7 +47,7 @@ public sealed class AdministratorBootstrapService(
         return await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
             "AdministratorBootstrapTransaction",
             retryCancellationToken => BootstrapOnceAsync(request, retryCancellationToken),
-            dbContext.ChangeTracker.Clear,
+            unitOfWork.DiscardFailedAttempt,
             cancellationToken);
     }
 
@@ -57,10 +55,35 @@ public sealed class AdministratorBootstrapService(
         AdministratorBootstrapRequest request,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable,
-            cancellationToken);
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
 
+        try
+        {
+            var result = await CreateAdministratorAsync(request, cancellationToken);
+            if (result != AdministratorBootstrapResult.Succeeded)
+            {
+                await unitOfWork.RollbackAsync(cancellationToken);
+                return result;
+            }
+
+            await unitOfWork.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+
+        // No SQLite operation follows the successful commit, so a busy exception
+        // escaping this attempt necessarily occurred before commit completed.
+        logger.LogInformation("First administrator bootstrap completed successfully");
+        return AdministratorBootstrapResult.Succeeded;
+    }
+
+    private async Task<AdministratorBootstrapResult> CreateAdministratorAsync(
+        AdministratorBootstrapRequest request,
+        CancellationToken cancellationToken)
+    {
         if (await AdministratorExistsAsync(cancellationToken))
         {
             return Reject(AdministratorBootstrapResult.AdministratorAlreadyExists);
@@ -112,24 +135,15 @@ public sealed class AdministratorBootstrapService(
             return AdministratorBootstrapResult.PersistenceFailed;
         }
 
-        await transaction.CommitAsync(cancellationToken);
-
-        // No SQLite operation follows the successful commit, so a busy exception
-        // escaping this attempt necessarily occurred before commit completed.
-        logger.LogInformation("First administrator bootstrap completed successfully");
         return AdministratorBootstrapResult.Succeeded;
     }
 
     private async Task<bool> AdministratorExistsAsync(CancellationToken cancellationToken)
     {
-        var normalizedRoleName = roleManager.NormalizeKey(UserRoles.Administrator);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return await (
-            from userRole in dbContext.UserRoles
-            join role in dbContext.Roles on userRole.RoleId equals role.Id
-            where role.NormalizedName == normalizedRoleName
-            select userRole.UserId)
-            .AnyAsync(cancellationToken);
+        var administrators = await userManager.GetUsersInRoleAsync(UserRoles.Administrator);
+        return administrators.Count > 0;
     }
 
     private AdministratorBootstrapResult Reject(AdministratorBootstrapResult result)

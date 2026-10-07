@@ -111,6 +111,29 @@ public sealed class AdministratorBootstrapServiceTests
     }
 
     [Fact]
+    public async Task Rejected_later_bootstrap_leaves_no_transaction_open()
+    {
+        await using var environment = await TestEnvironment.CreateAsync();
+        var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
+        Assert.Equal(
+            AdministratorBootstrapResult.Succeeded,
+            await service.BootstrapAsync(CreateRequest(ValidPassword)));
+
+        var result = await service.BootstrapAsync(
+            new AdministratorBootstrapRequest(
+                "drugi-administrator",
+                "Jovan",
+                "Jovanović",
+                "DrugaLozinka2!"));
+
+        Assert.Equal(AdministratorBootstrapResult.AdministratorAlreadyExists, result);
+        Assert.Null(environment.Services
+            .GetRequiredService<AppDbContext>()
+            .Database
+            .CurrentTransaction);
+    }
+
+    [Fact]
     public async Task Logs_record_success_and_rejection_without_credentials_or_profile_data()
     {
         await using var environment = await TestEnvironment.CreateAsync();
