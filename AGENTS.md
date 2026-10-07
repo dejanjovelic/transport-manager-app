@@ -485,6 +485,7 @@ Services never use `AppDbContext` directly. Repositories perform all reads and w
 - `UnitOfWork` belongs in `Infrastructure/Repositories/UnitOfWork.cs` and is the only class besides repositories that uses `AppDbContext`.
 - For an operation that needs a single save, the service calls `SaveAsync()` once at the end; one `SaveChangesAsync()` call is already atomic.
 - For an operation where several saves must succeed or fail together (including combined ASP.NET Core Identity manager calls, which save internally), the service calls `BeginTransactionAsync()`, then `CommitAsync()` on success or `RollbackAsync()` on failure.
+- `IUnitOfWork` also exposes one member that discards a failed attempt: it disposes any open transaction and clears tracked changes. Retry policies use it before the next attempt.
 - `IUnitOfWork` stays small: it does not hold repositories and contains no business logic.
 
 For ASP.NET Core Identity data (users, passwords, roles, sign-in), services use the Identity managers (`UserManager`, `RoleManager`, `SignInManager`) directly; do not wrap them in custom repositories.
