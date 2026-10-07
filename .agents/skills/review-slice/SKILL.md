@@ -39,7 +39,7 @@ Clearly distinguish independently verified evidence from implementer-reported ev
 
 ## 2. Default to read-only review
 
-Do not modify source code, tests, configuration, documentation, Git state, or generated artifacts during the review.
+Do not modify source code, tests, configuration, documentation, Git state, or generated artifacts during the review. The only permitted write is the review record described in section 14, after the review has concluded.
 
 Read-only inspection and non-mutating verification commands are allowed when available and appropriate.
 
@@ -71,6 +71,8 @@ Before judging the implementation, identify:
 - the claimed changed-file set;
 - the claimed verification and completion report.
 
+When the user does not supply the completion report, read the latest entry of the implementation record `docs/features/<feature>/slices/NN-<behavior>.implementation.md`. Use the base commit SHA it reports to inspect the diff (`git diff <base>` plus untracked files). If no base SHA is available, treat diff completeness as a review-state limitation.
+
 Do not invent missing requirements.
 
 If an essential source is unavailable, continue with the evidence that is available and mark affected conclusions `NOT VERIFIED`. Ask for missing material only when it prevents a meaningful review.
@@ -87,6 +89,7 @@ Interpret each source according to its responsibility:
 - existing binding contracts define behavior that must remain compatible;
 - implementation and tests provide evidence, not authority over requirements;
 - the completion report describes claims made by the implementer.
+- implementation and review records are historical snapshots of past passes; they are evidence of what was claimed or found, never authority over requirements or design. Do not edit earlier entries.
 
 If authoritative sources give incompatible instructions with real implementation consequences, report the exact conflict and mark the affected conclusion blocked or not verified. Do not silently choose the more convenient source.
 
@@ -133,6 +136,8 @@ Also inspect unchanged files that materially affect the slice, such as:
 Do not limit the review to files named in the completion report.
 
 When Git history or the diff is unavailable, state that changed-file completeness and unrelated modifications cannot be independently verified.
+
+Files ending in `.implementation.md` or `.review.md` beside the slice are workflow records of the slice, not implementation scope creep.
 
 Do not classify an item as slice scope creep merely because it is currently
 present or modified in the working tree. First determine whether the available
@@ -191,7 +196,7 @@ Do not require a repository, Unit of Work, interface, DTO, mapper, domain type, 
 Judge abstractions semantically:
 
 - framework services may already provide the required boundary;
-- an EF Core `DbContext` already provides Unit of Work behavior;
+- an ORM or data-access context may already provide unit-of-work behavior;
 - explicit mapping may be clearer for security-sensitive or business-significant construction;
 - not every request or result object is an API DTO;
 - not every enum represents a domain concept;
@@ -369,4 +374,23 @@ State one:
 - return to implementation with the exact required corrections;
 - blocked pending specified evidence or authority.
 
+When the verdict is `ACCEPT`, also provide a commit proposal:
+
+- the exact repository-relative paths that belong to the slice, including its implementation and review records and any confirmed design-record update;
+- items present in the working tree that must not be included, with the reason (preserved unrelated user changes, items of unknown origin, ignored build or runtime artifacts);
+- a suggested commit message.
+
+Do not stage, commit, merge, or push. The user performs those actions.
+
 Do not implement the corrections inside this review unless the user explicitly requests a separate implementation pass.
+
+## 14. Persist the review record
+
+After the review concludes, write the complete final review report to `docs/features/<feature>/slices/NN-<behavior>.review.md` beside the slice document.
+
+- If the file does not exist, create it with a title naming the slice.
+- Add each review as a new entry headed `## Review N - <date> - <verdict>`.
+- At the top of the entry, state the base commit SHA and HEAD SHA reviewed, and which implementation-record pass was reviewed.
+- Never rewrite or delete earlier entries.
+
+This file is the only file the review may write. If it cannot be written, say so and do not claim that the record exists.

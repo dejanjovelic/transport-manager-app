@@ -66,6 +66,20 @@ If the request names several slices, asks for an unapproved slice, or leaves
 the target materially ambiguous, do not choose or combine slices silently.
 Ask the user to identify or approve exactly one slice before implementation.
 
+Slice documents live at `docs/features/<feature>/slices/NN-<behavior>.md`
+unless the repository has an established conflicting convention. Companion
+files ending in `.implementation.md` or `.review.md` are workflow records,
+not slices; never select them as the slice to implement.
+
+A blocking slice counts as satisfied when its latest review record
+(`NN-<behavior>.review.md`) ends with verdict `ACCEPT`, or when the user
+explicitly confirms that it was accepted. Otherwise treat the dependency as
+unsatisfied and ask before proceeding.
+
+If the latest review record of the selected slice has verdict
+`CHANGES REQUIRED`, or the user supplies such a review, run a correction pass
+(section 21) instead of a full implementation.
+
 A slice may cross several technical boundaries. That does not make it multiple
 slices. Do not split implementation into layer-only deliverables such as
 domain, persistence, service, API, UI, and tests when those layers together
@@ -108,6 +122,13 @@ Different sources are authoritative for different responsibilities:
 
 Use each source within its responsibility. A newer or more local file does not
 automatically win a conflict outside its responsibility.
+
+Implementation and review records (`*.implementation.md` and `*.review.md`
+beside a slice document) are historical snapshots of past workflow passes.
+They are evidence, not authority: they never establish requirements, design
+decisions, or constraints. If a record disagrees with the slice, design
+documentation, ADRs, or current code, the authoritative source wins. Never
+edit earlier record entries to make them match current state.
 
 If two applicable authoritative sources are incompatible in a way that affects
 behavior or safe implementation, use the authoritative-conflict STOP rule.
@@ -165,7 +186,8 @@ Report the affected paths and why they appear unrelated. Let the user decide
 how those changes should be handled.
 
 If existing changes are clearly part of the selected slice, describe them in
-the preview and preserve them. Do not claim ownership of changes whose origin
+the preview and preserve them. The selected slice's own implementation and review
+records (`*.implementation.md`, `*.review.md`) count as slice-related changes. Do not claim ownership of changes whose origin
 or relationship to the slice is uncertain.
 
 One approved slice uses one Git branch. If the slice branch does not exist,
@@ -338,6 +360,22 @@ by an authoritative project source and could have cross-slice, architectural,
 compatibility, persistence, deployment, security, public-contract, or other
 material consequences, treat it as an unresolved material decision and STOP.
 
+Framework and library defaults are also decisions. Leaving a default in place
+is material when it determines security, session or authentication lifetime,
+cookie or token behavior, public contract shape, data retention, or other
+behavior listed above, and no authoritative source has established it. Name
+the default explicitly and STOP rather than inheriting it silently.
+
+When the slice or design requires a public or cross-boundary contract (API
+request or response, event, DTO exposed to another component, generated
+client) but does not establish its exact shape, field set, error format, or
+status codes, that shape is a material decision.
+
+If you are uncertain whether a choice has consequences in the areas listed
+above, treat it as material. This applies to uncertainty about consequences;
+it does not override section 9 for choices that are clearly local and
+reversible.
+
 ## 11. STOP rules
 
 STOP only the affected implementation path when one of the following conditions
@@ -364,6 +402,13 @@ Report:
 
 Do not modify design records or the slice to manufacture permission. Return the
 decision to the appropriate design workflow when necessary.
+
+When the user resolves the decision in this session, you may record exactly
+that confirmed decision in `docs/DESIGN.md` (and in an ADR only when the user
+asks or the design workflow's ADR gates clearly apply). Record only what the
+user decided, without adding your own choices. List this documentation change
+separately in the preview and in the completion report. Do not edit the slice
+document to change its scope or acceptance criteria.
 
 ### Conflicting authoritative sources
 
@@ -514,8 +559,10 @@ State the exact slice identifier/title and the behavior delivered.
 
 ### Changed files
 
-List every changed, created, deleted, or generated file. For each file, state
-what changed and why the slice required it. Identify generated files as such.
+List every changed, created, deleted, or generated file by its path relative to
+the repository root, never by bare file name. For each file, state what changed
+and why the slice required it. Identify generated files as such. List the
+implementation record itself and any confirmed design-record update separately.
 
 ### Tests added or changed
 
@@ -527,6 +574,10 @@ List each relevant test file or test group and the behavior it verifies. State
 List every command or manual check actually performed and its result. Use
 `PASS`, `FAIL`, `NOT RUN`, or `NOT APPLICABLE` accurately, including counts
 when available. Give the reason for every `NOT RUN` or `FAIL`.
+
+State where verification ran (the repository working tree or an isolated
+copy) and which notable artifacts it created or overwrote, including ignored
+ones such as build outputs, logs, local databases, or generated files.
 
 ### Acceptance criteria status
 
@@ -547,9 +598,14 @@ verification limitations.
 
 ### Git state
 
-State the working branch and whether the working tree contains only the
-reported slice changes. Confirm that no automatic commit, push, or merge was
-performed.
+State:
+
+- the working branch;
+- the base branch and the base commit SHA the slice was implemented from;
+- the current HEAD commit SHA;
+- whether the working tree contains only the reported slice changes, listing
+  any preserved unrelated changes separately;
+- that no automatic commit, push, or merge was performed.
 
 ### Handoff
 
@@ -557,6 +613,21 @@ State either:
 
 - `Ready for review-slice`, when the readiness conditions below are met; or
 - `Not ready for review-slice`, followed by the exact blockers.
+
+## 18A. Persist the implementation record
+
+After the completion report (or a stopped-work report under section 19, once
+code or repository state has changed), write it to
+`docs/features/<feature>/slices/NN-<behavior>.implementation.md` beside the
+slice document.
+
+- If the file does not exist, create it with a title naming the slice.
+- Add each pass as a new entry headed `## Pass N - <date> - <initial | correction>`
+  containing the complete report for that pass.
+- Never rewrite or delete earlier entries.
+- The record is part of the slice changes and appears in the changed-file list.
+
+If the file cannot be written, say so and do not claim that the record exists.
 
 ## 19. Incomplete or stopped implementation
 
@@ -590,8 +661,29 @@ The implementation is ready for `review-slice` only when:
 - the exact completion report is complete.
 
 Do not perform the independent review inside this skill. Hand off the approved
-slice, implementation diff, tests, verification evidence, and completion report
-to `review-slice`.
+slice, implementation diff, tests, verification evidence, completion report,
+and the path of the persisted implementation record to `review-slice`.
+
+## 21. Correction pass after review
+
+Use a correction pass when the latest review of the selected slice returned
+`CHANGES REQUIRED`.
+
+- Input: the latest entry of `NN-<behavior>.review.md`, or the review the user
+  supplies. Treat its findings as the correction contract.
+- Scope: only the required findings. Do not implement optional improvements
+  unless the user explicitly asks. Do not refactor beyond what a finding needs.
+- Stay on the existing slice branch and preserve existing slice changes and
+  preserved unrelated user changes.
+- All other rules still apply: inspect current state, resolve material
+  decisions one at a time, present a preview, and wait for approval.
+- The preview maps each required finding to the planned fix and the
+  verification that will demonstrate it, in place of re-planning the slice.
+- Re-run the verification relevant to the changed boundaries, and state which
+  earlier verification was not repeated and why.
+- Produce a new complete completion report with every acceptance criterion
+  individually re-statused, plus the status of each addressed finding, and
+  append it to the implementation record as a correction pass.
 
 ## Working v1 test focus
 

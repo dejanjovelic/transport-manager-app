@@ -69,6 +69,8 @@ Use:
 - feature requirements or PRDs for requested behavior;
 - existing code for the current implementation state and established implementation patterns.
 
+Implementation and review records (`*.implementation.md`, `*.review.md`) that may exist beside earlier slices are historical snapshots. Use them as evidence of current implementation state, never as authority over requirements or design decisions.
+
 Do not duplicate general project rules from `AGENTS.md` into slice documents.
 
 Reference them when necessary instead.
@@ -528,6 +530,8 @@ Use lowercase kebab-case for `<feature>` and slice filenames unless the reposito
 Do not create empty slice files.
 
 Do not create documentation for rejected proposals.
+
+Later workflows add companion records beside each slice: `NN-<behavior-name>.implementation.md` (written by implementation) and `NN-<behavior-name>.review.md` (written by review). Planning does not create these files and must not treat them as slices.
 
 If the repository already has an established feature-documentation convention that conflicts with this location, identify the conflict before creating a second competing structure.
 

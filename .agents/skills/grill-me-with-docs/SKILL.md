@@ -51,6 +51,13 @@ the available context.
 Do not assume that the absence of information means that a decision has already
 been made.
 
+Implementation and review records (`*.implementation.md` and `*.review.md`
+beside a slice document) are historical snapshots of past workflow passes.
+They are evidence, not authority: they never establish requirements, design
+decisions, or constraints. If a record disagrees with the slice, design
+documentation, ADRs, or current code, the authoritative source wins. Never
+edit earlier record entries to make them match current state.
+
 ## 2. Respect established decisions
 
 Treat decisions already established by the project as constraints.
