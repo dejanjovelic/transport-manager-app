@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using TransportManager.Api.Domain;
@@ -29,11 +30,75 @@ public static class ServiceCollectionExtensions
                 options.Password.RequireDigit = true;
                 options.Password.RequireNonAlphanumeric = true;
                 options.User.RequireUniqueEmail = false;
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
             })
             .AddRoles<IdentityRole>()
+            .AddSignInManager()
             .AddEntityFrameworkStores<AppDbContext>();
 
+        services
+            .AddAuthentication(IdentityConstants.ApplicationScheme)
+            .AddIdentityCookies();
+
+        services.ConfigureApplicationCookie(options =>
+        {
+            options.Cookie.Name = "__Host-TransportManager.Auth";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.Path = "/";
+            options.Cookie.SameSite = SameSiteMode.Strict;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+            options.SlidingExpiration = false;
+            options.Events = new CookieAuthenticationEvents
+            {
+                OnRedirectToLogin = context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return Task.CompletedTask;
+                },
+                OnRedirectToAccessDenied = context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return Task.CompletedTask;
+                }
+            };
+        });
+
+        services.AddAntiforgery(options =>
+        {
+            options.Cookie.Name = "__Host-TransportManager.Antiforgery";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.Path = "/";
+            options.Cookie.SameSite = SameSiteMode.Strict;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.HeaderName = "X-CSRF-TOKEN";
+        });
+
+        services.AddAuthorizationBuilder()
+            .AddPolicy(AuthenticationPolicies.RecognizedSession, policy =>
+                policy.RequireAuthenticatedUser())
+            .AddPolicy(AuthenticationPolicies.NormalSession, policy =>
+            {
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(
+                    AuthenticationClaimTypes.RequiresPasswordChange,
+                    bool.FalseString);
+            })
+            .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .RequireClaim(
+                    AuthenticationClaimTypes.RequiresPasswordChange,
+                    bool.FalseString)
+                .Build());
+
+        services.AddControllersWithViews();
+        services.AddOpenApi();
+
         services.AddScoped<IAdministratorBootstrapService, AdministratorBootstrapService>();
+        services.AddScoped<IAuthenticationService, AuthenticationService>();
+        services.AddScoped<IUserClaimsPrincipalFactory<ApplicationUser>, AuthenticationClaimsPrincipalFactory>();
         services.AddScoped<BootstrapAdminCommand>();
         services.AddSingleton<SqliteBusyRetryPolicy>();
         services.AddSingleton<ILocalConsole, SystemLocalConsole>();

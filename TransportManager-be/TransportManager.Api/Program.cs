@@ -44,6 +44,24 @@ try
             .ExecuteAsync();
     }
 
+    if (app.Environment.IsDevelopment())
+    {
+        app.MapOpenApi().AllowAnonymous();
+    }
+    else
+    {
+        app.MapGet("/openapi/{**path}", () => Results.NotFound())
+            .AllowAnonymous()
+            .ExcludeFromDescription();
+    }
+
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+    app.UseAuthentication();
+    app.UseAuthorization();
+    app.MapControllers();
+    app.MapFallbackToFile("index.html").AllowAnonymous();
+
     await app.RunAsync();
     return 0;
 }

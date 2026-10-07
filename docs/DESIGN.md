@@ -88,6 +88,7 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
 - Server certificate renewal does not require redistributing the root certificate while the same internal CA remains valid.
 - The ASP.NET Core development certificate is not used in production.
 - A session has a sliding inactivity period of 30 minutes and a non-renewable absolute duration of no more than 8 hours from sign-in; there is no `Remember me` option.
+- Until Slice 06 implements the complete session lifecycle, Slice 02 uses a non-persistent authentication cookie whose server-side ticket expires after 30 minutes with sliding renewal disabled. This interim behavior does not implement or approximate the future genuine-activity renewal, non-renewable eight-hour absolute limit, warnings, continuation, or confirmed-session-loss behavior.
 - Actual authenticated user actions renew the inactivity period. Merely leaving a browser tab open and automatic passive background refreshes do not keep the session active.
 - Before the inactivity period expires, the user receives a warning and can explicitly choose to continue the session. Continuation is possible only while the session is still valid and does not move the absolute 8-hour limit.
 - The absolute 8-hour limit cannot be extended; after it expires, a new sign-in is required.
@@ -102,6 +103,9 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
 - After 5 consecutive failed sign-in attempts, the account is temporarily locked for 15 minutes.
 - A successful sign-in resets the failure counter, and an administrator can unlock the account earlier.
 - Failed sign-ins and lockouts are recorded without recording the attempted password.
+- Invalid credentials, a nonexistent username, a deactivated account, and a locked account all produce the same externally observable failed-sign-in response: HTTP `401 Unauthorized`, error code `SIGN_IN_FAILED`, and the Serbian message `Prijava nije uspela. Proverite korisničko ime i lozinku.` The specific failure reason is not exposed through the status, code, response structure, headers, or message.
+- The login page permanently explains: `Nakon 5 neuspešnih pokušaja nalog se privremeno zaključava na 15 minuta. Ako ne možete da se prijavite, sačekajte 15 minuta i pokušajte ponovo.` It does not currently direct the user to an administrator for early unlock because administrator user management and early-unlock behavior are implemented in a later slice.
+- Technical logs may distinguish failed-sign-in reasons, but they do not record the attempted password or unnecessary personal data.
 - Only an administrator creates user accounts and assigns roles.
 - The system permits no more than six active accounts in total: at least one administrator and up to five additional users. Deactivated accounts do not count toward this limit.
 - A user account has a unique required `Username` for sign-in, separate required `First name` and `Last name` fields, and exactly one required role: `Administrator`, `Operator`, or `Viewer`.
