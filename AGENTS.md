@@ -572,6 +572,8 @@ Do not log:
 - secrets;
 - unnecessary personal information.
 
+Request DTOs and records that carry passwords or other secrets must redact those values in their string representation (for example by overriding `PrintMembers` in a record), so that no logging level can expose them.
+
 Configure file logging so log files are stored under a root-level log directory and rotated daily.
 
 Preferred structure:
