@@ -132,7 +132,6 @@ Use:
 
 - Use xUnit as the backend test framework.
 
-
 Do not replace these technologies unless explicitly requested.
 
 Do not introduce an additional library when the existing stack already provides a clear and maintainable solution.
@@ -477,6 +476,18 @@ Infrastructure/Migrations/
 Avoid direct `AppDbContext` usage from controllers and services when a repository abstraction already exists.
 
 Database access should normally happen through repositories.
+
+Repositories in this project are specific, feature-oriented repositories (for example `IReportRepository`). Do not introduce a generic `Repository<T>`.
+
+Services never use `AppDbContext` directly. Repositories perform all reads and writes but never call `SaveChangesAsync()`; the service commits through `IUnitOfWork`.
+
+- `IUnitOfWork` belongs in `Services/IServices/IUnitOfWork.cs`. This is an intentional exception: it is the only non-service interface in that directory.
+- `UnitOfWork` belongs in `Infrastructure/Repositories/UnitOfWork.cs` and is the only class besides repositories that uses `AppDbContext`.
+- For an operation that needs a single save, the service calls `SaveAsync()` once at the end; one `SaveChangesAsync()` call is already atomic.
+- For an operation where several saves must succeed or fail together (including combined ASP.NET Core Identity manager calls, which save internally), the service calls `BeginTransactionAsync()`, then `CommitAsync()` on success or `RollbackAsync()` on failure.
+- `IUnitOfWork` stays small: it does not hold repositories and contains no business logic.
+
+For ASP.NET Core Identity data (users, passwords, roles, sign-in), services use the Identity managers (`UserManager`, `RoleManager`, `SignInManager`) directly; do not wrap them in custom repositories.
 
 Database schema changes are material decisions.
 
