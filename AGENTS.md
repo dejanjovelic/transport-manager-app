@@ -490,6 +490,14 @@ Services never use `AppDbContext` directly. Repositories perform all reads and w
 
 For ASP.NET Core Identity data (users, passwords, roles, sign-in), services use the Identity managers (`UserManager`, `RoleManager`, `SignInManager`) directly; do not wrap them in custom repositories.
 
+SQLite contention follows `docs/DESIGN.md` (WAL, five-second busy timeout, at most two retries, then `503`):
+
+- Wrap write operations that may hit `SQLITE_BUSY` in `Infrastructure/SqliteBusyRetryPolicy`. Each retry repeats the whole transaction, not individual statements.
+- Pass `IUnitOfWork.DiscardFailedAttempt` as the reset hook so a failed attempt is discarded before the next one.
+- Retry only when a failure guarantees that nothing was committed. Run no database operation after a successful commit inside a retried attempt.
+- Do not wrap database migrations in the retry policy.
+- Follow the existing pattern in `AdministratorBootstrapService` and `AuthenticationService`.
+
 Database schema changes are material decisions.
 
 Do not silently introduce:
@@ -933,6 +941,8 @@ Do not silently modify the backend contract solely to make frontend implementati
 
 Changes to backend DTOs, endpoints, HTTP methods, status semantics, or authentication requirements should be treated as material decisions when they affect consumers.
 
+Frontend DTO types are generated from the backend OpenAPI document; follow the pipeline in section 38.
+
 ---
 
 # 30. Feature Implementation Workflow
@@ -1161,3 +1171,95 @@ Mention unresolved or unrelated issues separately
 The objective is not to maximize abstraction or architectural complexity.
 
 The objective is to produce correct, maintainable software that follows the established project architecture while keeping material design decisions explicit and intentional.
+
+---
+
+# 36. Project Documents
+
+Read the documents relevant to the task before changing code:
+
+- `docs/DESIGN.md`: confirmed product, security, and data decisions, for example session rules, the password policy, error codes with their Serbian messages, and SQLite retry semantics.
+- `CONTEXT.md`: stable project terminology.
+- `docs/adr/`: architecture decision records.
+- `docs/features/<feature>/slices/NN-<behavior>.md`: approved vertical slices.
+
+This file defines engineering rules; it does not repeat the decisions recorded in these documents.
+
+---
+
+# 37. Commands
+
+Backend (from the repository root, .NET 10):
+
+```bash
+dotnet build TransportManager.sln
+dotnet test TransportManager.sln
+dotnet test Tests/TransportManager.Api.Tests --filter "FullyQualifiedName~<TestClass>"
+dotnet test Tests/TransportManager.Api.Tests --filter "FullyQualifiedName~<TestClass>.<TestMethod>"
+dotnet format TransportManager.sln --verify-no-changes
+dotnet run --project TransportManager-be/TransportManager.Api                       # https://localhost:7155
+dotnet run --project TransportManager-be/TransportManager.Api -- --bootstrap-admin  # interactive first-administrator creation
+dotnet tool restore
+dotnet ef migrations add <Name> --project TransportManager-be/TransportManager.Api --output-dir Infrastructure/Migrations
+```
+
+Frontend (from `TransportManager-fe/`):
+
+```bash
+npm run dev            # Vite on https://localhost:5173, proxies /api to https://localhost:7155
+npm run build          # check:api + tsc -b + vite build; output goes to the backend wwwroot/
+npm run lint
+npm test               # vitest run
+npx vitest run <path/to/file.test.ts>
+npx vitest run -t "<test name>"
+npm run generate:api   # regenerates src/api/generated/api-schema.d.ts
+```
+
+---
+
+# 38. API Contract Pipeline
+
+The backend contract is the source of truth for frontend types:
+
+1. `dotnet build` writes `TransportManager-be/TransportManager.Api/openapi/TransportManager.Api.json` (build-time OpenAPI generation; the folder is ignored by Git).
+2. `npm run generate:api` turns that document into `src/api/generated/api-schema.d.ts`, which is committed.
+3. `npm run build` runs `check:api` first and fails when the generated file is stale.
+
+After any change to a controller or DTO, rebuild the backend and then run `npm run generate:api`.
+
+Never edit the generated file by hand. Axios API modules in `src/api/` are written by hand on top of the generated types.
+
+---
+
+# 39. Endpoint Authorization Default
+
+The fallback authorization policy requires a normal authenticated session (no pending password change). New endpoints are therefore protected by default.
+
+Use `[AllowAnonymous]` or a less restrictive policy from `Startup/AuthenticationPolicies.cs` only intentionally, and treat doing so as an authorization decision under section 14.
+
+---
+
+# 40. Backend Test Infrastructure
+
+Reuse the existing test infrastructure in `Tests/TransportManager.Api.Tests/Infrastructure/` before creating new helpers:
+
+- `AuthenticationWebApplicationFactory` creates an isolated temporary SQLite database per factory (call `InitializeDatabaseAsync()` to migrate it); the database is deleted on dispose.
+- `MutableTimeProvider` is connected to the authentication cookie so tests can advance time to verify expiry.
+- `ListLoggerProvider` captures log output so tests can assert on logging, including that secrets are never logged.
+- `CreateHttpsClient()` returns a client that keeps cookies and does not follow redirects.
+- `TestEnvironment` builds the service container without the web host for service-level and SQLite contention tests.
+
+`ServiceDependencyTests` enforces architectural rules, for example that no service depends on `AppDbContext`. Keep architectural rules enforced by tests where practical.
+
+Frontend tests use Vitest, React Testing Library, and jsdom, with the shared `src/test/renderApp.tsx` helper.
+
+---
+
+# 41. Slice Workflow and Git
+
+- Features are planned as vertical slices under `docs/features/<feature>/slices/`.
+- Repository-local skills in `.agents/skills/` define the process: `grill-me-with-docs` (design interview), `prd-to-slices` (decomposition into slices), `implement-slice` (implementation of one approved slice after an approval gate), and `review-slice` (independent review).
+- `.agents/skills/` is the source of these skills (read by Codex). `.claude/skills/` holds the copies that Claude Code loads. Change a skill in `.agents/skills/` and update its copy in the same change.
+- Implementation and review records (`*.implementation.md`, `*.review.md`) are append-only history, not requirements.
+- Use one branch per slice.
+- Do not commit, push, merge, or rewrite history unless the user explicitly asks.
