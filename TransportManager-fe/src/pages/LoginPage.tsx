@@ -1,7 +1,7 @@
 import axios from "axios";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import type { ApiError, SignInRequest } from "../api/authentication";
 import { useAuth } from "../context/AuthContextDefinition";
 
@@ -10,6 +10,9 @@ const genericFailure = "Prijava nije uspela. Proverite korisničko ime i lozinku
 export function LoginPage() {
   const { status, session, signIn } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const passwordChanged =
+    (location.state as { passwordChanged?: boolean } | null)?.passwordChanged === true;
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -44,6 +47,12 @@ export function LoginPage() {
         <p className="eyebrow">TransportManager</p>
         <h1 id="login-title">Prijava</h1>
         <p className="intro">Unesite korisničko ime i lozinku za pristup aplikaciji.</p>
+
+        {passwordChanged && (
+          <div className="notice" role="status">
+            Lozinka je uspešno promenjena. Prijavite se novom lozinkom.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <label htmlFor="username">Korisničko ime</label>

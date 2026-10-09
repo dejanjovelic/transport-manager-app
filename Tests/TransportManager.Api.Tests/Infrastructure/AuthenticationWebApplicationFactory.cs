@@ -62,6 +62,13 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.AddDbContext<AppDbContext>(options => options.UseSqlite(
                 $"Data Source={databasePath};Default Timeout=5"));
+            // Program uses Serilog, whose logger factory bypasses registered providers;
+            // tests route all application logs to the inspectable provider instead.
+            services.RemoveAll<ILoggerFactory>();
+            services.AddSingleton<ILoggerFactory>(_ =>
+                LoggerFactory.Create(logging => logging
+                    .SetMinimumLevel(LogLevel.Trace)
+                    .AddProvider(LoggerProvider)));
             services.AddSingleton<IPostConfigureOptions<CookieAuthenticationOptions>>(
                 new CookieTimeProviderPostConfigure(TimeProvider));
         });

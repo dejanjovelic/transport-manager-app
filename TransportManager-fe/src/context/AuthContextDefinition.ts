@@ -7,6 +7,8 @@ export interface AuthContextValue {
   status: AuthStatus;
   session: CurrentSession | null;
   signIn: (request: SignInRequest) => Promise<CurrentSession>;
+  /** Forgets a session the server has already revoked and clears private query data. */
+  clearRevokedSession: () => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

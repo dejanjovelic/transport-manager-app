@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CurrentSession } from "./api/authentication";
 import {
   getCurrentSession,
+  replaceTemporaryPassword,
   signIn,
   verifyNormalAccess,
 } from "./api/authentication";
@@ -14,6 +15,7 @@ vi.mock("./api/authentication", async (importOriginal) => {
   return {
     ...actual,
     getCurrentSession: vi.fn(),
+    replaceTemporaryPassword: vi.fn(),
     signIn: vi.fn(),
     verifyNormalAccess: vi.fn(),
   };
@@ -68,6 +70,106 @@ describe("authentication routes", () => {
     expect(await screen.findByText("Dobro došli, Petar.")).toBeInTheDocument();
     expect(screen.queryByText("Administrator")).not.toBeInTheDocument();
     expect(verifyNormalAccess).toHaveBeenCalledOnce();
+  });
+});
+
+describe("mandatory password change", () => {
+  const restrictedSession: CurrentSession = {
+    ...normalSession,
+    requiresPasswordChange: true,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getCurrentSession).mockResolvedValue(restrictedSession);
+  });
+
+  async function fillForm(newPassword: string, confirmation: string) {
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Nova lozinka"), newPassword);
+    await user.type(screen.getByLabelText("Potvrda nove lozinke"), confirmation);
+    await user.click(screen.getByRole("button", { name: "Promeni lozinku" }));
+  }
+
+  it("asks only for the new password and its confirmation", async () => {
+    const { container } = renderApp("/promena-lozinke");
+
+    expect(await screen.findByLabelText("Nova lozinka")).toBeInTheDocument();
+    expect(screen.getByLabelText("Potvrda nove lozinke")).toBeInTheDocument();
+    expect(container.querySelectorAll("input")).toHaveLength(2);
+    expect(screen.queryByLabelText(/privremen|trenutn/i)).not.toBeInTheDocument();
+  });
+
+  it("rejects a mismatched confirmation without submitting", async () => {
+    renderApp("/promena-lozinke");
+
+    await fillForm("NovaLozinka7#", "DrugaLozinka7#");
+
+    expect(
+      await screen.findByText("Nova lozinka i potvrda lozinke se ne podudaraju."),
+    ).toBeInTheDocument();
+    expect(replaceTemporaryPassword).not.toHaveBeenCalled();
+  });
+
+  it("rejects a password that does not satisfy the policy without submitting", async () => {
+    renderApp("/promena-lozinke");
+
+    await fillForm("slaba", "slaba");
+
+    expect(await screen.findAllByText(/Lozinka mora imati najmanje 8 karaktera/)).toHaveLength(2);
+    expect(screen.getByLabelText("Nova lozinka")).toHaveAttribute("aria-invalid", "true");
+    expect(replaceTemporaryPassword).not.toHaveBeenCalled();
+  });
+
+  it("shows the server rejection and keeps the entered values", async () => {
+    vi.mocked(replaceTemporaryPassword).mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: {
+          code: "PASSWORD_REUSED",
+          message: "Nova lozinka mora biti različita od privremene lozinke.",
+        },
+      },
+    });
+    renderApp("/promena-lozinke");
+
+    await fillForm("Privremena1!", "Privremena1!");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Nova lozinka mora biti različita od privremene lozinke.",
+    );
+    expect(screen.getByLabelText("Nova lozinka")).toHaveValue("Privremena1!");
+    expect(
+      screen.getByRole("heading", { name: "Promena lozinke je obavezna" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the form and reports that nothing changed when the server is unreachable", async () => {
+    vi.mocked(replaceTemporaryPassword).mockRejectedValue(new Error("Network Error"));
+    renderApp("/promena-lozinke");
+
+    await fillForm("NovaLozinka7#", "NovaLozinka7#");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lozinka nije promenjena.");
+    expect(screen.getByLabelText("Potvrda nove lozinke")).toHaveValue("NovaLozinka7#");
+  });
+
+  it("requires a new sign-in after a successful change", async () => {
+    vi.mocked(replaceTemporaryPassword).mockResolvedValue();
+    renderApp("/promena-lozinke");
+
+    await fillForm("NovaLozinka7#", "NovaLozinka7#");
+
+    expect(replaceTemporaryPassword).toHaveBeenCalledWith({
+      newPassword: "NovaLozinka7#",
+      confirmNewPassword: "NovaLozinka7#",
+    });
+    expect(await screen.findByRole("heading", { name: "Prijava" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Lozinka je uspešno promenjena. Prijavite se novom lozinkom.",
+    );
+    expect(verifyNormalAccess).not.toHaveBeenCalled();
   });
 });
 

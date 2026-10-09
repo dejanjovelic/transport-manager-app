@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TransportManager.Api.Services.Dtos.Authentication;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Startup;
 
 namespace TransportManager.Api.Controllers;
@@ -16,6 +17,18 @@ public sealed class AuthenticationController(
     private static readonly ApiErrorDto SignInFailed = new(
         "SIGN_IN_FAILED",
         "Prijava nije uspela. Proverite korisničko ime i lozinku.");
+
+    private static readonly ApiErrorDto PasswordConfirmationMismatch = new(
+        "PASSWORD_CONFIRMATION_MISMATCH",
+        "Nova lozinka i potvrda lozinke se ne podudaraju.");
+
+    private static readonly ApiErrorDto PasswordPolicyViolation = new(
+        "PASSWORD_POLICY_VIOLATION",
+        "Lozinka mora imati najmanje 8 karaktera, najmanje jedno veliko slovo, jedno malo slovo, jednu cifru i jedan specijalni karakter.");
+
+    private static readonly ApiErrorDto PasswordReused = new(
+        "PASSWORD_REUSED",
+        "Nova lozinka mora biti različita od privremene lozinke.");
 
     [AllowAnonymous]
     [HttpGet("antiforgery")]
@@ -52,5 +65,32 @@ public sealed class AuthenticationController(
             User,
             cancellationToken);
         return session is null ? Unauthorized() : Ok(session);
+    }
+
+    [Authorize(Policy = AuthenticationPolicies.RestrictedSession)]
+    [HttpPost("mandatory-password-change")]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ReplaceTemporaryPassword(
+        MandatoryPasswordChangeRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await authenticationService.ReplaceTemporaryPasswordAsync(
+            User,
+            request,
+            cancellationToken);
+
+        return result switch
+        {
+            MandatoryPasswordChangeResult.Succeeded => NoContent(),
+            MandatoryPasswordChangeResult.ConfirmationMismatch => BadRequest(PasswordConfirmationMismatch),
+            MandatoryPasswordChangeResult.PolicyViolation => BadRequest(PasswordPolicyViolation),
+            MandatoryPasswordChangeResult.PasswordReused => BadRequest(PasswordReused),
+            MandatoryPasswordChangeResult.NotRestricted => Forbid(),
+            _ => Unauthorized()
+        };
     }
 }

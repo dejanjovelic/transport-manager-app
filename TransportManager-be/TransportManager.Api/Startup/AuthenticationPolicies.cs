@@ -4,6 +4,7 @@ public static class AuthenticationPolicies
 {
     public const string RecognizedSession = "RecognizedSession";
     public const string NormalSession = "NormalSession";
+    public const string RestrictedSession = "RestrictedSession";
 }
 
 public static class AuthenticationClaimTypes

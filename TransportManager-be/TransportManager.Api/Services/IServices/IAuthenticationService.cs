@@ -13,4 +13,9 @@ public interface IAuthenticationService
     Task<CurrentSessionDto?> GetCurrentSessionAsync(
         ClaimsPrincipal principal,
         CancellationToken cancellationToken = default);
+
+    Task<MandatoryPasswordChangeResult> ReplaceTemporaryPasswordAsync(
+        ClaimsPrincipal principal,
+        MandatoryPasswordChangeRequestDto request,
+        CancellationToken cancellationToken = default);
 }

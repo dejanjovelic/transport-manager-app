@@ -4,6 +4,8 @@ import { api } from "./api";
 export type CurrentSession = components["schemas"]["CurrentSessionDto"];
 export type SignInRequest = components["schemas"]["SignInRequestDto"];
 export type ApiError = components["schemas"]["ApiErrorDto"];
+export type MandatoryPasswordChangeRequest =
+  components["schemas"]["MandatoryPasswordChangeRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 export async function getCurrentSession(): Promise<CurrentSession> {
@@ -19,6 +21,17 @@ export async function signIn(request: SignInRequest): Promise<CurrentSession> {
     },
   });
   return response.data;
+}
+
+export async function replaceTemporaryPassword(
+  request: MandatoryPasswordChangeRequest,
+): Promise<void> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  await api.post("/auth/mandatory-password-change", request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
 }
 
 export async function verifyNormalAccess(): Promise<void> {

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using TransportManager.Api.Domain;
+using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.Dtos.Authentication;
 using TransportManager.Api.Services.IServices;
 using TransportManager.Api.Services.Models;
@@ -8,8 +9,10 @@ using TransportManager.Api.Services.Models;
 namespace TransportManager.Api.Services;
 
 public sealed class AuthenticationService(
+    IUnitOfWork unitOfWork,
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
+    SqliteBusyRetryPolicy sqliteBusyRetryPolicy,
     ILogger<AuthenticationService> logger)
     : TransportManager.Api.Services.IServices.IAuthenticationService
 {
@@ -78,6 +81,123 @@ public sealed class AuthenticationService(
 
         var roles = await userManager.GetRolesAsync(user);
         return roles.Count == 1 ? ToSession(user, roles[0]) : null;
+    }
+
+    public async Task<MandatoryPasswordChangeResult> ReplaceTemporaryPasswordAsync(
+        System.Security.Claims.ClaimsPrincipal principal,
+        MandatoryPasswordChangeRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var user = await userManager.GetUserAsync(principal);
+        if (user is null || !user.IsActive)
+        {
+            return RejectPasswordChange(MandatoryPasswordChangeResult.SessionNotRecognized, user?.Id);
+        }
+
+        if (!user.MustChangePassword)
+        {
+            return RejectPasswordChange(MandatoryPasswordChangeResult.NotRestricted, user.Id);
+        }
+
+        if (!string.Equals(request.NewPassword, request.ConfirmNewPassword, StringComparison.Ordinal))
+        {
+            return RejectPasswordChange(MandatoryPasswordChangeResult.ConfirmationMismatch, user.Id);
+        }
+
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            var validation = await validator.ValidateAsync(userManager, user, request.NewPassword);
+            if (!validation.Succeeded)
+            {
+                return RejectPasswordChange(MandatoryPasswordChangeResult.PolicyViolation, user.Id);
+            }
+        }
+
+        if (await userManager.CheckPasswordAsync(user, request.NewPassword))
+        {
+            return RejectPasswordChange(MandatoryPasswordChangeResult.PasswordReused, user.Id);
+        }
+
+        var userId = user.Id;
+        var result = await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
+            "TemporaryPasswordReplacementTransaction",
+            retryCancellationToken => ReplaceTemporaryPasswordOnceAsync(
+                userId,
+                request.NewPassword,
+                retryCancellationToken),
+            unitOfWork.DiscardFailedAttempt,
+            cancellationToken);
+
+        if (result != MandatoryPasswordChangeResult.Succeeded)
+        {
+            return RejectPasswordChange(result, userId);
+        }
+
+        await signInManager.SignOutAsync();
+        logger.LogInformation("User {UserId} replaced the temporary password", userId);
+        return result;
+    }
+
+    private async Task<MandatoryPasswordChangeResult> ReplaceTemporaryPasswordOnceAsync(
+        string userId,
+        string newPassword,
+        CancellationToken cancellationToken)
+    {
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            var user = await userManager.FindByIdAsync(userId);
+            if (user is null || !user.IsActive || !user.MustChangePassword)
+            {
+                await unitOfWork.RollbackAsync(cancellationToken);
+                return user is { IsActive: true }
+                    ? MandatoryPasswordChangeResult.NotRestricted
+                    : MandatoryPasswordChangeResult.SessionNotRecognized;
+            }
+
+            // Both password operations rotate the security stamp, which revokes every
+            // existing session of this user on its next request.
+            EnsureSucceeded(await userManager.RemovePasswordAsync(user));
+            EnsureSucceeded(await userManager.AddPasswordAsync(user, newPassword));
+
+            user.MustChangePassword = false;
+            EnsureSucceeded(await userManager.UpdateAsync(user));
+
+            await unitOfWork.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+
+        // No SQLite operation follows the successful commit, so a busy exception
+        // escaping this attempt necessarily occurred before commit completed.
+        return MandatoryPasswordChangeResult.Succeeded;
+    }
+
+    private static void EnsureSucceeded(IdentityResult result)
+    {
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(
+                "Temporary password replacement failed with Identity error codes: "
+                + string.Join(", ", result.Errors.Select(error => error.Code)));
+        }
+    }
+
+    private MandatoryPasswordChangeResult RejectPasswordChange(
+        MandatoryPasswordChangeResult result,
+        string? userId)
+    {
+        logger.LogWarning(
+            "Temporary password replacement rejected for user {UserId} with reason {Reason}",
+            userId,
+            result);
+        return result;
     }
 
     private static CurrentSessionDto ToSession(ApplicationUser user, string role) => new(

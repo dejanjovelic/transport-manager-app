@@ -7,6 +7,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   getCurrentSession,
   signIn as requestSignIn,
@@ -19,6 +20,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [session, setSession] = useState<CurrentSession | null>(null);
   const authenticationVersion = useRef(0);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     let active = true;
@@ -56,9 +58,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return currentSession;
   }, []);
 
+  const clearRevokedSession = useCallback(() => {
+    authenticationVersion.current += 1;
+    queryClient.clear();
+    setSession(null);
+    setStatus("anonymous");
+  }, [queryClient]);
+
   const value = useMemo(
-    () => ({ status, session, signIn }),
-    [session, signIn, status],
+    () => ({ status, session, signIn, clearRevokedSession }),
+    [clearRevokedSession, session, signIn, status],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

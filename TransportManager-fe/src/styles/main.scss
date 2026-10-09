@@ -141,6 +141,15 @@ button {
   background: #fff1f2;
 }
 
+.notice {
+  margin-top: 1rem;
+  padding: 0.8rem;
+  border-left: 4px solid $accent;
+  border-radius: 0.35rem;
+  color: $accent-dark;
+  background: #eaf6f9;
+}
+
 .lockout-guidance,
 .restricted-note {
   margin: 1.5rem 0 0;

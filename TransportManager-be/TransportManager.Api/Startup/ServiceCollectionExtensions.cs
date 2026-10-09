@@ -54,6 +54,14 @@ public static class ServiceCollectionExtensions
             options.SlidingExpiration = false;
             options.Events = new CookieAuthenticationEvents
             {
+                // Replacing the events object drops the Identity default, so the
+                // security stamp is validated explicitly. A valid ticket is never
+                // renewed, preserving its original non-sliding lifetime.
+                OnValidatePrincipal = async context =>
+                {
+                    await SecurityStampValidator.ValidatePrincipalAsync(context);
+                    context.ShouldRenew = false;
+                },
                 OnRedirectToLogin = context =>
                 {
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -66,6 +74,10 @@ public static class ServiceCollectionExtensions
                 }
             };
         });
+
+        // Revocation through the security stamp must take effect on the next request.
+        services.Configure<SecurityStampValidatorOptions>(options =>
+            options.ValidationInterval = TimeSpan.Zero);
 
         services.AddAntiforgery(options =>
         {
@@ -86,6 +98,13 @@ public static class ServiceCollectionExtensions
                 policy.RequireClaim(
                     AuthenticationClaimTypes.RequiresPasswordChange,
                     bool.FalseString);
+            })
+            .AddPolicy(AuthenticationPolicies.RestrictedSession, policy =>
+            {
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(
+                    AuthenticationClaimTypes.RequiresPasswordChange,
+                    bool.TrueString);
             })
             .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
