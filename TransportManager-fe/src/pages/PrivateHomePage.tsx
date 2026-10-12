@@ -7,7 +7,11 @@ export function PrivateHomePage() {
   const { session } = useAuth();
   const access = useQuery({
     queryKey: ["application-access"],
-    queryFn: verifyNormalAccess,
+    // The endpoint answers 204 without a body; TanStack Query rejects undefined data.
+    queryFn: async () => {
+      await verifyNormalAccess();
+      return true;
+    },
     retry: false,
   });
 
