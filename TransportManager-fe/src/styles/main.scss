@@ -126,6 +126,21 @@ button {
   }
 }
 
+.sign-out {
+  display: grid;
+  margin-top: 1.25rem;
+}
+
+button.secondary {
+  border: 1px solid #b7c5ce;
+  color: $ink;
+  background: white;
+
+  &:hover:not(:disabled) {
+    background: #eef3f6;
+  }
+}
+
 .field-error {
   margin: 0;
   color: $danger;

@@ -7,6 +7,7 @@ import {
   type ApiError,
   type MandatoryPasswordChangeRequest,
 } from "../api/authentication";
+import { SignOutButton } from "../components/SignOutButton";
 import { useAuth } from "../context/AuthContextDefinition";
 
 const policyMessage =
@@ -105,6 +106,8 @@ export function PasswordChangeRequiredPage() {
             {isSubmitting ? "Promena lozinke..." : "Promeni lozinku"}
           </button>
         </form>
+
+        <SignOutButton />
       </section>
     </main>
   );

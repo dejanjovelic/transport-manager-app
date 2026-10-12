@@ -9,6 +9,11 @@ export interface AuthContextValue {
   signIn: (request: SignInRequest) => Promise<CurrentSession>;
   /** Forgets a session the server has already revoked and clears private query data. */
   clearRevokedSession: () => void;
+  /**
+   * Ends the session on the server and, only once the server confirms it (or reports that
+   * no session exists), clears the local session. Other failures are rethrown unchanged.
+   */
+  signOut: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

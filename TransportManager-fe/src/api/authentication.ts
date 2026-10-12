@@ -34,6 +34,15 @@ export async function replaceTemporaryPassword(
   });
 }
 
+export async function signOut(): Promise<void> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  await api.post("/auth/sign-out", undefined, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+}
+
 export async function verifyNormalAccess(): Promise<void> {
   await api.get("/application/access");
 }

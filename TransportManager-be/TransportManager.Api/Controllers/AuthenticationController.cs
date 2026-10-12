@@ -93,4 +93,16 @@ public sealed class AuthenticationController(
             _ => Unauthorized()
         };
     }
+
+    [Authorize(Policy = AuthenticationPolicies.RecognizedSession)]
+    [HttpPost("sign-out")]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> SignOutCurrentUser(CancellationToken cancellationToken)
+    {
+        return await authenticationService.SignOutAsync(User, cancellationToken)
+            ? NoContent()
+            : Unauthorized();
+    }
 }

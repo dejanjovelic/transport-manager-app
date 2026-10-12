@@ -11,6 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   getCurrentSession,
   signIn as requestSignIn,
+  signOut as requestSignOut,
   type CurrentSession,
   type SignInRequest,
 } from "../api/authentication";
@@ -65,9 +66,21 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setStatus("anonymous");
   }, [queryClient]);
 
+  const signOut = useCallback(async () => {
+    try {
+      await requestSignOut();
+    } catch (error: unknown) {
+      // 401 means the server no longer recognizes the session: already signed out.
+      if (!axios.isAxiosError(error) || error.response?.status !== 401) {
+        throw error;
+      }
+    }
+    clearRevokedSession();
+  }, [clearRevokedSession]);
+
   const value = useMemo(
-    () => ({ status, session, signIn, clearRevokedSession }),
-    [clearRevokedSession, session, signIn, status],
+    () => ({ status, session, signIn, clearRevokedSession, signOut }),
+    [clearRevokedSession, session, signIn, signOut, status],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

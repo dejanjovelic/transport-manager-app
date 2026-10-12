@@ -179,12 +179,60 @@ public sealed class AuthenticationService(
         return MandatoryPasswordChangeResult.Succeeded;
     }
 
-    private static void EnsureSucceeded(IdentityResult result)
+    public async Task<bool> SignOutAsync(
+        System.Security.Claims.ClaimsPrincipal principal,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var userId = userManager.GetUserId(principal);
+        if (userId is null)
+        {
+            return false;
+        }
+
+        var stampRotated = await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
+            "SignOutStampRotation",
+            _ => RotateSecurityStampOnceAsync(userId),
+            unitOfWork.DiscardFailedAttempt,
+            cancellationToken);
+
+        if (!stampRotated)
+        {
+            logger.LogWarning("Sign-out rejected for unknown user {UserId}", userId);
+            return false;
+        }
+
+        // The cookie is cleared only after the server-side revocation has been committed.
+        await signInManager.SignOutAsync();
+        logger.LogInformation("User {UserId} signed out", userId);
+        return true;
+    }
+
+    private async Task<bool> RotateSecurityStampOnceAsync(string userId)
+    {
+        var user = await userManager.FindByIdAsync(userId);
+        if (user is null)
+        {
+            return false;
+        }
+
+        // A single Identity save is atomic; rotating the stamp revokes every session of
+        // this user on its next request.
+        EnsureSucceeded(
+            await userManager.UpdateSecurityStampAsync(user),
+            "Security stamp rotation");
+        return true;
+    }
+
+    private static void EnsureSucceeded(
+        IdentityResult result,
+        string operation = "Temporary password replacement")
     {
         if (!result.Succeeded)
         {
             throw new InvalidOperationException(
-                "Temporary password replacement failed with Identity error codes: "
+                $"{operation} failed with Identity error codes: "
                 + string.Join(", ", result.Errors.Select(error => error.Code)));
         }
     }

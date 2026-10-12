@@ -11,7 +11,7 @@ export function renderApp(route: string) {
     },
   });
 
-  return render(
+  const result = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[route]}>
         <AuthProvider>
@@ -20,4 +20,6 @@ export function renderApp(route: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+
+  return { ...result, queryClient };
 }

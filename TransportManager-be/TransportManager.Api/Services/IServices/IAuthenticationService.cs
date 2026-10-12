@@ -18,4 +18,12 @@ public interface IAuthenticationService
         ClaimsPrincipal principal,
         MandatoryPasswordChangeRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends every session of the signed-in user. Returns <see langword="false"/> when the
+    /// principal does not identify an existing user.
+    /// </summary>
+    Task<bool> SignOutAsync(
+        ClaimsPrincipal principal,
+        CancellationToken cancellationToken = default);
 }

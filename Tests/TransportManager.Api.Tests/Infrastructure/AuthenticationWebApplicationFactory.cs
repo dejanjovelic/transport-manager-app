@@ -17,18 +17,24 @@ namespace TransportManager.Api.Tests.Infrastructure;
 internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactory<Program>
 {
     private readonly string environment;
+    private readonly int busyTimeoutSeconds;
     private readonly string databasePath = Path.Combine(
         Path.GetTempPath(),
         $"transport-manager-auth-tests-{Guid.NewGuid():N}.db");
 
-    public AuthenticationWebApplicationFactory(string environment = "Development")
+    public AuthenticationWebApplicationFactory(
+        string environment = "Development",
+        int busyTimeoutSeconds = 5)
     {
         this.environment = environment;
+        this.busyTimeoutSeconds = busyTimeoutSeconds;
         TimeProvider = new MutableTimeProvider(
             new DateTimeOffset(2026, 10, 1, 8, 0, 0, TimeSpan.Zero));
     }
 
     public MutableTimeProvider TimeProvider { get; }
+
+    public string DatabasePath => databasePath;
 
     public ListLoggerProvider LoggerProvider { get; } = new();
 
@@ -54,14 +60,14 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DefaultConnection"] =
-                    $"Data Source={databasePath};Default Timeout=5"
+                    $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}"
             }));
         builder.ConfigureLogging(logging => logging.AddProvider(LoggerProvider));
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.AddDbContext<AppDbContext>(options => options.UseSqlite(
-                $"Data Source={databasePath};Default Timeout=5"));
+                $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}"));
             // Program uses Serilog, whose logger factory bypasses registered providers;
             // tests route all application logs to the inspectable provider instead.
             services.RemoveAll<ILoggerFactory>();
