@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { replaceTemporaryPassword, signIn, signOut } from "./authentication";
+import { changePassword, replaceTemporaryPassword, signIn, signOut } from "./authentication";
 
 vi.mock("./api", () => ({
   api: {
@@ -52,6 +52,33 @@ describe("authentication API", () => {
       "/auth/mandatory-password-change",
       { newPassword: "NovaLozinka7#", confirmNewPassword: "NovaLozinka7#" },
       { headers: { "X-CSRF-TOKEN": "change-token" } },
+    );
+  });
+
+  it("sends the current, new and confirmed password with a fresh anti-forgery token", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: { requestToken: "voluntary-token" },
+    });
+    vi.mocked(api.post).mockResolvedValueOnce({ status: 204 });
+
+    await changePassword({
+      currentPassword: "Trenutna1!",
+      newPassword: "NovaLozinka7#",
+      confirmNewPassword: "NovaLozinka7#",
+    });
+
+    expect(api.get).toHaveBeenCalledWith("/auth/antiforgery");
+    expect(api.post).toHaveBeenCalledWith(
+      "/auth/password-change",
+      {
+        currentPassword: "Trenutna1!",
+        newPassword: "NovaLozinka7#",
+        confirmNewPassword: "NovaLozinka7#",
+      },
+      { headers: { "X-CSRF-TOKEN": "voluntary-token" } },
+    );
+    expect(vi.mocked(api.get).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(api.post).mock.invocationCallOrder[0],
     );
   });
 

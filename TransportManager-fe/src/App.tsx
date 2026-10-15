@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { LoginPage } from "./pages/LoginPage";
+import { PasswordChangePage } from "./pages/PasswordChangePage";
 import { PasswordChangeRequiredPage } from "./pages/PasswordChangeRequiredPage";
 import { PrivateHomePage } from "./pages/PrivateHomePage";
 import { NormalSessionRoute, RestrictedSessionRoute } from "./routes/AuthRoutes";
@@ -10,6 +11,7 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<NormalSessionRoute />}>
         <Route path="/" element={<PrivateHomePage />} />
+        <Route path="/lozinka" element={<PasswordChangePage />} />
       </Route>
       <Route element={<RestrictedSessionRoute />}>
         <Route path="/promena-lozinke" element={<PasswordChangeRequiredPage />} />

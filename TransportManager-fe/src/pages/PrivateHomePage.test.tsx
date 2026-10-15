@@ -94,6 +94,17 @@ describe("private home access check", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it("links to the voluntary password change", async () => {
+    api.defaults.adapter = serveAccessCheck({ status: 204 });
+
+    renderApp("/");
+
+    expect(await screen.findByRole("link", { name: "Promeni lozinku" })).toHaveAttribute(
+      "href",
+      "/lozinka",
+    );
+  });
+
   it.each<[string, AccessOutcome]>([
     ["403", { status: 403 }],
     ["500", { status: 500 }],

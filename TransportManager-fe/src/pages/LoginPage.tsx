@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import type { ApiError, SignInRequest } from "../api/authentication";
 import { useAuth } from "../context/AuthContextDefinition";
+import { readLoginNotice } from "../routes/loginNotices";
 
 const genericFailure = "Prijava nije uspela. Proverite korisničko ime i lozinku.";
 
@@ -13,6 +14,7 @@ export function LoginPage() {
   const location = useLocation();
   const passwordChanged =
     (location.state as { passwordChanged?: boolean } | null)?.passwordChanged === true;
+  const notice = readLoginNotice(location.state);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -53,6 +55,8 @@ export function LoginPage() {
             Lozinka je uspešno promenjena. Prijavite se novom lozinkom.
           </div>
         )}
+
+        {notice && <div className="notice" role="status">{notice}</div>}
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <label htmlFor="username">Korisničko ime</label>

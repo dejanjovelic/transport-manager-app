@@ -141,6 +141,13 @@ button.secondary {
   }
 }
 
+.page-link {
+  display: inline-block;
+  margin-top: 1.25rem;
+  color: $accent-dark;
+  font-weight: 700;
+}
+
 .field-error {
   margin: 0;
   color: $danger;

@@ -38,6 +38,8 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
 
     public ListLoggerProvider LoggerProvider { get; } = new();
 
+    public SerializableTransactionBarrier TransactionBarrier { get; } = new();
+
     public HttpClient CreateHttpsClient() => CreateClient(
         new WebApplicationFactoryClientOptions
         {
@@ -66,8 +68,9 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<DbContextOptions<AppDbContext>>();
-            services.AddDbContext<AppDbContext>(options => options.UseSqlite(
-                $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}"));
+            services.AddDbContext<AppDbContext>(options => options
+                .UseSqlite($"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}")
+                .AddInterceptors(TransactionBarrier));
             // Program uses Serilog, whose logger factory bypasses registered providers;
             // tests route all application logs to the inspectable provider instead.
             services.RemoveAll<ILoggerFactory>();

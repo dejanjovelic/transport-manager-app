@@ -20,6 +20,15 @@ public interface IAuthenticationService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Replaces the password of a user in a normal session after verifying the current
+    /// password, and ends every session of that user on success.
+    /// </summary>
+    Task<PasswordChangeResult> ChangePasswordAsync(
+        ClaimsPrincipal principal,
+        PasswordChangeRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Ends every session of the signed-in user. Returns <see langword="false"/> when the
     /// principal does not identify an existing user.
     /// </summary>

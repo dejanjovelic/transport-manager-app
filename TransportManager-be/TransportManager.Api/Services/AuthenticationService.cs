@@ -145,6 +145,9 @@ public sealed class AuthenticationService(
         string newPassword,
         CancellationToken cancellationToken)
     {
+        // No transaction is open yet, so this only clears the change tracker: the user entity
+        // loaded by the security stamp validator is dropped and the read below is fresh.
+        unitOfWork.DiscardFailedAttempt();
         await unitOfWork.BeginTransactionAsync(cancellationToken);
 
         try
@@ -177,6 +180,131 @@ public sealed class AuthenticationService(
         // No SQLite operation follows the successful commit, so a busy exception
         // escaping this attempt necessarily occurred before commit completed.
         return MandatoryPasswordChangeResult.Succeeded;
+    }
+
+    public async Task<PasswordChangeResult> ChangePasswordAsync(
+        System.Security.Claims.ClaimsPrincipal principal,
+        PasswordChangeRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var user = await userManager.GetUserAsync(principal);
+        var sessionStamp = principal.FindFirst(
+            userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value;
+        if (user is null || sessionStamp is null)
+        {
+            return RejectVoluntaryPasswordChange(PasswordChangeResult.SessionNotRecognized, user?.Id);
+        }
+
+        if (!string.Equals(request.NewPassword, request.ConfirmNewPassword, StringComparison.Ordinal))
+        {
+            return RejectVoluntaryPasswordChange(PasswordChangeResult.ConfirmationMismatch, user.Id);
+        }
+
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            var validation = await validator.ValidateAsync(userManager, user, request.NewPassword);
+            if (!validation.Succeeded)
+            {
+                return RejectVoluntaryPasswordChange(PasswordChangeResult.PolicyViolation, user.Id);
+            }
+        }
+
+        var userId = user.Id;
+        var result = await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
+            "PasswordChangeTransaction",
+            retryCancellationToken => ChangePasswordOnceAsync(
+                userId,
+                sessionStamp,
+                request,
+                retryCancellationToken),
+            unitOfWork.DiscardFailedAttempt,
+            cancellationToken);
+
+        if (result != PasswordChangeResult.Succeeded)
+        {
+            return RejectVoluntaryPasswordChange(result, userId);
+        }
+
+        await signInManager.SignOutAsync();
+        logger.LogInformation("User {UserId} changed the password", userId);
+        return result;
+    }
+
+    private async Task<PasswordChangeResult> ChangePasswordOnceAsync(
+        string userId,
+        string sessionStamp,
+        PasswordChangeRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: the user entity
+        // loaded by the security stamp validator is dropped and the reads below are fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            var user = await userManager.FindByIdAsync(userId);
+
+            // A changed stamp means this session was revoked after the request was authenticated.
+            if (user is null
+                || !user.IsActive
+                || !string.Equals(user.SecurityStamp, sessionStamp, StringComparison.Ordinal))
+            {
+                await unitOfWork.RollbackAsync(cancellationToken);
+                return PasswordChangeResult.SessionNotRecognized;
+            }
+
+            if (user.MustChangePassword)
+            {
+                await unitOfWork.RollbackAsync(cancellationToken);
+                return PasswordChangeResult.NotNormalSession;
+            }
+
+            if (await userManager.IsLockedOutAsync(user))
+            {
+                await unitOfWork.RollbackAsync(cancellationToken);
+                return PasswordChangeResult.ChangeLocked;
+            }
+
+            if (!await userManager.CheckPasswordAsync(user, request.CurrentPassword))
+            {
+                // The failed attempt counts toward the sign-in lockout, so it is committed
+                // although the change is rejected. The result is decided before the commit.
+                EnsureSucceeded(
+                    await userManager.AccessFailedAsync(user),
+                    "Password change failure recording");
+                var failure = await userManager.IsLockedOutAsync(user)
+                    ? PasswordChangeResult.ChangeLocked
+                    : PasswordChangeResult.CurrentPasswordIncorrect;
+                await unitOfWork.CommitAsync(cancellationToken);
+                return failure;
+            }
+
+            if (string.Equals(request.NewPassword, request.CurrentPassword, StringComparison.Ordinal))
+            {
+                await unitOfWork.RollbackAsync(cancellationToken);
+                return PasswordChangeResult.PasswordUnchanged;
+            }
+
+            // Both password operations rotate the security stamp, which revokes every
+            // existing session of this user on its next request.
+            EnsureSucceeded(await userManager.RemovePasswordAsync(user), "Password change");
+            EnsureSucceeded(await userManager.AddPasswordAsync(user, request.NewPassword), "Password change");
+            EnsureSucceeded(await userManager.ResetAccessFailedCountAsync(user), "Password change");
+
+            await unitOfWork.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+
+        // No SQLite operation follows a successful commit, so a busy exception escaping
+        // this attempt necessarily occurred before commit completed.
+        return PasswordChangeResult.Succeeded;
     }
 
     public async Task<bool> SignOutAsync(
@@ -243,6 +371,17 @@ public sealed class AuthenticationService(
     {
         logger.LogWarning(
             "Temporary password replacement rejected for user {UserId} with reason {Reason}",
+            userId,
+            result);
+        return result;
+    }
+
+    private PasswordChangeResult RejectVoluntaryPasswordChange(
+        PasswordChangeResult result,
+        string? userId)
+    {
+        logger.LogWarning(
+            "Password change rejected for user {UserId} with reason {Reason}",
             userId,
             result);
         return result;

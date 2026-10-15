@@ -30,6 +30,18 @@ public sealed class AuthenticationController(
         "PASSWORD_REUSED",
         "Nova lozinka mora biti različita od privremene lozinke.");
 
+    private static readonly ApiErrorDto PasswordChangeLocked = new(
+        "PASSWORD_CHANGE_LOCKED",
+        "Previše neuspešnih pokušaja. Promena lozinke i prijava su privremeno onemogućene. Pokušajte ponovo za 15 minuta.");
+
+    private static readonly ApiErrorDto CurrentPasswordIncorrect = new(
+        "CURRENT_PASSWORD_INCORRECT",
+        "Trenutna lozinka nije ispravna.");
+
+    private static readonly ApiErrorDto PasswordUnchanged = new(
+        "PASSWORD_UNCHANGED",
+        "Nova lozinka mora biti različita od trenutne lozinke.");
+
     [AllowAnonymous]
     [HttpGet("antiforgery")]
     [ProducesResponseType<AntiforgeryTokenDto>(StatusCodes.Status200OK)]
@@ -90,6 +102,35 @@ public sealed class AuthenticationController(
             MandatoryPasswordChangeResult.PolicyViolation => BadRequest(PasswordPolicyViolation),
             MandatoryPasswordChangeResult.PasswordReused => BadRequest(PasswordReused),
             MandatoryPasswordChangeResult.NotRestricted => Forbid(),
+            _ => Unauthorized()
+        };
+    }
+
+    [Authorize(Policy = AuthenticationPolicies.NormalSession)]
+    [HttpPost("password-change")]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ChangePassword(
+        PasswordChangeRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await authenticationService.ChangePasswordAsync(
+            User,
+            request,
+            cancellationToken);
+
+        return result switch
+        {
+            PasswordChangeResult.Succeeded => NoContent(),
+            PasswordChangeResult.ConfirmationMismatch => BadRequest(PasswordConfirmationMismatch),
+            PasswordChangeResult.PolicyViolation => BadRequest(PasswordPolicyViolation),
+            PasswordChangeResult.ChangeLocked => BadRequest(PasswordChangeLocked),
+            PasswordChangeResult.CurrentPasswordIncorrect => BadRequest(CurrentPasswordIncorrect),
+            PasswordChangeResult.PasswordUnchanged => BadRequest(PasswordUnchanged),
+            PasswordChangeResult.NotNormalSession => Forbid(),
             _ => Unauthorized()
         };
     }

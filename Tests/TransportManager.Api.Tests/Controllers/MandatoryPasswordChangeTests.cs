@@ -77,6 +77,36 @@ public sealed class MandatoryPasswordChangeTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await replayClient.SendAsync(replay)).StatusCode);
     }
 
+    [Fact]
+    public async Task Concurrent_changes_of_the_same_user_succeed_once_and_forbid_the_other()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await CreateUserAsync(factory, requiresPasswordChange: true);
+        using var firstClient = factory.CreateHttpsClient();
+        using var secondClient = factory.CreateHttpsClient();
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(firstClient, TemporaryPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(secondClient, TemporaryPassword)).StatusCode);
+
+        // Both requests pass the pre-transaction checks before either transaction begins.
+        factory.TransactionBarrier.Arm(participantCount: 2);
+        var responses = await Task.WhenAll(
+            ChangePasswordAsync(firstClient, NewPassword, NewPassword),
+            ChangePasswordAsync(secondClient, NewPassword, NewPassword));
+
+        Assert.True(factory.TransactionBarrier.Released);
+        Assert.Equal(
+            new[] { HttpStatusCode.NoContent, HttpStatusCode.Forbidden },
+            responses.Select(response => response.StatusCode).Order().ToArray());
+
+        Assert.False((await FindUserAsync(factory)).MustChangePassword);
+        Assert.Single(
+            factory.LoggerProvider.Entries,
+            entry => entry.Contains("replaced the temporary password", StringComparison.Ordinal));
+        using var verificationClient = factory.CreateHttpsClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SignInAsync(verificationClient, TemporaryPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(verificationClient, NewPassword)).StatusCode);
+    }
+
     [Theory]
     [InlineData(NewPassword, "DrugaLozinka7#", "PASSWORD_CONFIRMATION_MISMATCH", "Nova lozinka i potvrda lozinke se ne podudaraju.")]
     [InlineData("slaba", "slaba", "PASSWORD_POLICY_VIOLATION", "Lozinka mora imati najmanje 8 karaktera, najmanje jedno veliko slovo, jedno malo slovo, jednu cifru i jedan specijalni karakter.")]
