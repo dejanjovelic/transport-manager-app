@@ -235,6 +235,19 @@ Do not treat separate mocked command tests and isolated persistence tests as pro
 
 Identify misleading test names, incomplete assertions, false positives, and important untested paths.
 
+Where behavior depends on thresholds, limits, deadlines, rounding, or time,
+check that tests use exact boundary values and that test doubles can produce
+them.
+
+For high-consequence behavior, run your own mutations instead of relying on
+reported ones. Confirm that each run executed tests and that the targeted test
+failed, and restore files exactly. A run with no executed tests or a setup
+failure is not evidence.
+
+Check every fix to an intermittent test: it must wait for a concrete condition
+and must not weaken assertions. Compare changed pre-existing tests with the
+base.
+
 Do not demand arbitrary coverage percentages or tests for behavior outside the slice.
 
 ## 9. Assess verification claims
@@ -250,6 +263,11 @@ For every reported verification command or manual check, classify it as:
 Do not convert an implementer-reported `PASS` into an independently verified result.
 
 If a required manual check was not run, determine whether code inspection and automation provide sufficient evidence. If not, use `NOT VERIFIED`.
+
+Check that reported verification ran on the final code: compare it with the
+last code change and with artifacts (for example, a build output older than the
+latest source edit). When in doubt, rerun the checks yourself in an isolated
+copy.
 
 ## 10. Assess the completion report
 
@@ -376,8 +394,9 @@ State one:
 
 When the verdict is `ACCEPT`, also provide a commit proposal:
 
-- the exact repository-relative paths that belong to the slice, including its implementation and review records and any confirmed design-record update;
+- the exact repository-relative paths that belong to the slice, including its implementation and review records and any confirmed design-record update, based on `git status --untracked-files=all` (an untracked directory hides its files) and listed one path per line;
 - items present in the working tree that must not be included, with the reason (preserved unrelated user changes, items of unknown origin, ignored build or runtime artifacts);
+- anything unexpected, including ignored files that appeared during the slice, flagged explicitly;
 - a suggested commit message.
 
 Do not stage, commit, merge, or push. The user performs those actions.

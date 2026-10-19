@@ -288,6 +288,11 @@ Only after approval:
 If Git state changes materially between preview and execution, pause and report
 the change instead of proceeding on stale approval.
 
+Approval belongs to the session in which the preview was shown. If the approved
+preview is not visible in the current session (for example, work resumes in a
+new session), do not rely on an earlier approval: ask the user to supply the
+approved preview, or present a new preview and wait for explicit approval.
+
 ## 8. Implement the smallest coherent vertical change
 
 Implement all and only the behavior required to satisfy the selected slice.
@@ -492,6 +497,21 @@ cover:
 Test observable behavior rather than mirroring private implementation details.
 Do not invent arbitrary coverage targets unless the project requires them.
 
+Boundary values. When behavior depends on a threshold, limit, deadline,
+rounding, or time, test exact boundary inputs: the value equal to the
+threshold, one unit on each side, zero or empty while still valid, and the
+effect of rounding or truncation in the contract. Test doubles must be able to
+return these values; clean, round values alone are not sufficient evidence.
+
+Mutation evidence. For high-consequence behavior (security, state transitions,
+limits, concurrency, time), show that the key tests can fail: apply a temporary
+mutation to production code, run the targeted tests, confirm that the run
+executed tests and that the targeted test failed, then restore the file exactly
+and verify the restore by diff or hash. A run that executes no tests, fails
+during setup, or waits for input is not evidence: fix the command and rerun.
+Use non-interactive commands only. Report each mutation and the test that
+caught it, or that it survived.
+
 ## 15. Implement and verify incrementally
 
 Work in small coherent steps. After a meaningful step, run the cheapest
@@ -508,6 +528,12 @@ When a check fails:
 Do not answer a local failure with broad refactoring. Do not weaken or delete a
 valid test merely to make the implementation pass. Treat a test that conflicts
 with an approved material decision as a possible authoritative conflict.
+
+When a test fails intermittently, find the race. Fix it by waiting for a
+concrete observable condition (a state, a call count, an attached listener, a
+rendered element), not by a fixed delay or a fixed advance of a fake clock.
+Report every such fix; mark fixes to pre-existing tests explicitly and state
+what the test still asserts.
 
 Do not repeatedly run expensive unrelated suites when they add no useful
 confidence.
@@ -531,6 +557,11 @@ Do not claim that a check passed unless it was actually run successfully. If a
 relevant check cannot be run, report `NOT RUN` and the reason. Distinguish
 failures caused by the slice from unrelated pre-existing or environmental
 failures without silently changing unrelated code.
+
+Run the final builds, tests, and checks after the last code change. If code
+changes after a check, including restoring files after mutations, rerun the
+affected checks. The completion report must state that verification ran on the
+final state of the code.
 
 ## 17. Git boundaries during and after implementation
 
@@ -667,7 +698,10 @@ and the path of the persisted implementation record to `review-slice`.
 ## 21. Correction pass after review
 
 Use a correction pass when the latest review of the selected slice returned
-`CHANGES REQUIRED`.
+`CHANGES REQUIRED`, or when the user reports a defect found in manual
+verification before the slice is committed. In the second case the user's
+report is the correction contract: reproduce the defect with a failing test
+before fixing it, and state that the slice needs a new review after the pass.
 
 - Input: the latest entry of `NN-<behavior>.review.md`, or the review the user
   supplies. Treat its findings as the correction contract.
