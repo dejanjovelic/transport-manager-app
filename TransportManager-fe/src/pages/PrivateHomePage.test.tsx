@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { CurrentSession } from "../api/authentication";
 import { renderApp } from "../test/renderApp";
+import { defaultLifetime } from "../test/sessionFixtures";
 
 const normalSession: CurrentSession = {
   username: "administrator",
@@ -17,6 +18,7 @@ const normalSession: CurrentSession = {
   lastName: "Petrović",
   role: "Administrator",
   requiresPasswordChange: false,
+  ...defaultLifetime,
 };
 
 const unavailableMessage = "Privatni sadržaj trenutno nije dostupan.";
@@ -114,7 +116,8 @@ describe("private home access check", () => {
 
     renderApp("/");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(unavailableMessage);
+    // A connectivity failure also shows the global connection notice, a second alert.
+    expect(await screen.findByText(unavailableMessage)).toHaveAttribute("role", "alert");
     expect(screen.getByText("Dobro došli, Petar.")).toBeInTheDocument();
     expect(screen.queryByText("Provera pristupa...")).not.toBeInTheDocument();
   });

@@ -14,6 +14,15 @@ public interface IAuthenticationService
         ClaimsPrincipal principal,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Renews the idle period of the current session after genuine user activity, capped at
+    /// the session's absolute deadline. Returns <see langword="null"/> when the session is no
+    /// longer valid; no new session is created in that case.
+    /// </summary>
+    Task<SessionLifetimeDto?> RenewSessionAsync(
+        ClaimsPrincipal principal,
+        CancellationToken cancellationToken = default);
+
     Task<MandatoryPasswordChangeResult> ReplaceTemporaryPasswordAsync(
         ClaimsPrincipal principal,
         MandatoryPasswordChangeRequestDto request,

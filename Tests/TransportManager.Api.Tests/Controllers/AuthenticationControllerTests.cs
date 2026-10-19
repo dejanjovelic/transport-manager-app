@@ -58,7 +58,16 @@ public sealed class AuthenticationControllerTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
-            ["username", "firstName", "lastName", "role", "requiresPasswordChange"],
+            [
+                "username",
+                "firstName",
+                "lastName",
+                "role",
+                "requiresPasswordChange",
+                "idleExpiresInSeconds",
+                "absoluteExpiresInSeconds",
+                "warningLeadSeconds"
+            ],
             properties);
     }
 

@@ -12,8 +12,6 @@ export function LoginPage() {
   const { status, session, signIn } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const passwordChanged =
-    (location.state as { passwordChanged?: boolean } | null)?.passwordChanged === true;
   const notice = readLoginNotice(location.state);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
@@ -49,12 +47,6 @@ export function LoginPage() {
         <p className="eyebrow">TransportManager</p>
         <h1 id="login-title">Prijava</h1>
         <p className="intro">Unesite korisničko ime i lozinku za pristup aplikaciji.</p>
-
-        {passwordChanged && (
-          <div className="notice" role="status">
-            Lozinka je uspešno promenjena. Prijavite se novom lozinkom.
-          </div>
-        )}
 
         {notice && <div className="notice" role="status">{notice}</div>}
 

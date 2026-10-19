@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { CurrentSession } from "../api/authentication";
 import { renderApp } from "../test/renderApp";
+import { defaultLifetime } from "../test/sessionFixtures";
+import { passwordChangeUncertainMessage } from "../utils/passwordChangeOutcome";
 
 const normalSession: CurrentSession = {
   username: "administrator",
@@ -18,9 +20,8 @@ const normalSession: CurrentSession = {
   lastName: "Petrović",
   role: "Administrator",
   requiresPasswordChange: false,
+  ...defaultLifetime,
 };
-
-const connectionMessage = "Lozinka nije promenjena. Proverite vezu sa serverom i pokušajte ponovo.";
 
 type ChangeOutcome =
   | { status: number; data?: unknown }
@@ -65,6 +66,10 @@ function serve(outcome: ChangeOutcome, session: CurrentSession = normalSession):
     }
     if (config.url === "/auth/antiforgery") {
       return respond(config, 200, { requestToken: "change-token" });
+    }
+    if (config.url === "/auth/session/activity" && config.method === "post") {
+      // Typing and clicking are genuine activity and renew the session.
+      return respond(config, 200, defaultLifetime);
     }
     if (config.url === "/auth/password-change" && config.method === "post") {
       if (outcome === "network-error") {
@@ -224,13 +229,15 @@ describe("voluntary password change", () => {
     expect(adapter).not.toHaveBeenCalledWith(expect.objectContaining({ url: "/auth/sign-out" }));
   });
 
-  it("keeps the input and reports that nothing changed on a network error", async () => {
-    api.defaults.adapter = serve("network-error");
+  it("keeps the input and reports an unknown outcome on a network error", async () => {
+    const adapter = serve("network-error");
+    api.defaults.adapter = adapter;
     renderApp("/lozinka");
 
     await fillForm("Trenutna1!", "NovaLozinka7#", "NovaLozinka7#");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(connectionMessage);
+    expect(await screen.findByRole("alert")).toHaveTextContent(passwordChangeUncertainMessage);
+    expect(changeRequests(adapter)).toHaveLength(1);
     expect(screen.getByLabelText("Trenutna lozinka")).toHaveValue("Trenutna1!");
     expect(screen.getByLabelText("Nova lozinka")).toHaveValue("NovaLozinka7#");
     expect(screen.getByLabelText("Potvrda nove lozinke")).toHaveValue("NovaLozinka7#");

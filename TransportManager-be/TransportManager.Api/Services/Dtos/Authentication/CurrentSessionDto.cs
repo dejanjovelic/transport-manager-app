@@ -5,4 +5,7 @@ public sealed record CurrentSessionDto(
     string FirstName,
     string LastName,
     string Role,
-    bool RequiresPasswordChange);
+    bool RequiresPasswordChange,
+    int IdleExpiresInSeconds,
+    int AbsoluteExpiresInSeconds,
+    int WarningLeadSeconds);

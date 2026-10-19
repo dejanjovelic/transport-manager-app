@@ -193,6 +193,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/session/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["SessionLifetimeDto"];
+                        "application/json": components["schemas"]["SessionLifetimeDto"];
+                        "text/json": components["schemas"]["SessionLifetimeDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/mandatory-password-change": {
         parameters: {
             query?: never;
@@ -398,6 +457,12 @@ export interface components {
             lastName: string;
             role: string;
             requiresPasswordChange: boolean;
+            /** Format: int32 */
+            idleExpiresInSeconds: number | string;
+            /** Format: int32 */
+            absoluteExpiresInSeconds: number | string;
+            /** Format: int32 */
+            warningLeadSeconds: number | string;
         };
         MandatoryPasswordChangeRequestDto: {
             newPassword: string;
@@ -415,6 +480,14 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+        };
+        SessionLifetimeDto: {
+            /** Format: int32 */
+            idleExpiresInSeconds: number | string;
+            /** Format: int32 */
+            absoluteExpiresInSeconds: number | string;
+            /** Format: int32 */
+            warningLeadSeconds: number | string;
         };
         SignInRequestDto: {
             username: string;

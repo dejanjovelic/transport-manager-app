@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using TransportManager.Api.Domain;
 using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.Dtos.Authentication;
@@ -13,6 +15,8 @@ public sealed class AuthenticationService(
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
     SqliteBusyRetryPolicy sqliteBusyRetryPolicy,
+    IOptions<SessionLifetimeOptions> sessionLifetimeOptions,
+    IOptionsMonitor<CookieAuthenticationOptions> cookieOptions,
     ILogger<AuthenticationService> logger)
     : TransportManager.Api.Services.IServices.IAuthenticationService
 {
@@ -55,16 +59,15 @@ public sealed class AuthenticationService(
             return AuthenticationResult.Failed;
         }
 
-        await signInManager.SignInAsync(
-            user,
-            new AuthenticationProperties
-            {
-                AllowRefresh = false,
-                IsPersistent = false
-            });
+        var now = GetUtcNow();
+        var properties = SessionLifetime.CreateSignInProperties(sessionLifetimeOptions.Value, now);
+        await signInManager.SignInAsync(user, properties);
 
         logger.LogInformation("User {UserId} signed in successfully", user.Id);
-        return AuthenticationResult.Success(ToSession(user, roles[0]));
+        return AuthenticationResult.Success(ToSession(
+            user,
+            roles[0],
+            SessionLifetime.Describe(properties, sessionLifetimeOptions.Value, now)));
     }
 
     public async Task<CurrentSessionDto?> GetCurrentSessionAsync(
@@ -79,9 +82,65 @@ public sealed class AuthenticationService(
             return null;
         }
 
+        var properties = await AuthenticateCurrentTicketAsync();
+        if (properties is null)
+        {
+            return null;
+        }
+
+        // Reading the session is passive: the ticket and its idle deadline are left unchanged.
         var roles = await userManager.GetRolesAsync(user);
-        return roles.Count == 1 ? ToSession(user, roles[0]) : null;
+        return roles.Count == 1
+            ? ToSession(
+                user,
+                roles[0],
+                SessionLifetime.Describe(properties, sessionLifetimeOptions.Value, GetUtcNow()))
+            : null;
     }
+
+    public async Task<SessionLifetimeDto?> RenewSessionAsync(
+        System.Security.Claims.ClaimsPrincipal principal,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var user = await userManager.GetUserAsync(principal);
+        if (user is null || !user.IsActive)
+        {
+            return null;
+        }
+
+        var properties = await AuthenticateCurrentTicketAsync();
+        var now = GetUtcNow();
+        if (properties is null
+            || !SessionLifetime.TryRenewIdlePeriod(properties, sessionLifetimeOptions.Value, now))
+        {
+            return null;
+        }
+
+        // Reissues the same principal with the same absolute deadline; only the idle
+        // deadline moves.
+        await signInManager.Context.SignInAsync(
+            IdentityConstants.ApplicationScheme,
+            principal,
+            properties);
+
+        logger.LogDebug("Session idle period renewed for user {UserId}", user.Id);
+        return SessionLifetime.Describe(properties, sessionLifetimeOptions.Value, now);
+    }
+
+    private async Task<AuthenticationProperties?> AuthenticateCurrentTicketAsync()
+    {
+        // The cookie handler caches its result per request, so this does not validate twice.
+        var authentication = await signInManager.Context.AuthenticateAsync(
+            IdentityConstants.ApplicationScheme);
+        return authentication.Succeeded ? authentication.Properties : null;
+    }
+
+    // The same clock the cookie handler uses to validate ticket expiry.
+    private DateTimeOffset GetUtcNow() =>
+        (cookieOptions.Get(IdentityConstants.ApplicationScheme).TimeProvider ?? TimeProvider.System)
+        .GetUtcNow();
 
     public async Task<MandatoryPasswordChangeResult> ReplaceTemporaryPasswordAsync(
         System.Security.Claims.ClaimsPrincipal principal,
@@ -387,12 +446,18 @@ public sealed class AuthenticationService(
         return result;
     }
 
-    private static CurrentSessionDto ToSession(ApplicationUser user, string role) => new(
+    private static CurrentSessionDto ToSession(
+        ApplicationUser user,
+        string role,
+        SessionLifetimeDto lifetime) => new(
         user.UserName!,
         user.FirstName,
         user.LastName,
         role,
-        user.MustChangePassword);
+        user.MustChangePassword,
+        lifetime.IdleExpiresInSeconds,
+        lifetime.AbsoluteExpiresInSeconds,
+        lifetime.WarningLeadSeconds);
 
     private void LogFailure(string reason, string? userId = null)
     {

@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,8 @@ import {
   verifyNormalAccess,
 } from "./api/authentication";
 import { renderApp } from "./test/renderApp";
+import { passwordChangeUncertainMessage } from "./utils/passwordChangeOutcome";
+import { defaultLifetime, withDeadlines } from "./test/sessionFixtures";
 
 vi.mock("./api/authentication", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api/authentication")>();
@@ -21,6 +23,9 @@ vi.mock("./api/authentication", async (importOriginal) => {
     signIn: vi.fn(),
     signOut: vi.fn(),
     verifyNormalAccess: vi.fn(),
+    // Clicks and typing are genuine activity and renew the session.
+    renewSessionActivity: vi.fn(async () =>
+      (await import("./test/sessionFixtures")).freshDeadlines()),
   };
 });
 
@@ -30,12 +35,23 @@ const normalSession: CurrentSession = {
   lastName: "Petrović",
   role: "Administrator",
   requiresPasswordChange: false,
+  ...defaultLifetime,
 };
 
 const unauthorizedError = {
   isAxiosError: true,
   response: { status: 401 },
 };
+
+// The private query starts after the page commits, so the call can follow the first
+// paint by a tick; it must still happen exactly once.
+async function expectAccessCheckedOnce() {
+  await waitFor(() => expect(verifyNormalAccess).toHaveBeenCalledOnce());
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(verifyNormalAccess).toHaveBeenCalledOnce();
+}
 
 describe("authentication routes", () => {
   beforeEach(() => {
@@ -52,10 +68,10 @@ describe("authentication routes", () => {
   });
 
   it("routes a restricted session away from normal private content", async () => {
-    vi.mocked(getCurrentSession).mockResolvedValue({
+    vi.mocked(getCurrentSession).mockResolvedValue(withDeadlines({
       ...normalSession,
       requiresPasswordChange: true,
-    });
+    }));
 
     renderApp("/");
 
@@ -66,13 +82,13 @@ describe("authentication routes", () => {
   });
 
   it("allows a normal session into the private application shell", async () => {
-    vi.mocked(getCurrentSession).mockResolvedValue(normalSession);
+    vi.mocked(getCurrentSession).mockResolvedValue(withDeadlines(normalSession));
 
     renderApp("/");
 
     expect(await screen.findByText("Dobro došli, Petar.")).toBeInTheDocument();
     expect(screen.queryByText("Administrator")).not.toBeInTheDocument();
-    expect(verifyNormalAccess).toHaveBeenCalledOnce();
+    await expectAccessCheckedOnce();
   });
 });
 
@@ -84,7 +100,7 @@ describe("mandatory password change", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getCurrentSession).mockResolvedValue(restrictedSession);
+    vi.mocked(getCurrentSession).mockResolvedValue(withDeadlines(restrictedSession));
   });
 
   async function fillForm(newPassword: string, confirmation: string) {
@@ -148,14 +164,16 @@ describe("mandatory password change", () => {
     ).toBeInTheDocument();
   });
 
-  it("keeps the form and reports that nothing changed when the server is unreachable", async () => {
+  it("keeps the form and reports an unknown outcome when the server is unreachable", async () => {
     vi.mocked(replaceTemporaryPassword).mockRejectedValue(new Error("Network Error"));
     renderApp("/promena-lozinke");
 
     await fillForm("NovaLozinka7#", "NovaLozinka7#");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Lozinka nije promenjena.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(passwordChangeUncertainMessage);
+    expect(screen.getByLabelText("Nova lozinka")).toHaveValue("NovaLozinka7#");
     expect(screen.getByLabelText("Potvrda nove lozinke")).toHaveValue("NovaLozinka7#");
+    expect(replaceTemporaryPassword).toHaveBeenCalledOnce();
   });
 
   it("requires a new sign-in after a successful change", async () => {
@@ -183,11 +201,12 @@ describe("sign-out", () => {
     lastName: "Marković",
     role: "Operator",
     requiresPasswordChange: false,
+    ...defaultLifetime,
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getCurrentSession).mockResolvedValue(normalSession);
+    vi.mocked(getCurrentSession).mockResolvedValue(withDeadlines(normalSession));
     vi.mocked(verifyNormalAccess).mockResolvedValue();
   });
 
@@ -227,7 +246,7 @@ describe("sign-out", () => {
   it("does not restore the previous user's data after another user signs in", async () => {
     const user = userEvent.setup();
     vi.mocked(signOut).mockResolvedValue();
-    vi.mocked(signIn).mockResolvedValue(otherUser);
+    vi.mocked(signIn).mockResolvedValue(withDeadlines(otherUser));
     const { queryClient } = renderApp("/");
     expect(await screen.findByText("Dobro došli, Petar.")).toBeInTheDocument();
     seedPrivateData(queryClient);
@@ -239,17 +258,21 @@ describe("sign-out", () => {
     expect(screen.queryByText(/Petar/)).not.toBeInTheDocument();
     expect(queryClient.getQueryData(privateRecordsKey)).toBeUndefined();
     // The private query runs again for the new user rather than being served from cache.
+    await waitFor(() => expect(verifyNormalAccess).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(verifyNormalAccess).toHaveBeenCalledTimes(2);
   });
 
   it("discards an unsaved restricted-session draft so the next user cannot see it", async () => {
     const user = userEvent.setup();
-    vi.mocked(getCurrentSession).mockResolvedValue({
+    vi.mocked(getCurrentSession).mockResolvedValue(withDeadlines({
       ...normalSession,
       requiresPasswordChange: true,
-    });
+    }));
     vi.mocked(signOut).mockResolvedValue();
-    vi.mocked(signIn).mockResolvedValue({ ...otherUser, requiresPasswordChange: true });
+    vi.mocked(signIn).mockResolvedValue(withDeadlines({ ...otherUser, requiresPasswordChange: true }));
     renderApp("/promena-lozinke");
     await user.type(await screen.findByLabelText("Nova lozinka"), "NacrtLozinke1!");
     await user.type(screen.getByLabelText("Potvrda nove lozinke"), "NacrtLozinke1!");
@@ -382,7 +405,7 @@ describe("login page", () => {
         rejectBootstrap = reject;
       }),
     );
-    vi.mocked(signIn).mockResolvedValue(normalSession);
+    vi.mocked(signIn).mockResolvedValue(withDeadlines(normalSession));
     renderApp("/login");
 
     expect(getCurrentSession).toHaveBeenCalledOnce();
@@ -392,7 +415,7 @@ describe("login page", () => {
     await user.click(screen.getByRole("button", { name: "Prijavi se" }));
 
     expect(await screen.findByText("Dobro došli, Petar.")).toBeInTheDocument();
-    expect(verifyNormalAccess).toHaveBeenCalledOnce();
+    await expectAccessCheckedOnce();
 
     await act(async () => {
       rejectBootstrap?.(unauthorizedError);

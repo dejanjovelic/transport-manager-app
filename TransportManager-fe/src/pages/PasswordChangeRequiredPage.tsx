@@ -1,22 +1,25 @@
 import axios from "axios";
-import { startTransition, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router-dom";
 import {
   replaceTemporaryPassword,
   type ApiError,
   type MandatoryPasswordChangeRequest,
 } from "../api/authentication";
+import { isUnauthorized } from "../api/requestFailure";
 import { SignOutButton } from "../components/SignOutButton";
 import { useAuth } from "../context/AuthContextDefinition";
+import {
+  isUncertainPasswordChangeFailure,
+  passwordChangeUncertainMessage,
+} from "../utils/passwordChangeOutcome";
 import {
   passwordPolicyMessage as policyMessage,
   satisfiesPasswordPolicy,
 } from "../utils/passwordPolicy";
 
 export function PasswordChangeRequiredPage() {
-  const { session, clearRevokedSession } = useAuth();
-  const navigate = useNavigate();
+  const { session, confirmLoss, markPasswordOutcomeUncertain } = useAuth();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -29,14 +32,19 @@ export function PasswordChangeRequiredPage() {
     setSubmitError(null);
     try {
       await replaceTemporaryPassword(values);
-      // The server revoked every session. Router navigation runs as a transition,
-      // so the session is cleared in the same transition; otherwise the restricted
-      // route would redirect first and drop the success notice.
-      startTransition(() => {
-        navigate("/login", { replace: true, state: { passwordChanged: true } });
-        clearRevokedSession();
-      });
+      // The server revoked every session of this user.
+      confirmLoss("passwordChanged");
     } catch (error: unknown) {
+      if (isUncertainPasswordChangeFailure(error)) {
+        markPasswordOutcomeUncertain();
+        setSubmitError(passwordChangeUncertainMessage);
+        return;
+      }
+      if (isUnauthorized(error)) {
+        // Confirmed loss of the restricted session; the interceptor reports it as well.
+        confirmLoss("sessionExpired");
+        return;
+      }
       if (
         axios.isAxiosError<ApiError>(error)
         && error.response?.status === 400

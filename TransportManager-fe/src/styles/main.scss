@@ -186,6 +186,68 @@ button.secondary {
   text-align: center;
 }
 
+.session-warning,
+.connection-notice {
+  position: fixed;
+  z-index: 10;
+  top: 1rem;
+  right: 1rem;
+  left: 1rem;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 1rem 1.25rem;
+  border-left: 4px solid $accent;
+  border-radius: 0.5rem;
+  background: $surface;
+  box-shadow: 0 0.75rem 2rem rgba(23, 50, 74, 0.18);
+
+  h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.05rem;
+  }
+
+  p {
+    margin: 0 0 0.75rem;
+  }
+}
+
+.connection-notice {
+  border-left-color: $danger;
+}
+
+.session-warning + .connection-notice {
+  top: auto;
+  bottom: 1rem;
+}
+
+.session-check {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: #f8fafb;
+
+  h2,
+  p {
+    max-width: 32rem;
+    margin: 0 auto;
+  }
+
+  button {
+    justify-self: center;
+  }
+}
+
+.route-status.connection-notice {
+  position: static;
+  margin: 2rem auto;
+  text-align: left;
+}
+
 @media (min-width: 48rem) {
   .auth-card,
   .private-page > section {

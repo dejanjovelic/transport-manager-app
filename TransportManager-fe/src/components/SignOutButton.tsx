@@ -16,7 +16,7 @@ export function SignOutButton() {
     setIsPending(true);
     setFailed(false);
     try {
-      // On success the auth state is cleared and the route guards show the login page.
+      // On success the session is cleared completely and the login page is shown.
       await signOut();
     } catch {
       setFailed(true);

@@ -18,16 +18,19 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
 {
     private readonly string environment;
     private readonly int busyTimeoutSeconds;
+    private readonly IReadOnlyDictionary<string, string?> configurationOverrides;
     private readonly string databasePath = Path.Combine(
         Path.GetTempPath(),
         $"transport-manager-auth-tests-{Guid.NewGuid():N}.db");
 
     public AuthenticationWebApplicationFactory(
         string environment = "Development",
-        int busyTimeoutSeconds = 5)
+        int busyTimeoutSeconds = 5,
+        IReadOnlyDictionary<string, string?>? configurationOverrides = null)
     {
         this.environment = environment;
         this.busyTimeoutSeconds = busyTimeoutSeconds;
+        this.configurationOverrides = configurationOverrides ?? new Dictionary<string, string?>();
         TimeProvider = new MutableTimeProvider(
             new DateTimeOffset(2026, 10, 1, 8, 0, 0, TimeSpan.Zero));
     }
@@ -59,11 +62,12 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
     {
         builder.UseEnvironment(environment);
         builder.ConfigureAppConfiguration((_, configuration) =>
-            configuration.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:DefaultConnection"] =
-                    $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}"
-            }));
+            configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>(configurationOverrides)
+                {
+                    ["ConnectionStrings:DefaultConnection"] =
+                        $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}"
+                }));
         builder.ConfigureLogging(logging => logging.AddProvider(LoggerProvider));
         builder.ConfigureServices(services =>
         {

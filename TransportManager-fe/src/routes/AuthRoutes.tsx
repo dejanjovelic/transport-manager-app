@@ -1,12 +1,27 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { SessionLifetimeMonitor } from "../components/SessionLifetimeMonitor";
 import { useAuth } from "../context/AuthContextDefinition";
+
+function SessionStatus() {
+  const { status, retryBootstrap } = useAuth();
+
+  if (status === "unreachable") {
+    return (
+      <div className="route-status connection-notice" role="alert">
+        <p>Veza sa serverom nije dostupna. Proverite vezu i pokušajte ponovo.</p>
+        <button type="button" className="secondary" onClick={retryBootstrap}>Pokušaj ponovo</button>
+      </div>
+    );
+  }
+  return <div className="route-status">Provera sesije...</div>;
+}
 
 export function NormalSessionRoute() {
   const { status, session } = useAuth();
   const location = useLocation();
 
-  if (status === "loading") {
-    return <div className="route-status">Provera sesije...</div>;
+  if (status === "loading" || status === "unreachable") {
+    return <SessionStatus />;
   }
   if (status === "anonymous") {
     return <Navigate to="/login" replace state={{ from: location }} />;
@@ -14,14 +29,18 @@ export function NormalSessionRoute() {
   if (session?.requiresPasswordChange) {
     return <Navigate to="/promena-lozinke" replace />;
   }
-  return <Outlet />;
+  return (
+    <SessionLifetimeMonitor>
+      <Outlet />
+    </SessionLifetimeMonitor>
+  );
 }
 
 export function RestrictedSessionRoute() {
   const { status, session } = useAuth();
 
-  if (status === "loading") {
-    return <div className="route-status">Provera sesije...</div>;
+  if (status === "loading" || status === "unreachable") {
+    return <SessionStatus />;
   }
   if (status === "anonymous") {
     return <Navigate to="/login" replace />;
@@ -29,5 +48,9 @@ export function RestrictedSessionRoute() {
   if (!session?.requiresPasswordChange) {
     return <Navigate to="/" replace />;
   }
-  return <Outlet />;
+  return (
+    <SessionLifetimeMonitor>
+      <Outlet />
+    </SessionLifetimeMonitor>
+  );
 }

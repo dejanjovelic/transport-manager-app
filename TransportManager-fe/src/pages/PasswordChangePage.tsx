@@ -1,19 +1,21 @@
 import axios from "axios";
-import { startTransition, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   changePassword,
   type ApiError,
   type PasswordChangeRequest,
 } from "../api/authentication";
 import { useAuth } from "../context/AuthContextDefinition";
-import type { LoginNoticeState } from "../routes/loginNotices";
+import {
+  isUncertainPasswordChangeFailure,
+  passwordChangeUncertainMessage,
+} from "../utils/passwordChangeOutcome";
 import { passwordPolicyMessage, satisfiesPasswordPolicy } from "../utils/passwordPolicy";
 
 export function PasswordChangePage() {
-  const { clearRevokedSession } = useAuth();
-  const navigate = useNavigate();
+  const { confirmLoss, markPasswordOutcomeUncertain } = useAuth();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -23,28 +25,22 @@ export function PasswordChangePage() {
     formState: { errors, isSubmitting },
   } = useForm<PasswordChangeRequest>();
 
-  // Router navigation runs as a transition, so the session is cleared in the same
-  // transition; otherwise the normal-session route would redirect first and drop the notice.
-  const leaveForLogin = (state: { passwordChanged: true } | LoginNoticeState) => {
-    startTransition(() => {
-      navigate("/login", { replace: true, state });
-      clearRevokedSession();
-    });
-  };
-
   const onSubmit = async (values: PasswordChangeRequest) => {
     setSubmitError(null);
     try {
       await changePassword(values);
       // The server revoked every session of this user, including this one.
-      leaveForLogin({ passwordChanged: true });
+      confirmLoss("passwordChanged");
     } catch (error: unknown) {
-      if (!axios.isAxiosError<ApiError>(error)) {
-        setSubmitError("Lozinka nije promenjena. Proverite vezu sa serverom i pokušajte ponovo.");
+      if (isUncertainPasswordChangeFailure(error) || !axios.isAxiosError<ApiError>(error)) {
+        markPasswordOutcomeUncertain();
+        setSubmitError(passwordChangeUncertainMessage);
         return;
       }
       if (error.response?.status === 401) {
-        leaveForLogin({ notice: "sessionEndedPasswordUnchanged" });
+        // After an uncertain attempt, the session end reports that the password may
+        // have changed instead.
+        confirmLoss("sessionEndedPasswordUnchanged");
         return;
       }
       const rejection = error.response?.status === 400 ? error.response.data : undefined;

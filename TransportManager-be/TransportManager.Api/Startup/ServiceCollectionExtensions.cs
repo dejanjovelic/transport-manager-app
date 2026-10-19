@@ -1,12 +1,14 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TransportManager.Api.Domain;
 using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Infrastructure.Repositories;
 using TransportManager.Api.LocalCommands;
 using TransportManager.Api.Services;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 
 namespace TransportManager.Api.Startup;
 
@@ -39,6 +41,24 @@ public static class ServiceCollectionExtensions
             .AddSignInManager()
             .AddEntityFrameworkStores<AppDbContext>();
 
+        // Shorter durations are honoured only in Development, for manual verification; every
+        // other environment, and a container without a host, uses the confirmed defaults.
+        services.AddOptions<SessionLifetimeOptions>()
+            .Configure<IServiceProvider>((options, serviceProvider) =>
+            {
+                if (serviceProvider.GetService<IHostEnvironment>()?.IsDevelopment() == true)
+                {
+                    serviceProvider
+                        .GetRequiredService<IConfiguration>()
+                        .GetSection(SessionLifetimeOptions.SectionName)
+                        .Bind(options);
+                }
+            })
+            .Validate(
+                options => options.IsValid(),
+                "SessionLifetime requires 0 < WarningLead < IdleTimeout < AbsoluteLifetime.")
+            .ValidateOnStart();
+
         services
             .AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddIdentityCookies();
@@ -50,15 +70,23 @@ public static class ServiceCollectionExtensions
             options.Cookie.Path = "/";
             options.Cookie.SameSite = SameSiteMode.Strict;
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-            options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+            // Sign-in always sets the idle deadline explicitly; the framework never slides it.
+            // Only the explicit session activity endpoint renews the idle period.
             options.SlidingExpiration = false;
             options.Events = new CookieAuthenticationEvents
             {
                 // Replacing the events object drops the Identity default, so the
                 // security stamp is validated explicitly. A valid ticket is never
-                // renewed, preserving its original non-sliding lifetime.
+                // renewed here, preserving its idle and absolute deadlines.
                 OnValidatePrincipal = async context =>
                 {
+                    var now = (context.Options.TimeProvider ?? TimeProvider.System).GetUtcNow();
+                    if (!SessionLifetime.IsWithinAbsoluteLifetime(context.Properties, now))
+                    {
+                        context.RejectPrincipal();
+                        return;
+                    }
+
                     await SecurityStampValidator.ValidatePrincipalAsync(context);
                     context.ShouldRenew = false;
                 },
@@ -74,6 +102,10 @@ public static class ServiceCollectionExtensions
                 }
             };
         });
+
+        services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme)
+            .Configure<IOptions<SessionLifetimeOptions>>((options, sessionLifetime) =>
+                options.ExpireTimeSpan = sessionLifetime.Value.IdleTimeout);
 
         // Revocation through the security stamp must take effect on the next request.
         services.Configure<SecurityStampValidatorOptions>(options =>
