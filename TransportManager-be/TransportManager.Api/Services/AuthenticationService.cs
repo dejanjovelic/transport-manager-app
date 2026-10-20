@@ -53,7 +53,7 @@ public sealed class AuthenticationService(
         }
 
         var roles = await userManager.GetRolesAsync(user);
-        if (roles.Count != 1)
+        if (!UserRoles.TryGetSingleRole(roles, out var role))
         {
             LogFailure("InvalidRoleAssignment", user.Id);
             return AuthenticationResult.Failed;
@@ -66,7 +66,7 @@ public sealed class AuthenticationService(
         logger.LogInformation("User {UserId} signed in successfully", user.Id);
         return AuthenticationResult.Success(ToSession(
             user,
-            roles[0],
+            role,
             SessionLifetime.Describe(properties, sessionLifetimeOptions.Value, now)));
     }
 
@@ -90,10 +90,10 @@ public sealed class AuthenticationService(
 
         // Reading the session is passive: the ticket and its idle deadline are left unchanged.
         var roles = await userManager.GetRolesAsync(user);
-        return roles.Count == 1
+        return UserRoles.TryGetSingleRole(roles, out var role)
             ? ToSession(
                 user,
-                roles[0],
+                role,
                 SessionLifetime.Describe(properties, sessionLifetimeOptions.Value, GetUtcNow()))
             : null;
     }

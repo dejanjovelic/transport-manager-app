@@ -61,6 +61,48 @@ public sealed class AdministratorBootstrapServiceTests
     }
 
     [Fact]
+    public async Task Password_rejection_rolls_back_the_administrator_role_created_in_the_same_transaction()
+    {
+        await using var environment = await TestEnvironment.CreateAsync();
+        var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
+
+        // The role is created before the user, so the password failure happens after a
+        // write; nothing of that attempt may remain.
+        var result = await service.BootstrapAsync(CreateRequest("slaba"));
+
+        Assert.Equal(AdministratorBootstrapResult.PasswordPolicyRejected, result);
+        var dbContext = environment.Services.GetRequiredService<AppDbContext>();
+        dbContext.ChangeTracker.Clear();
+        Assert.Empty(await dbContext.Roles.ToListAsync());
+        Assert.Empty(await dbContext.UserRoles.ToListAsync());
+        Assert.Empty(await dbContext.Users.ToListAsync());
+        Assert.Null(dbContext.Database.CurrentTransaction);
+    }
+
+    [Fact]
+    public async Task Bootstrap_works_when_users_exist_but_no_administrator_does_with_a_new_username()
+    {
+        // The recovery command points here when no account holds the Administrator role.
+        await using var environment = await TestEnvironment.CreateAsync();
+        await RecoveryTestData.SeedUserAsync(environment.Services, "operater", [UserRoles.Operator]);
+        var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
+
+        Assert.True(await service.CanBootstrapAsync());
+        Assert.Equal(
+            AdministratorBootstrapResult.UsernameRejected,
+            await service.BootstrapAsync(new AdministratorBootstrapRequest(
+                "operater", "Petar", "Petrović", ValidPassword)));
+        Assert.Equal(
+            AdministratorBootstrapResult.Succeeded,
+            await service.BootstrapAsync(CreateRequest(ValidPassword)));
+
+        var userManager = environment.Services.GetRequiredService<UserManager<ApplicationUser>>();
+        var administrator = Assert.Single(await userManager.GetUsersInRoleAsync(UserRoles.Administrator));
+        Assert.Equal("administrator", administrator.UserName);
+        Assert.Equal(2, await environment.Services.GetRequiredService<AppDbContext>().Users.CountAsync());
+    }
+
+    [Fact]
     public async Task Bootstrap_rejects_blank_profile_data_without_creating_an_account()
     {
         await using var environment = await TestEnvironment.CreateAsync();

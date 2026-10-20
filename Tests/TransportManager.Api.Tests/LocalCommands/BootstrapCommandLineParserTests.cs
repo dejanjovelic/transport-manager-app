@@ -1,4 +1,5 @@
 using TransportManager.Api.LocalCommands;
+using TransportManager.Api.LocalCommands.Models;
 
 namespace TransportManager.Api.Tests.LocalCommands;
 

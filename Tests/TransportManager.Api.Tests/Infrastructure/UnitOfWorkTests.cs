@@ -93,8 +93,10 @@ public sealed class UnitOfWorkTests
         NormalizedName = name.ToUpperInvariant()
     };
 
+    // Unpooled: always a distinct physical connection, and none is left in a pool that
+    // the environment does not clear when it deletes its database.
     private static AppDbContext CreateSeparateDbContext(TestEnvironment environment) => new(
         new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite($"Data Source={environment.DatabasePath}")
+            .UseSqlite($"Data Source={environment.DatabasePath};Pooling=False")
             .Options);
 }

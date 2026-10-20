@@ -1,0 +1,44 @@
+namespace TransportManager.Api.Domain;
+
+/// <summary>
+/// An append-only audit record: who performed which operation on which record, when,
+/// and the previous and new values of the relevant changed fields. Never contains a
+/// password, password hash, security stamp, or token.
+/// </summary>
+public sealed class AuditEntry
+{
+    public long Id { get; set; }
+
+    public DateTime OccurredAtUtc { get; set; }
+
+    public required string ActorType { get; set; }
+
+    public string? ActorUserId { get; set; }
+
+    public string? ActorName { get; set; }
+
+    public required string Operation { get; set; }
+
+    public required string EntityType { get; set; }
+
+    public required string EntityId { get; set; }
+
+    public string? EntityKey { get; set; }
+
+    public required string Changes { get; set; }
+}
+
+public static class AuditActorTypes
+{
+    public const string LocalSystemOperation = "LocalSystemOperation";
+}
+
+public static class AuditOperations
+{
+    public const string AdministratorRecovery = "AdministratorRecovery";
+}
+
+public static class AuditEntityTypes
+{
+    public const string User = "User";
+}

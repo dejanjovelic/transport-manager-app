@@ -154,6 +154,8 @@ Use the following project structure:
 │       │   ├── AppDbContext.cs
 │       │   ├── Migrations/
 │       │   └── Repositories/
+│       ├── LocalCommands/
+│       │   └── Models/
 │       ├── Services/
 │       │   ├── Dtos/
 │       │   ├── Exceptions/
@@ -615,6 +617,12 @@ Startup configuration should be organized in dedicated static classes when confi
 `Program.cs` should mainly describe the high-level application bootstrapping flow.
 
 Do not extract a trivial configuration block into a separate class merely to reduce line count.
+
+---
+
+# 16a. Local Commands
+
+`LocalCommands/` contains the local server console commands started by a command-line switch (for example `--bootstrap-admin` and `--recover-admin`), the command-line parser, the abstractions these commands depend on, and types used only by them (in `LocalCommands/Models/`). Commands read console input and call application services; they contain no business logic. Implementations that access the database, the file system, the console, or the operating system belong in `Infrastructure/`. Request and result models of services belong in `Services/Models/`.
 
 ---
 
@@ -1199,6 +1207,7 @@ dotnet test Tests/TransportManager.Api.Tests --filter "FullyQualifiedName~<TestC
 dotnet format TransportManager.sln --verify-no-changes
 dotnet run --project TransportManager-be/TransportManager.Api                       # https://localhost:7155
 dotnet run --project TransportManager-be/TransportManager.Api -- --bootstrap-admin  # interactive first-administrator creation
+dotnet run --project TransportManager-be/TransportManager.Api -- --recover-admin    # interactive administrator recovery (elevated process only)
 dotnet tool restore
 dotnet ef migrations add <Name> --project TransportManager-be/TransportManager.Api --output-dir Infrastructure/Migrations
 ```

@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +38,8 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
 
     public string DatabasePath => databasePath;
 
+    private string ConnectionString => $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}";
+
     public ListLoggerProvider LoggerProvider { get; } = new();
 
     public SerializableTransactionBarrier TransactionBarrier { get; } = new();
@@ -65,15 +66,14 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
             configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>(configurationOverrides)
                 {
-                    ["ConnectionStrings:DefaultConnection"] =
-                        $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}"
+                    ["ConnectionStrings:DefaultConnection"] = ConnectionString
                 }));
         builder.ConfigureLogging(logging => logging.AddProvider(LoggerProvider));
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.AddDbContext<AppDbContext>(options => options
-                .UseSqlite($"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}")
+                .UseSqlite(ConnectionString)
                 .AddInterceptors(TransactionBarrier));
             // Program uses Serilog, whose logger factory bypasses registered providers;
             // tests route all application logs to the inspectable provider instead.
@@ -90,7 +90,7 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        SqliteConnection.ClearAllPools();
+        SqlitePool.Clear(ConnectionString);
         DeleteIfExists(databasePath);
         DeleteIfExists($"{databasePath}-shm");
         DeleteIfExists($"{databasePath}-wal");

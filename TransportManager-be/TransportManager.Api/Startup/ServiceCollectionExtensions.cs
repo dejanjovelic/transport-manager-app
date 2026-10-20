@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using TransportManager.Api.Domain;
+using TransportManager.Api.Domain.IRepositories;
 using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Infrastructure.Repositories;
 using TransportManager.Api.LocalCommands;
@@ -152,20 +154,32 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAdministratorBootstrapService, AdministratorBootstrapService>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IUserClaimsPrincipalFactory<ApplicationUser>, AuthenticationClaimsPrincipalFactory>();
+        services.AddScoped<IAuditEntryRepository, AuditEntryRepository>();
+        services.AddScoped<IAdministratorRecoveryService, AdministratorRecoveryService>();
         services.AddScoped<BootstrapAdminCommand>();
+        services.AddScoped<RecoverAdminCommand>();
+        services.AddScoped<ILocalDatabase>(serviceProvider =>
+            new LocalSqliteDatabase(connectionString, serviceProvider));
         services.AddSingleton<SqliteBusyRetryPolicy>();
         services.AddSingleton<ILocalConsole, SystemLocalConsole>();
+        services.AddSingleton<IProcessElevation, ProcessElevation>();
+        services.AddSingleton<IProcessIdentity, ProcessIdentity>();
+        services.TryAddSingleton(TimeProvider.System);
 
         return services;
     }
 
-    public static async Task MigrateDatabaseAsync(
+    /// <summary>Applies pending migrations and returns the names of those applied.</summary>
+    public static async Task<IReadOnlyList<string>> MigrateDatabaseAsync(
         this IServiceProvider services,
         CancellationToken cancellationToken = default)
     {
-        await services
+        var database = services
             .GetRequiredService<AppDbContext>()
-            .Database
-            .MigrateAsync(cancellationToken);
+            .Database;
+        var pendingMigrations = (await database.GetPendingMigrationsAsync(cancellationToken)).ToList();
+
+        await database.MigrateAsync(cancellationToken);
+        return pendingMigrations;
     }
 }

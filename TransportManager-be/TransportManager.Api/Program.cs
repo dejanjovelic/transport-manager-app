@@ -1,5 +1,6 @@
 using Serilog;
 using TransportManager.Api.LocalCommands;
+using TransportManager.Api.LocalCommands.Models;
 using TransportManager.Api.Startup;
 
 Log.Logger = new LoggerConfiguration()
@@ -12,20 +13,22 @@ Log.Logger = new LoggerConfiguration()
 
 try
 {
-    var commandMode = BootstrapCommandLineParser.Parse(args);
+    // Validated before the host is built: a rejected command line starts nothing.
+    var commandLine = BootstrapCommandLineParser.ParseDetailed(args);
+    var commandMode = commandLine.Mode;
 
     if (commandMode == BootstrapCommandLineMode.Invalid)
     {
+        // The argument text is never logged: an operator may have typed a password.
         Log.Warning(
-            "Administrator bootstrap rejected with reason {Reason}",
-            "InvalidArguments");
-        Console.Error.WriteLine(
-            "Komanda za kreiranje prvog administratora prihvata samo opciju --bootstrap-admin, bez dodatnih argumenata.");
+            "Command-line arguments rejected with reason {Reason}",
+            commandLine.Rejection);
+        Console.Error.WriteLine(BootstrapCommandLineParser.DescribeRejection(commandLine));
         return 2;
     }
 
     var builder = WebApplication.CreateBuilder(
-        commandMode == BootstrapCommandLineMode.Bootstrap
+        commandMode is BootstrapCommandLineMode.Bootstrap or BootstrapCommandLineMode.RecoverAdmin
             ? []
             : args);
 
@@ -41,6 +44,15 @@ try
 
         return await scope.ServiceProvider
             .GetRequiredService<BootstrapAdminCommand>()
+            .ExecuteAsync();
+    }
+
+    if (commandMode == BootstrapCommandLineMode.RecoverAdmin)
+    {
+        // The command checks elevation before it touches the console or the database.
+        await using var scope = app.Services.CreateAsyncScope();
+        return await scope.ServiceProvider
+            .GetRequiredService<RecoverAdminCommand>()
             .ExecuteAsync();
     }
 

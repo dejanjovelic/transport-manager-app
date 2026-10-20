@@ -6,6 +6,9 @@ public interface ILocalConsole
 
     void WriteLine(string value);
 
+    /// <summary>Writes a refusal or failure message to the error stream.</summary>
+    void WriteErrorLine(string value) => WriteLine(value);
+
     string? ReadLine();
 
     string ReadSecret();

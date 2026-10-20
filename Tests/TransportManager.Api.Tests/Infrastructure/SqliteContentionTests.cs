@@ -74,8 +74,7 @@ public sealed class SqliteContentionTests
     public async Task Availability_read_retries_the_complete_read_after_real_lock_contention()
     {
         await using var environment = await TestEnvironment.CreateAsync(busyTimeoutSeconds: 1);
-        await using var lockingConnection = await AcquireExclusiveRollbackJournalLockAsync(
-            environment.DatabasePath);
+        await using var lockingConnection = await AcquireExclusiveRollbackJournalLockAsync(environment);
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
 
         var availabilityTask = Task.Run(() => service.CanBootstrapAsync());
@@ -153,12 +152,14 @@ public sealed class SqliteContentionTests
     }
 
     private static async Task<SqliteConnection> AcquireExclusiveRollbackJournalLockAsync(
-        string databasePath)
+        TestEnvironment environment)
     {
-        SqliteConnection.ClearAllPools();
+        // Changing the journal mode needs no other open connection to this database, so
+        // this environment's idle pooled connections are closed first.
+        SqlitePool.Clear(environment.ConnectionString);
 
         var connection = new SqliteConnection(
-            $"Data Source={databasePath};Default Timeout=0;Pooling=False");
+            $"Data Source={environment.DatabasePath};Default Timeout=0;Pooling=False");
         await connection.OpenAsync();
         await ExecuteAsync(connection, "PRAGMA journal_mode=DELETE;");
         await ExecuteAsync(connection, "BEGIN EXCLUSIVE;");

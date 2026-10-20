@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Data.Sqlite;
 using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Startup;
 
@@ -26,29 +25,35 @@ internal sealed class TestEnvironment : IAsyncDisposable
 
     public string DatabasePath { get; private init; } = string.Empty;
 
-    public static async Task<TestEnvironment> CreateAsync(int busyTimeoutSeconds = 5)
+    public string ConnectionString { get; private init; } = string.Empty;
+
+    public static async Task<TestEnvironment> CreateAsync(
+        int busyTimeoutSeconds = 5,
+        Action<IServiceCollection>? configureServices = null)
     {
         var databasePath = Path.Combine(
             Path.GetTempPath(),
             $"transport-manager-tests-{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}";
         var loggerProvider = new ListLoggerProvider();
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] =
-                    $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}"
+                ["ConnectionStrings:DefaultConnection"] = connectionString
             })
             .Build();
         var services = new ServiceCollection();
 
         services.AddLogging(builder => builder.AddProvider(loggerProvider));
         services.AddTransportManager(configuration);
+        configureServices?.Invoke(services);
 
         var environment = new TestEnvironment(
             services.BuildServiceProvider(validateScopes: true),
             loggerProvider)
         {
-            DatabasePath = databasePath
+            DatabasePath = databasePath,
+            ConnectionString = connectionString
         };
 
         await environment.Services.MigrateDatabaseAsync();
@@ -59,7 +64,7 @@ internal sealed class TestEnvironment : IAsyncDisposable
     {
         await Scope.DisposeAsync();
         await serviceProvider.DisposeAsync();
-        SqliteConnection.ClearAllPools();
+        SqlitePool.Clear(ConnectionString);
 
         DeleteIfExists(DatabasePath);
         DeleteIfExists($"{DatabasePath}-shm");
