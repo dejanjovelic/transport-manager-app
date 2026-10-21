@@ -27,6 +27,11 @@ const maxExpiryChecks = 4;
 
 type WarningKind = "idle-warning" | "absolute-warning";
 
+interface ContinuationFailure {
+  deadlines: SessionDeadlines | null;
+  outcome: "unreachable" | "server-error";
+}
+
 /**
  * Enforces the client side of the session lifecycle for private routes: warnings before
  * idle and absolute expiry, renewal after genuine user activity, and hiding private
@@ -37,6 +42,7 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
     session,
     checkingSession,
     connectionProblem,
+    sessionLossPending,
     recheckSession,
     renewSession,
     lastRenewalAttemptAt,
@@ -47,12 +53,14 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
   // the warnings. Only that warning is shown, so a warning never appears before its check.
   const [checkedWarning, setCheckedWarning] = useState<WarningKind | null>(null);
   const warningCheck = useRef<object | null>(null);
-  // The deadlines for which continuation failed; a later renewal or re-check hides it.
-  const [continuationFailedFor, setContinuationFailedFor] = useState<SessionDeadlines | null>(null);
+  // The failed continuation and the deadlines it was for; a later renewal or re-check hides it.
+  const [continuationFailure, setContinuationFailure] = useState<ContinuationFailure | null>(null);
   const expiryChecks = useRef(0);
   const expiryCheckedFor = useRef<SessionDeadlines | null>(null);
   // Set once every automatic check at local zero answered that the session is still valid.
   const [expiryChecksUsedUp, setExpiryChecksUsedUp] = useState(false);
+  // Set while the latest check at local zero got a server error.
+  const [expiryCheckServerError, setExpiryCheckServerError] = useState(false);
 
   const phase: SessionPhase = deadlines ? sessionPhase(deadlines, now) : { kind: "active" };
   const phaseKind = useRef(phase.kind);
@@ -60,19 +68,32 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
     phaseKind.current = phase.kind;
   }, [phase.kind]);
   const isWarning = phase.kind === "idle-warning" || phase.kind === "absolute-warning";
-  const hidden = phase.kind === "expired";
+  const expired = phase.kind === "expired";
+  // A loss that waits for a password change hides the content as at local zero.
+  const hidden = expired || sessionLossPending;
   // Leaving the warnings ends this approach; the next warning is checked again.
   if (!isWarning && checkedWarning !== null) {
     setCheckedWarning(null);
   }
-  if (!hidden && expiryChecksUsedUp) {
+  if (!expired && expiryChecksUsedUp) {
     setExpiryChecksUsedUp(false);
   }
-  const showWarning = isWarning && checkedWarning === phase.kind;
+  if (!expired && expiryCheckServerError) {
+    setExpiryCheckServerError(false);
+  }
+  const showWarning = isWarning && checkedWarning === phase.kind && !sessionLossPending;
 
-  const recheck = useCallback(() => {
+  const check = useCallback((automatic: boolean) => {
     void recheckSession()
       .then((outcome) => {
+        if (phaseKind.current === "expired") {
+          setExpiryCheckServerError(outcome === "server-error");
+        }
+        // Like a connectivity failure, a server error waits for Retry, `online` or
+        // visibility; it does not use up an automatic check meant for a 200 at zero.
+        if (automatic && outcome === "server-error") {
+          expiryChecks.current = Math.max(0, expiryChecks.current - 1);
+        }
         // While at zero, a valid answer is followed up shortly (see below); once the
         // automatic checks are used up, the check screen offers Retry instead.
         if (
@@ -85,6 +106,7 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
       })
       .finally(() => setNow(sessionClock.monotonicNow()));
   }, [recheckSession]);
+  const recheck = useCallback(() => check(false), [check]);
 
   // Re-evaluates exactly when the phase can next change.
   useEffect(() => {
@@ -136,10 +158,10 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
 
   // At local zero, only the server can confirm the loss; until it answers, private content
   // is hidden but kept. A 200 that still leaves the session at zero (rounded down) is checked
-  // again, spaced and a bounded number of times; a connectivity failure waits for Retry,
-  // `online` or visibility.
+  // again, spaced and a bounded number of times; a connectivity failure or server error waits
+  // for Retry, `online` or visibility.
   useEffect(() => {
-    if (!deadlines || !hidden) {
+    if (!deadlines || !expired) {
       expiryChecks.current = 0;
       expiryCheckedFor.current = null;
       return;
@@ -151,13 +173,13 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
     expiryChecks.current += 1;
     const delay = deadlines.receivedAt + expiryRecheckSpacingMs - sessionClock.monotonicNow();
     if (delay <= 0) {
-      recheck();
+      check(true);
       return;
     }
     let sent = false;
     const timer = setTimeout(() => {
       sent = true;
-      recheck();
+      check(true);
     }, delay);
     return () => {
       if (!sent) {
@@ -167,7 +189,7 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
         expiryChecks.current -= 1;
       }
     };
-  }, [deadlines, hidden, recheck]);
+  }, [check, deadlines, expired]);
 
   // Genuine user activity renews the idle period. Programmatic navigation never fires
   // these events; browser back/forward does (popstate).
@@ -223,10 +245,10 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
 
   const continueSession = async () => {
     const continuedDeadlines = deadlines;
-    setContinuationFailedFor(null);
+    setContinuationFailure(null);
     const outcome = await renewSession();
-    if (outcome === "unreachable") {
-      setContinuationFailedFor(continuedDeadlines);
+    if (outcome === "unreachable" || outcome === "server-error") {
+      setContinuationFailure({ deadlines: continuedDeadlines, outcome });
     }
     setNow(sessionClock.monotonicNow());
   };
@@ -240,8 +262,12 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
             Sesija će isteći za {formatCountdown(phase.remainingMs)}. Da biste nastavili rad,
             kliknite na dugme Nastavi sesiju.
           </p>
-          {continuationFailedFor !== null && continuationFailedFor === deadlines && (
-            <p className="field-error">Sesija nije produžena jer server nije dostupan. Pokušajte ponovo.</p>
+          {continuationFailure !== null && continuationFailure.deadlines === deadlines && (
+            <p className="field-error">
+              {continuationFailure.outcome === "server-error"
+                ? "Sesija nije produžena zbog greške na serveru. Pokušajte ponovo."
+                : "Sesija nije produžena jer server nije dostupan. Pokušajte ponovo."}
+            </p>
           )}
           <button type="button" onClick={() => void continueSession()}>Nastavi sesiju</button>
         </section>
@@ -264,8 +290,11 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
         <section className="session-check" role="alertdialog" aria-labelledby="session-check-title">
           <h2 id="session-check-title">Provera sesije</h2>
           {/* Until an automatic check fails or they are used up, the screen is "checking",
-              also on the commit before the first check at local zero starts. */}
-          {checkingSession || !(connectionProblem || expiryChecksUsedUp) ? (
+              also on the commit before the first check at local zero starts. A loss that
+              waits for a password change stays "checking" until the change settles. */}
+          {sessionLossPending
+            || checkingSession
+            || !(connectionProblem || expiryCheckServerError || expiryChecksUsedUp) ? (
             <p>Provera sesije...</p>
           ) : (
             <>
@@ -273,6 +302,12 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
                 <p>
                   Veza sa serverom nije dostupna, pa nije moguće proveriti da li je sesija i dalje
                   važeća. Sadržaj je privremeno skriven, a nesačuvani podaci su zadržani.
+                </p>
+              )}
+              {expiryCheckServerError && (
+                <p>
+                  Server trenutno ne može da potvrdi da li je sesija i dalje važeća. Sadržaj je
+                  privremeno skriven, a nesačuvani podaci su zadržani.
                 </p>
               )}
               <button type="button" onClick={recheck}>Pokušaj ponovo</button>

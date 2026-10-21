@@ -15,7 +15,7 @@ import {
 import { passwordPolicyMessage, satisfiesPasswordPolicy } from "../utils/passwordPolicy";
 
 export function PasswordChangePage() {
-  const { confirmLoss, markPasswordOutcomeUncertain } = useAuth();
+  const { confirmLoss, beginPasswordChange, markPasswordOutcomeUncertain } = useAuth();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -27,6 +27,8 @@ export function PasswordChangePage() {
 
   const onSubmit = async (values: PasswordChangeRequest) => {
     setSubmitError(null);
+    // A 401 to a request started by the same press may arrive first; this outcome decides.
+    const finishPasswordChange = beginPasswordChange();
     try {
       await changePassword(values);
       // The server revoked every session of this user, including this one.
@@ -56,6 +58,8 @@ export function PasswordChangePage() {
         rejection?.message
           ?? "Lozinka nije promenjena. Proverite vezu sa serverom i pokušajte ponovo.",
       );
+    } finally {
+      finishPasswordChange();
     }
   };
 

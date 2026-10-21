@@ -10,6 +10,7 @@ import {
   installTestClock,
   reply,
   testUser,
+  type Reply,
   type SessionServerOptions,
 } from "../test/sessionTestServer";
 
@@ -17,6 +18,21 @@ const minute = 60_000;
 const idleWarningTitle = "Sesija uskoro ističe zbog neaktivnosti";
 const absoluteWarningTitle = "Sesija uskoro ističe";
 const shortProfile = { idleSeconds: 180, absoluteSeconds: 480, warningLeadSeconds: 60 };
+const connectionNotice = "Veza sa serverom nije dostupna. Proverite vezu i pokušajte ponovo.";
+const continuationUnreachable = "Sesija nije produžena jer server nije dostupan. Pokušajte ponovo.";
+const continuationServerError = "Sesija nije produžena zbog greške na serveru. Pokušajte ponovo.";
+const checkUnreachable =
+  "Veza sa serverom nije dostupna, pa nije moguće proveriti da li je sesija i dalje važeća. Sadržaj je privremeno skriven, a nesačuvani podaci su zadržani.";
+const checkServerError =
+  "Server trenutno ne može da potvrdi da li je sesija i dalje važeća. Sadržaj je privremeno skriven, a nesačuvani podaci su zadržani.";
+const serverErrors = [500, 400, 403];
+const connectivityFailures: { failure: string; outcome: Reply }[] = [
+  { failure: "no response", outcome: "network-error" },
+  { failure: "a timeout", outcome: "timeout" },
+  { failure: "502", outcome: { status: 502 } },
+  { failure: "503", outcome: { status: 503 } },
+  { failure: "504", outcome: { status: 504 } },
+];
 
 describe("session lifetime", () => {
   const originalAdapter = api.defaults.adapter;
@@ -319,6 +335,28 @@ describe("session lifetime", () => {
       );
     });
 
+    it("evaluates the answer to Retry at the time it arrives and shows the warning it falls into", async () => {
+      const { user } = await start();
+      expect(await screen.findByText("Dobro došli, Petar.")).toBeInTheDocument();
+      server.state.offline = true;
+      await clock.advance(31 * minute);
+      await screen.findByRole("button", { name: "Pokušaj ponovo" });
+      // Longer than the warning lead since the screen last evaluated the deadlines.
+      await clock.advance(10 * minute);
+
+      // Another tab renewed the session, which now has two minutes left.
+      server.state.offline = false;
+      server.renewElsewhere();
+      server.state.idleExpiresAt = Date.now() + 2 * minute;
+      await user.click(screen.getByRole("button", { name: "Pokušaj ponovo" }));
+
+      expect(await screen.findByRole("alertdialog", { name: idleWarningTitle })).toHaveTextContent(
+        /isteći za 0[12]:\d\d/,
+      );
+      expect(screen.getByText("Dobro došli, Petar.")).toBeInTheDocument();
+      expect(server.calls("post", "/auth/session/activity")).toBe(0);
+    });
+
     it("waits without a busy loop once every deadline has passed and the server is unreachable", async () => {
       // Idle capped at the absolute deadline: at 31 minutes nothing remains to wait for.
       await start("/", { idleSeconds: 30 * 60, absoluteSeconds: 31 * 60, warningLeadSeconds: 5 * 60 });
@@ -442,6 +480,176 @@ describe("session lifetime", () => {
       const attempts = server.calls("get", "/auth/antiforgery");
       await clock.advance(5 * minute);
       expect(server.calls("get", "/auth/antiforgery")).toBe(attempts);
+    });
+  });
+
+  describe("server errors", () => {
+    const signedIn = async () => {
+      const listeners = vi.spyOn(document, "addEventListener");
+      const rendered = await start();
+      expect(await screen.findByText("Dobro došli, Petar.")).toBeInTheDocument();
+      // A press counts as activity only once the monitor listens for it.
+      await waitFor(() =>
+        expect(listeners).toHaveBeenCalledWith("pointerdown", expect.any(Function), true),
+      );
+      return rendered;
+    };
+    const failWith = (key: string, outcome: Reply) =>
+      server.on(key, (config) => reply(config, outcome));
+    const lastStatus = (method: string, url: string) => server.requests(method, url).at(-1)?.status;
+
+    it.each(serverErrors)("shows nothing and does not retry when a heartbeat fails with %i", async (status) => {
+      const { user } = await signedIn();
+      failWith("post /auth/session/activity", { status });
+
+      await user.click(document.body);
+      await waitFor(() => expect(lastStatus("post", "/auth/session/activity")).toBe(status));
+      await clock.advance(5 * minute);
+
+      expect(screen.queryByText(connectionNotice)).not.toBeInTheDocument();
+      expect(screen.getByText("Dobro došli, Petar.")).toBeInTheDocument();
+      expect(server.calls("post", "/auth/session/activity")).toBe(1);
+    });
+
+    it.each(serverErrors)("keeps the session without a notice when a passive re-check fails with %i", async (status) => {
+      await signedIn();
+      failWith("get /auth/session", { status });
+      const checks = server.calls("get", "/auth/session");
+
+      fireDocumentEvent("visibilitychange");
+      await waitFor(() => expect(server.calls("get", "/auth/session")).toBe(checks + 1));
+      fireWindowEvent("online");
+      await waitFor(() => expect(server.calls("get", "/auth/session")).toBe(checks + 2));
+      await clock.advance(5 * minute);
+
+      expect(lastStatus("get", "/auth/session")).toBe(status);
+      expect(screen.queryByText(connectionNotice)).not.toBeInTheDocument();
+      expect(screen.getByText("Dobro došli, Petar.")).toBeInTheDocument();
+      expect(server.calls("get", "/auth/session")).toBe(checks + 2);
+    });
+
+    it.each(serverErrors)("still warns from the local deadline when the check before the warning fails with %i", async (status) => {
+      await signedIn();
+      await clock.advance(24 * minute);
+      failWith("get /auth/session", { status });
+
+      await clock.advance(1 * minute + 2000);
+
+      expect(await screen.findByRole("alertdialog", { name: idleWarningTitle })).toBeInTheDocument();
+      expect(lastStatus("get", "/auth/session")).toBe(status);
+      expect(screen.queryByText(connectionNotice)).not.toBeInTheDocument();
+    });
+
+    it("removes the connection notice when the next session request reaches a failing server", async () => {
+      const { user } = await signedIn();
+      server.state.offline = true;
+      await user.click(document.body);
+      expect(await screen.findByText(connectionNotice)).toBeInTheDocument();
+
+      server.state.offline = false;
+      failWith("get /auth/session", { status: 500 });
+      fireDocumentEvent("visibilitychange");
+
+      await waitFor(() => expect(screen.queryByText(connectionNotice)).not.toBeInTheDocument());
+      expect(lastStatus("get", "/auth/session")).toBe(500);
+      expect(screen.getByText("Dobro došli, Petar.")).toBeInTheDocument();
+    });
+
+    it.each(serverErrors)("keeps the warning open with a server message when continuation fails with %i", async (status) => {
+      const { user } = await signedIn();
+      await clock.advance(26 * minute);
+      await screen.findByRole("alertdialog", { name: idleWarningTitle });
+      failWith("post /auth/session/activity", { status });
+
+      await user.click(screen.getByRole("button", { name: "Nastavi sesiju" }));
+
+      expect(await screen.findByText(continuationServerError)).toBeInTheDocument();
+      expect(screen.getByRole("alertdialog", { name: idleWarningTitle })).toBeInTheDocument();
+      expect(screen.queryByText(continuationUnreachable)).not.toBeInTheDocument();
+      expect(screen.queryByText(connectionNotice)).not.toBeInTheDocument();
+      expect(screen.getByText("Dobro došli, Petar.")).toBeInTheDocument();
+
+      // The user can try again; a successful renewal removes the message and the warning.
+      server.off("post /auth/session/activity");
+      await user.click(screen.getByRole("button", { name: "Nastavi sesiju" }));
+
+      await waitFor(() => expect(warning()).not.toBeInTheDocument());
+      expect(screen.queryByText(continuationServerError)).not.toBeInTheDocument();
+      expect(server.calls("post", "/auth/session/activity")).toBe(2);
+    });
+
+    it.each(connectivityFailures)("still reports the connection when continuation fails with $failure", async ({ outcome }) => {
+      const { user } = await signedIn();
+      await clock.advance(26 * minute);
+      await screen.findByRole("alertdialog", { name: idleWarningTitle });
+      failWith("post /auth/session/activity", outcome);
+
+      await user.click(screen.getByRole("button", { name: "Nastavi sesiju" }));
+
+      expect(await screen.findByText(continuationUnreachable)).toBeInTheDocument();
+      expect(screen.queryByText(continuationServerError)).not.toBeInTheDocument();
+      expect(screen.getByText(connectionNotice)).toBeInTheDocument();
+      expect(screen.getByRole("alertdialog", { name: idleWarningTitle })).toBeInTheDocument();
+    });
+
+    /** Reaches local zero on the password page with unsaved input; the check at zero fails. */
+    async function failAtZero(outcome: Reply) {
+      const { user } = await start("/lozinka");
+      await user.type(await screen.findByLabelText("Trenutna lozinka"), "NacrtUnosa1!");
+      await clock.advance(26 * minute);
+      await screen.findByRole("alertdialog", { name: idleWarningTitle });
+      failWith("get /auth/session", outcome);
+      await clock.advance(5 * minute);
+      return user;
+    }
+
+    it.each(serverErrors)("explains a server error at local zero, keeps the input and checks only on request (%i)", async (status) => {
+      const user = await failAtZero({ status });
+
+      const check = await screen.findByRole("alertdialog", { name: "Provera sesije" });
+      await waitFor(() => expect(check).toHaveTextContent(checkServerError));
+      expect(check).not.toHaveTextContent("Veza sa serverom nije dostupna");
+      expect(within(check).getByRole("button", { name: "Pokušaj ponovo" })).toBeInTheDocument();
+      const content = screen.getByLabelText("Trenutna lozinka").closest(".session-content");
+      expect(content).toHaveAttribute("inert");
+      expect(content).toHaveAttribute("aria-hidden", "true");
+      expect(screen.getByLabelText("Trenutna lozinka")).toHaveValue("NacrtUnosa1!");
+      expect(screen.queryByText(connectionNotice)).not.toBeInTheDocument();
+
+      // No automatic follow-up; Retry, online and visibility send one check each.
+      const checks = server.calls("get", "/auth/session");
+      await clock.advance(5 * minute);
+      expect(server.calls("get", "/auth/session")).toBe(checks);
+      await user.click(screen.getByRole("button", { name: "Pokušaj ponovo" }));
+      await waitFor(() => expect(server.calls("get", "/auth/session")).toBe(checks + 1));
+      fireWindowEvent("online");
+      await waitFor(() => expect(server.calls("get", "/auth/session")).toBe(checks + 2));
+      fireDocumentEvent("visibilitychange");
+      await waitFor(() => expect(server.calls("get", "/auth/session")).toBe(checks + 3));
+      await clock.advance(1 * minute);
+      expect(server.calls("get", "/auth/session")).toBe(checks + 3);
+      expect(await screen.findByText(checkServerError)).toBeInTheDocument();
+
+      // Another tab kept the session alive; the next answer restores the content.
+      server.off("get /auth/session");
+      server.renewElsewhere();
+      await user.click(screen.getByRole("button", { name: "Pokušaj ponovo" }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog", { name: "Provera sesije" })).not.toBeInTheDocument(),
+      );
+      expect(screen.getByLabelText("Trenutna lozinka")).toHaveValue("NacrtUnosa1!");
+      expect(screen.getByLabelText("Trenutna lozinka").closest(".session-content")).not.toHaveAttribute("inert");
+      expect(server.calls("post", "/auth/session/activity")).toBe(1);
+    });
+
+    it.each(connectivityFailures)("still reports the connection at local zero on $failure", async ({ outcome }) => {
+      await failAtZero(outcome);
+
+      const check = await screen.findByRole("alertdialog", { name: "Provera sesije" });
+      await waitFor(() => expect(check).toHaveTextContent(checkUnreachable));
+      expect(check).not.toHaveTextContent("Server trenutno");
+      expect(screen.getByLabelText("Trenutna lozinka")).toHaveValue("NacrtUnosa1!");
     });
   });
 
@@ -610,6 +818,38 @@ describe("session lifetime", () => {
       expect(sessionChecks().length).toBe(before + 7);
       expect(screen.getByRole("alertdialog", { name: "Provera sesije" })).toBeInTheDocument();
       expect(server.calls("post", "/auth/session/activity")).toBe(0);
+    });
+
+    it("does not count a server error at zero toward the four automatic checks", async () => {
+      const { user } = await startAtBoundary(shortProfile);
+      await clock.advance(178_000);
+      const before = sessionChecks().length;
+      let answers = 0;
+      server.on("get /auth/session", (config) => {
+        answers += 1;
+        if (answers === 1) {
+          return reply(config, { status: 500 });
+        }
+        // Bounds a loop in a broken monitor; a correct one stops long before.
+        return answers > 50
+          ? reply(config, { status: 401 })
+          : reply(config, { status: 200, data: zeroLifetimeSession });
+      });
+
+      await advanceInSteps(4000);
+      expect(sessionChecks().slice(before)).toMatchObject([{ status: 500 }]);
+      expect(await screen.findByText(checkServerError)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Pokušaj ponovo" }));
+      await advanceInSteps(10_000);
+
+      // The 500, Retry, then all four automatic checks for the zero answers.
+      const checks = sessionChecks().slice(before);
+      expect(checks).toHaveLength(6);
+      expect(checks.slice(1).every((check) => check.status === 200)).toBe(true);
+      const checkScreen = screen.getByRole("alertdialog", { name: "Provera sesije" });
+      expect(within(checkScreen).getByRole("button", { name: "Pokušaj ponovo" })).toBeInTheDocument();
+      expect(checkScreen).not.toHaveTextContent("Server trenutno");
     });
 
     it("never renders the warning while the check before it runs, nor when that check finds a renewal", async () => {

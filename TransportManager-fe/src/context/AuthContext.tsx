@@ -18,7 +18,7 @@ import {
   type AuthenticatedSession,
   type SignInRequest,
 } from "../api/authentication";
-import { isUnauthorized } from "../api/requestFailure";
+import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
 import type { LoginNotice } from "../routes/loginNotices";
 import { sessionClock } from "../utils/sessionClock";
 import {
@@ -32,12 +32,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<AuthenticatedSession | null>(null);
   const [connectionProblem, setConnectionProblem] = useState(false);
   const [checkingSession, setCheckingSession] = useState(false);
+  const [sessionLossPending, setSessionLossPending] = useState(false);
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
   // Incremented whenever the authenticated identity changes, so late answers to requests
   // from an earlier session are ignored.
   const authenticationVersion = useRef(0);
   const authenticated = useRef(false);
   const passwordUncertain = useRef(false);
+  const passwordChangeInFlight = useRef(false);
+  // The authentication version of a confirmed loss that waits for the password change.
+  const deferredLoss = useRef<number | null>(null);
   const lastRenewalAttempt = useRef<number | null>(null);
   const recheckInFlight = useRef<Promise<SessionRequestOutcome> | null>(null);
   const renewalInFlight = useRef<Promise<SessionRequestOutcome> | null>(null);
@@ -70,6 +74,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setStatus("anonymous");
       setConnectionProblem(false);
       setCheckingSession(false);
+      setSessionLossPending(false);
     });
   }, [navigate, queryClient]);
 
@@ -83,10 +88,31 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [queryClient, status]);
 
   const confirmLossFor = useCallback((version: number) => {
-    if (version === authenticationVersion.current) {
-      confirmLoss("sessionExpired");
+    if (version !== authenticationVersion.current) {
+      return;
     }
+    if (passwordChangeInFlight.current) {
+      // The change itself may have ended the session; its outcome decides the notice, so
+      // private content is only hidden until it settles.
+      deferredLoss.current = version;
+      setSessionLossPending(true);
+      return;
+    }
+    confirmLoss("sessionExpired");
   }, [confirmLoss]);
+
+  const beginPasswordChange = useCallback(() => {
+    passwordChangeInFlight.current = true;
+    return () => {
+      passwordChangeInFlight.current = false;
+      const deferred = deferredLoss.current;
+      deferredLoss.current = null;
+      // A no-op when the page already ended the session with the change's own notice.
+      if (deferred !== null) {
+        confirmLossFor(deferred);
+      }
+    };
+  }, [confirmLossFor]);
 
   useEffect(() => registerSessionHooks({
     authenticatedVersion: () => (authenticated.current ? authenticationVersion.current : null),
@@ -155,11 +181,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (version !== authenticationVersion.current) {
       return "lost";
     }
-    setConnectionProblem(true);
-    return "unreachable";
+    if (isConnectivityFailure(error)) {
+      setConnectionProblem(true);
+      return "unreachable";
+    }
+    // The server answered, so the connection works; only this request failed.
+    setConnectionProblem(false);
+    return "server-error";
   }, [confirmLossFor]);
 
   const recheckSession = useCallback(() => {
+    if (deferredLoss.current !== null) {
+      return Promise.resolve<SessionRequestOutcome>("lost");
+    }
     if (recheckInFlight.current) {
       return recheckInFlight.current;
     }
@@ -183,6 +217,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [settleFailure]);
 
   const renewSession = useCallback(() => {
+    if (deferredLoss.current !== null) {
+      return Promise.resolve<SessionRequestOutcome>("lost");
+    }
     if (renewalInFlight.current) {
       return renewalInFlight.current;
     }
@@ -218,6 +255,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       session,
       connectionProblem,
       checkingSession,
+      sessionLossPending,
       signIn,
       retryBootstrap,
       confirmLoss,
@@ -225,10 +263,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
       recheckSession,
       renewSession,
       lastRenewalAttemptAt,
+      beginPasswordChange,
       markPasswordOutcomeUncertain,
       passwordOutcomeUncertain,
     }),
     [
+      beginPasswordChange,
       checkingSession,
       confirmLoss,
       connectionProblem,
@@ -239,6 +279,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       renewSession,
       retryBootstrap,
       session,
+      sessionLossPending,
       signIn,
       signOut,
       status,

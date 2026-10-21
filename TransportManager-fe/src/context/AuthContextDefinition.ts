@@ -5,8 +5,12 @@ import type { LoginNotice } from "../routes/loginNotices";
 /** `unreachable`: the initial session check could not reach the server. */
 export type AuthStatus = "loading" | "anonymous" | "authenticated" | "unreachable";
 
-/** Outcome of a session re-check or renewal that did not end in a confirmed loss. */
-export type SessionRequestOutcome = "valid" | "lost" | "unreachable";
+/**
+ * Outcome of a session re-check or renewal. `unreachable`: a connectivity failure;
+ * `server-error`: the server answered with an error other than 401, which is neither a loss
+ * nor a connection problem.
+ */
+export type SessionRequestOutcome = "valid" | "lost" | "unreachable" | "server-error";
 
 export interface AuthContextValue {
   status: AuthStatus;
@@ -15,6 +19,11 @@ export interface AuthContextValue {
   connectionProblem: boolean;
   /** True while a passive session re-check is in flight. */
   checkingSession: boolean;
+  /**
+   * True while a confirmed loss waits for a password change in flight to settle. Private
+   * content is hidden meanwhile, and no session request is sent.
+   */
+  sessionLossPending: boolean;
   signIn: (request: SignInRequest) => Promise<AuthenticatedSession>;
   /** Repeats the initial session check after it could not reach the server. */
   retryBootstrap: () => void;
@@ -35,6 +44,13 @@ export interface AuthContextValue {
   renewSession: () => Promise<SessionRequestOutcome>;
   /** Monotonic time of the latest renewal attempt, including sign-in; null if none yet. */
   lastRenewalAttemptAt: () => number | null;
+  /**
+   * Marks a password change as in flight, so that a confirmed loss reported by another
+   * request waits for its outcome. The returned function must be called once the change has
+   * settled and the page has handled it; it then applies a loss that waited, unless the page
+   * already ended the session.
+   */
+  beginPasswordChange: () => () => void;
   /** Records that a password change may have been applied although no answer arrived. */
   markPasswordOutcomeUncertain: () => void;
   passwordOutcomeUncertain: () => boolean;

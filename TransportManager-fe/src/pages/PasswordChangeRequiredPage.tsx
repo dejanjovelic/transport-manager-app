@@ -19,7 +19,7 @@ import {
 } from "../utils/passwordPolicy";
 
 export function PasswordChangeRequiredPage() {
-  const { session, confirmLoss, markPasswordOutcomeUncertain } = useAuth();
+  const { session, confirmLoss, beginPasswordChange, markPasswordOutcomeUncertain } = useAuth();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -30,6 +30,8 @@ export function PasswordChangeRequiredPage() {
 
   const onSubmit = async (values: MandatoryPasswordChangeRequest) => {
     setSubmitError(null);
+    // A 401 to a request started by the same press may arrive first; this outcome decides.
+    const finishPasswordChange = beginPasswordChange();
     try {
       await replaceTemporaryPassword(values);
       // The server revoked every session of this user.
@@ -54,6 +56,8 @@ export function PasswordChangeRequiredPage() {
         return;
       }
       setSubmitError("Lozinka nije promenjena. Proverite vezu sa serverom i pokušajte ponovo.");
+    } finally {
+      finishPasswordChange();
     }
   };
 
