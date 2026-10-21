@@ -77,6 +77,10 @@ Do not invent missing requirements.
 
 If an essential source is unavailable, continue with the evidence that is available and mark affected conclusions `NOT VERIFIED`. Ask for missing material only when it prevents a meaningful review.
 
+If the review request contains unfilled template placeholders (such as
+`<result>`) or statements that contradict the records or the code, say so at
+the top of the report, treat that information as not supplied, and continue.
+
 ## 4. Resolve authority by responsibility
 
 Do not apply a simplistic rule that one document always overrides every other document.
@@ -248,6 +252,14 @@ Check every fix to an intermittent test: it must wait for a concrete condition
 and must not weaken assertions. Compare changed pre-existing tests with the
 base.
 
+When the slice changes test infrastructure, shared fixtures, concurrency, or
+timing, run the full suite repeatedly in an isolated copy (at least 10 runs)
+and capture every failure message. A nondeterministic failure in a test the
+slice adds or changes is a required finding.
+
+Treat test setup or cleanup that resets process-wide shared state while tests
+run in parallel as a verification gap, even when the suite currently passes.
+
 Do not demand arbitrary coverage percentages or tests for behavior outside the slice.
 
 ## 9. Assess verification claims
@@ -263,6 +275,12 @@ For every reported verification command or manual check, classify it as:
 Do not convert an implementer-reported `PASS` into an independently verified result.
 
 If a required manual check was not run, determine whether code inspection and automation provide sufficient evidence. If not, use `NOT VERIFIED`.
+
+When tests only simulate the real environment for behavior that depends on
+real rendering, timing, browser, operating-system, console, or process
+behavior, state which part remains unverified and list the manual steps the
+user must run before committing. Mention this limitation in the verdict
+explanation, even when the verdict is `ACCEPT`.
 
 Check that reported verification ran on the final code: compare it with the
 last code change and with artifacts (for example, a build output older than the
@@ -298,9 +316,17 @@ Every finding must be classified as one of:
 - `Verification gap` — the implementation may be correct, but required evidence is insufficient;
 - `Scope creep` — the change introduces unrelated behavior or work;
 - `Review-state limitation` — repository or environment state prevents reliable attribution or verification and is not, by itself, an implementation defect;
+- `Open decision` — behavior that the authoritative sources do not define and
+  that has a user-visible or operational consequence, such as an unhandled
+  error or HTTP 500 reachable through a realistic concurrent or repeated
+  request; the user must decide whether and when to change it;
 - `Optional improvement` — a non-required improvement with no current correctness or compliance impact.
 
 Do not present optional improvements as blocking findings.
+
+Classify an unintended outcome as a `Defect` when an authoritative source
+defines the intended outcome. Otherwise classify it as an `Open decision`, not
+as an optional improvement. An open decision does not block `ACCEPT` by itself.
 
 Use severity according to consequence:
 
@@ -352,7 +378,9 @@ For every finding include:
 - concrete evidence;
 - smallest correction boundary.
 
-Then list optional improvements separately. State `None` if there are none.
+Then list open decisions, each with the observed behavior, its consequence,
+and the decision needed. Then list optional improvements. State `None` for an
+empty group.
 
 ### Acceptance criteria
 
@@ -392,7 +420,9 @@ State one:
 - return to implementation with the exact required corrections;
 - blocked pending specified evidence or authority.
 
-When the verdict is `ACCEPT`, also provide a commit proposal:
+When the verdict is `ACCEPT`, also provide a commit proposal headed with the
+slice identifier and review number (for example `Commit proposal — Slice 07,
+Review 3`):
 
 - the exact repository-relative paths that belong to the slice, including its implementation and review records and any confirmed design-record update, based on `git status --untracked-files=all` (an untracked directory hides its files) and listed one path per line;
 - items present in the working tree that must not be included, with the reason (preserved unrelated user changes, items of unknown origin, ignored build or runtime artifacts);

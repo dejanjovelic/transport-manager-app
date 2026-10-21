@@ -401,6 +401,13 @@ Report:
 - the exact decision;
 - why it is material by consequence;
 - reasonable alternatives visible from current context;
+- for each alternative, its consequences under operator or user error, on
+  other supported platforms or environments, and when run from an unexpected
+  location or state;
+- confirmed rules and earlier slices that each alternative touches;
+- whether the framework or platform already provides the capability, naming
+  the API you checked;
+- your recommendation and its main risk;
 - affected acceptance criteria and boundaries;
 - any work that remains safe and unaffected;
 - the decision needed to continue.
@@ -511,6 +518,23 @@ and verify the restore by diff or hash. A run that executes no tests, fails
 during setup, or waits for input is not evidence: fix the command and rerun.
 Use non-interactive commands only. Report each mutation and the test that
 caught it, or that it survived.
+Mutation runs can write artifacts that the final code never would, such as log
+entries with test secrets or leftover databases. After restoring, find and
+list those artifacts; delete them only when they are ignored and contain
+nothing but test data. Any claim about artifact content (for example, that
+logs contain no secrets) must come from searching every relevant file in full,
+not only the newest entries.
+
+Races. When a defect is a race that cannot be made to fail deterministically,
+test its deterministic precondition instead (for example, that one test's
+cleanup destroys another test's resource), show that this test fails on the
+unfixed code, and state that the race itself is covered only indirectly.
+
+Shared test state. Test setup and cleanup must not reset process-wide shared
+state (global connection pools, static caches, environment variables, the
+current directory, console encoding) while tests can run in parallel. Scope
+cleanup to the test's own resources, or run the test without parallelism and
+restore the state even when the test fails.
 
 ## 15. Implement and verify incrementally
 
@@ -535,6 +559,15 @@ rendered element), not by a fixed delay or a fixed advance of a fake clock.
 Report every such fix; mark fixes to pre-existing tests explicitly and state
 what the test still asserts.
 
+Repeated runs. When the slice changes test infrastructure, shared fixtures,
+concurrency, or timing, or fixes an intermittent failure, run the full suite
+repeatedly on one build: at least 10 runs, and at least 20 for a fix to an
+intermittent failure. Report the number of runs, every failure, and its
+captured assertion message and stack trace. Capture output per run (for
+example a test-results file) before you start. A failure whose message was not
+captured proves nothing: rerun with output captured before concluding that it
+is unrelated, environmental, or caused by machine load.
+
 Do not repeatedly run expensive unrelated suites when they add no useful
 confidence.
 
@@ -557,6 +590,15 @@ Do not claim that a check passed unless it was actually run successfully. If a
 relevant check cannot be run, report `NOT RUN` and the reason. Distinguish
 failures caused by the slice from unrelated pre-existing or environmental
 failures without silently changing unrelated code.
+
+When an acceptance criterion depends on real rendering, timing, browser,
+operating-system, console, file-system location, or process behavior that the
+automated tests only simulate (for example jsdom, fake timers, an in-process
+host, redirected output), the automated result does not verify it in the real
+environment. Include a numbered manual test script in the completion report:
+the steps, what to observe (screen, network, console, files), and the expected
+result. Mark that part of the criterion `NOT VERIFIED` until the user reports
+the result.
 
 Run the final builds, tests, and checks after the last code change. If code
 changes after a check, including restoring files after mutations, rerun the
@@ -587,6 +629,13 @@ When implementation succeeds, use all of the following sections.
 ### Implemented
 
 State the exact slice identifier/title and the behavior delivered.
+
+### Decisions
+
+List every material decision resolved during this pass: the question, the
+alternatives offered, which one you recommended, the user's choice and any
+conditions the user added, and where it is recorded (`docs/DESIGN.md`, ADR).
+State `None` when there were none.
 
 ### Changed files
 
@@ -711,6 +760,11 @@ before fixing it, and state that the slice needs a new review after the pass.
   preserved unrelated user changes.
 - All other rules still apply: inspect current state, resolve material
   decisions one at a time, present a preview, and wait for approval.
+- Before the first edit, compare the working tree with the state the previous
+  pass reported (its changed-file list and Git state). List every difference
+  that no pass recorded, with its likely origin (user edit, IDE refactoring,
+  review artifact, unknown), and include it in the preview. Do not absorb,
+  revert, or reformat such changes silently.
 - The preview maps each required finding to the planned fix and the
   verification that will demonstrate it, in place of re-planning the slice.
 - Re-run the verification relevant to the changed boundaries, and state which
