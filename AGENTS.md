@@ -1271,4 +1271,5 @@ Frontend tests use Vitest, React Testing Library, and jsdom, with the shared `sr
 - `.agents/skills/` is the source of these skills (read by Codex). `.claude/skills/` holds the copies that Claude Code loads. Change a skill in `.agents/skills/` and update its copy in the same change.
 - Implementation and review records (`*.implementation.md`, `*.review.md`) are append-only history, not requirements.
 - Use one branch per slice.
+- Name a slice branch `claude/<feature>-<behavior>` (for example `claude/auth-recover-admin`) and base it on `master`.
 - Do not commit, push, merge, or rewrite history unless the user explicitly asks.
