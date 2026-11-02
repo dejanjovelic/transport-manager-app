@@ -147,7 +147,7 @@ Use the following project structure:
 ├── TransportManager-be/
 │   └── TransportManager.Api/
 │       ├── Controllers/
-│       │   └── Middleware/
+│       │   └── ExceptionHandling/
 │       ├── Domain/
 │       │   └── IRepositories/
 │       ├── Infrastructure/
@@ -213,7 +213,7 @@ Repository
 Database
 ```
 
-Exceptions should normally propagate to the global exception-handling middleware.
+Exceptions should normally propagate to the global exception handler.
 
 Controller-level validation should generally be limited to framework-level concerns such as model binding and `ModelState` when necessary.
 
@@ -429,20 +429,20 @@ Do not create a new exception type when an existing exception accurately represe
 
 ---
 
-# 12. Exception Handling Middleware
+# 12. Exception Handling
 
-Use centralized exception handling.
+Use centralized exception handling through the built-in `IExceptionHandler` and `UseExceptionHandler()`. Do not hand-write exception-handling middleware.
 
-Place middleware under:
+Place the handler under:
 
 ```text
-Controllers/Middleware/
+Controllers/ExceptionHandling/
 ```
 
-The main exception middleware should be named:
+The main exception handler should be named:
 
 ```text
-ExceptionHandlingMiddleware.cs
+ApiExceptionHandler.cs
 ```
 
 It should:

@@ -1,6 +1,6 @@
 # TransportManager Design
 
-Status: the supplementary design interview for authentication has been completed; the confirmed decisions are ready to return to planning. This document is not an implementation plan and does not contain tickets or vertical slices.
+Status: the design interview for user management was completed on 2026-11-02 (record in `docs/conversations/2026-11-02-user-management-design-interview.md`); the confirmed decisions, including the `/api` no-store middleware, the production seed, and migration on start-up with a pre-migration backup, are ready for planning. This document is not an implementation plan and does not contain tickets or vertical slices.
 
 ## Goal and scope of the first version
 
@@ -9,6 +9,10 @@ Status: the supplementary design interview for authentication has been completed
 - The existing HTML prototype is used only as a functional and visual reference. Data from its `localStorage` storage will not be migrated.
 - The new database starts without prototype business data; a repeatable demonstration data seed will be provided.
 - The production seed automatically adds only required system and reference data: roles, VAT rates, vehicle statuses, expense categories, and the initial country. It does not add users, vehicles, drivers, trips, or expenses.
+  - Production seed mechanism (confirmed by the user on 2026-11-02): one dedicated, idempotent production seed class. It runs on every normal server start after pending migrations are applied and before the server takes requests, and in `--bootstrap-admin` and `--recover-admin` right after they apply migrations. A seed failure is logged at Error and stops the start-up or the command with a non-zero exit, before any account is read or written. A database is complete after bootstrap even if the server has never started.
+  - Roles: the seed creates `Administrator`, `Operator`, and `Viewer` when missing, looked up by name through `RoleManager`. It never changes or removes an existing role, so an `Administrator` role created earlier with a random Id is kept. `AdministratorBootstrapService` no longer creates the `Administrator` role itself.
+  - "Never changes existing" applies to roles only and is not a general rule for the production seed. How the seed treats existing rows of later reference data, such as VAT rates, is decided per data type when that data is added.
+  - Tests: starting twice leaves exactly three roles; an existing `Administrator` role with a random Id is kept, not duplicated; bootstrap on an empty database creates all three roles.
 - Demonstration business data is seeded only by an explicit local command in a development or dedicated demo environment.
 - The demonstration seed must be repeatable without duplicates and must refuse to run against a database that already contains business data.
 - The first version includes authentication and users, vehicles, drivers, completed trips, expenses, the dashboard, analysis, and reports.
@@ -50,6 +54,24 @@ One backend application and one separate frontend project in the same solution s
 - The backend targets .NET 10.
 - All backend projects and backend test projects use .NET 10 unless a future
   explicitly approved project decision changes the target framework.
+
+### API error handling
+
+- New endpoints, starting with user management, report expected rejections through custom exceptions under `Services/Exceptions/` (`BadRequestException`, `ForbiddenException`, `NotFoundException`, `ConflictException`), each carrying a stable code and a Serbian message. A rejection inside a transaction must leave nothing committed.
+- `Controllers/ExceptionHandling/ApiExceptionHandler` implements the built-in `IExceptionHandler` and runs through `UseExceptionHandler()`; there is no hand-written exception middleware. It turns these exceptions into `ApiErrorDto` responses with the agreed status codes.
+- An unexpected exception is logged and returns `500` with `ApiErrorDto`, without internal details: `UNEXPECTED_ERROR` — `Došlo je do neočekivane greške na serveru.` The handler is global, so a `500` from the authentication endpoints also gains this body; the frontend checks only the status there, so its behavior does not change.
+- User-management endpoints return `503` with `ApiErrorDto` when `SQLITE_BUSY` retries are exhausted: `DATABASE_BUSY` — `Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.` The user-management service wraps the retry policy and throws `ServiceUnavailableException` once retries run out. The global handler does not map `SQLITE_BUSY` itself, so the authentication endpoints keep their deferred `500`.
+- A user-management form checks for `DATABASE_BUSY` before the connectivity check. It keeps the input and the dialog open, shows the message, and lets the administrator save again by hand. A `503` without that code remains a connectivity failure, and `isConnectivityFailure` does not change. Saving again is safe because this error occurs only when nothing was committed, including a reset or reactivation whose generated password was never saved or shown.
+- `AuthenticationService` and `AuthenticationController` keep their result enums and `switch` mapping for now. Deferred: a separate future infrastructure slice migrates the authentication code to this pattern and moves the password endpoints to `503 DATABASE_BUSY`.
+
+### API response caching
+
+- Every `/api/*` response carries `Cache-Control: no-store` and `Pragma: no-cache`, set by a small middleware through `Response.OnStarting` and registered early in the pipeline. This covers rejections and errors that never reach an action filter, such as the automatic `400` `ValidationProblemDetails`, `401`, and `500`. No `/api` endpoint opts out. (Confirmed by the user on 2026-11-02.)
+- The two `[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]` attributes in `AuthenticationController` are removed once the middleware covers them.
+- Integration tests show that `GET /api/users`, `GET /api/users/{id}`, a `400` validation response, and a `401` carry `no-store`.
+- Planning constraint: the middleware must be in place no later than the first user-management endpoint. It may be its own small infrastructure slice that runs before the first user-management slice.
+
+The context and trade-off are described in [ADR-0007](adr/0007-no-store-for-all-api-responses.md).
 
 The architectural context and source-code-structure trade-off are recorded in [ADR-0001](adr/0001-modular-monolith-and-source-layout.md).
 
@@ -114,7 +136,7 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
   - The confirmed-loss notice is `Sesija je istekla ili više nije važeća. Izmene koje niste sačuvali su izgubljene. Prijavite se ponovo.`
   - The idle and absolute durations and the warning lead default to 30 minutes, 8 hours, and 5 minutes. Shorter values from configuration apply only in the Development environment (the `https-short-session` launch profile uses 3 minutes, 8 minutes, and 1 minute); startup fails unless `0 < warning < idle < absolute`.
   - End-to-end tests with a browser framework are not part of Slice 06; introducing that infrastructure is a separate follow-up.
-- A password change, account deactivation, or administrator reset must terminate all existing sessions for that user.
+- A password change, account deactivation, administrator reset, or role change must terminate all existing sessions for that user.
 - A password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one digit, and one special character.
 - The same policy applies to temporary passwords and passwords users set themselves.
 - Passwords do not have mandatory periodic expiration; the user or administrator changes them when needed, and a change or reset terminates existing sessions.
@@ -122,14 +144,31 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
 - A successful sign-in resets the failure counter, and an administrator can unlock the account earlier.
 - Failed sign-ins and lockouts are recorded without recording the attempted password.
 - Invalid credentials, a nonexistent username, a deactivated account, and a locked account all produce the same externally observable failed-sign-in response: HTTP `401 Unauthorized`, error code `SIGN_IN_FAILED`, and the Serbian message `Prijava nije uspela. Proverite korisničko ime i lozinku.` The specific failure reason is not exposed through the status, code, response structure, headers, or message.
-- The login page permanently explains: `Nakon 5 neuspešnih pokušaja nalog se privremeno zaključava na 15 minuta. Ako ne možete da se prijavite, sačekajte 15 minuta i pokušajte ponovo.` It does not currently direct the user to an administrator for early unlock because administrator user management and early-unlock behavior are implemented in a later slice.
+- The login page permanently explains: `Nakon 5 neuspešnih pokušaja nalog se privremeno zaključava na 15 minuta. Ako ne možete da se prijavite, sačekajte 15 minuta i pokušajte ponovo ili se obratite administratoru.` The text is the same for everyone, so the uniform `SIGN_IN_FAILED` response stays intact. It must ship together with or after the administrator unlock and reset actions, so that nobody is sent to an administrator who cannot yet help; until then the page keeps its current text without `ili se obratite administratoru`.
 - Technical logs may distinguish failed-sign-in reasons, but they do not record the attempted password or unnecessary personal data.
 - Only an administrator creates user accounts and assigns roles.
 - The system permits no more than six active accounts in total: at least one administrator and up to five additional users. Deactivated accounts do not count toward this limit.
+- The active-account limit is enforced by the web actions: account creation and reactivation are rejected while six or more accounts are active. `--recover-admin` ignores the limit, because recovery is the last-resort way back into the system, so recovering a deactivated administrator can leave more than six accounts active. Nothing is deactivated automatically; the count can only come back down through deactivations. While more than six accounts are active, the recovery command prints a console warning when it finishes and the user list in the web app shows a warning.
 - A user account has a unique required `Username` for sign-in, separate required `First name` and `Last name` fields, and exactly one required role: `Administrator`, `Operator`, or `Viewer`.
+- A username is immutable after creation; the edit form and API do not accept it. Because accounts are never deleted, a username stays taken forever, including by deactivated accounts, compared case-insensitively through Identity's normalized unique index. It is never reassigned to another person. A typo at creation is corrected by deactivating that account and creating a new one.
 - A user account contains optional `Email` and `Phone number` contact details as user master data.
 - In the first version, email and phone are not used for sign-in, verification, password reset, or notifications; sign-in remains based on username and password.
 - Email and phone are not unique. An entered email must have a valid format, while a phone number is stored as text after leading, trailing, and redundant whitespace is removed.
+- Format rules for accounts created and edited through the web application:
+  - `Username`: Identity's default characters only (`a-z A-Z 0-9 - . _ @ +`), so no Serbian letters or spaces. Trimmed, 3 to 50 characters. The form shows the allowed characters up front, and the error message lists them.
+  - `First name` and `Last name`: any letters, including `š đ č ć ž`. Trimmed, not blank, at most 100 characters.
+  - `Email`: optional, valid format, trimmed, at most 256 characters; a blank value is stored as null. Email does not have to be unique, because it is not used for sign-in or password reset.
+  - `Phone number`: optional, whitespace normalized as above, at most 32 characters, with no other format check; a blank value is stored as null.
+  - SQLite does not enforce column lengths, so the API enforces these limits. `--bootstrap-admin` keeps its existing validation.
+- A generated temporary password has 12 characters from the look-alike-free set, with at least one character from each class the password policy requires.
+- User list:
+  - The default view shows active accounts only. A status filter offers `Aktivni`, `Neaktivni`, and `Svi`. There is also a role filter and one text search across username, first name, and last name.
+  - Sorting is available by last name, first name, or username, defaulting to last name, with username as the final tie-breaker so that paging stays stable.
+  - Columns are username, full name, role, status, email, and phone, plus the flags `Zaključan` for a running lockout and `Čeka promenu lozinke` for a pending mandatory change. No last-sign-in value is stored or shown.
+  - The response includes the current active-account count, independent of the filters. It drives the over-limit warning and shows why creation and reactivation are disabled at six active accounts; the API still enforces the limit.
+  - An account that does not have exactly one role appears with a `Neispravna uloga` marker; a role change replaces all of its roles with one.
+  - The user list has no Excel export and no print view; the general list export rules do not apply to it.
+  - Search and sorting use `sr-Latn-RS` comparison, because SQLite compares case-insensitively only for ASCII. Search is case-insensitive for Serbian letters (`š` finds `Š`) but does not ignore diacritics (`s` does not find `š`). Sorting follows the Serbian alphabet, including `dž`, `lj`, and `nj` as letters. Filtering, sorting, and paging are done in memory on the server, which is acceptable for this small table; pagination remains server-side at 25 rows per page. This relies on ICU, so deployment verification must confirm the server computer runs .NET in ICU mode.
 - The user must change the temporary password at first sign-in.
 - A successful sign-in with a temporary password establishes only a restricted session: the user can see the password-change requirement, change the password, or sign out, but has no access to business data or other application functions.
 - The restriction applies to the initial temporary password, a temporary password after an administrator reset, and a temporary password set by the recovery procedure.
@@ -149,8 +188,91 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
 - The frontend clears the authenticated state and private client data and shows the login page only after the server answers the logout request with `204` or `401`; it treats `401` as "already signed out", not as an error. On `500` or a network failure, it clears nothing, stays on the current page, and reports that logout failed. After logout, the frontend obtains a fresh anti-forgery token before the next sign-in. (Confirmed by the user in Slice 04.)
 - Request DTOs carrying submitted credentials redact them from their string representation so framework diagnostics at any log level cannot record submitted passwords or submitted sign-in usernames.
 - An administrator can deactivate an account and reset its password.
-- The system must reject account deactivation or a role change if it would leave no active administrator. The rule also applies when an administrator edits their own account; the local recovery command is not a substitute for this regular safeguard.
+- Deactivating a user account requires explicit confirmation but no reason, unlike vehicles and drivers. No reason is stored in the account or the audit entry.
+- Reactivating a user account always issues a new server-generated temporary password through the same one-time dialog as creation and reset, and the user must change it at the next sign-in. The previous password never works again. Deactivation usually means the person left, so a returning user gets new credentials.
+- A deactivated account is read-only except for reactivation. It stays visible in the user list and through `GET /api/users/{id}`, but its profile and role cannot be changed, its password cannot be reset, and it cannot be unlocked. The UI shows these actions disabled, not hidden, with a short explanation. A deactivated administrator therefore stays eligible for `--recover-admin`. To change a returning user's details, the administrator reactivates the account, corrects the profile and role, and only then hands over the temporary password.
+- Effects of the administrator account actions:
+  - A password reset and a reactivation each write, in one transaction: a new password hash, `MustChangePassword = true`, `LockoutEnd = null`, `AccessFailedCount = 0`, and a rotated security stamp; a reactivation also writes `IsActive = true`. When an active lockout is cleared, the audit `Changes` record it (for example `LockoutCleared`).
+  - Resetting the password of a deactivated account is rejected, with a message pointing to reactivation.
+  - Unlock writes only `LockoutEnd = null` and `AccessFailedCount = 0`. It changes neither the password nor the sessions.
+  - Unlocking a deactivated account is rejected. Unlocking an account that is not locked is a no-op without an audit entry.
+- The system must reject account deactivation or a role change if it would leave no active administrator. Because an administrator cannot deactivate or change the role of their own account, the acting administrator normally remains active, so this rule mainly guards the race in which two administrators act on each other at the same time; it must therefore be evaluated inside the transaction on freshly read data. The local recovery command is not a substitute for this regular safeguard.
+  - An active administrator is an account with `IsActive = true` whose only role is `Administrator`, determined with `UserRoles.TryGetSingleRole`. A temporarily locked account and an account with a pending password change count. A deactivated account and an account with several roles or no role do not.
+  - The check runs only when the target account currently counts as an active administrator and the action would remove that status. Correcting a `Neispravna uloga` account or deactivating an operator never triggers it.
+  - The six-account limit is a separate count: it includes every account with `IsActive = true`, whatever its roles.
+- A role change ends all sessions of the affected user by rotating the security stamp, the same immediate mechanism as reset and deactivation (per-request stamp validation, `ValidationInterval = TimeSpan.Zero`). The user's next request gets `401`, the existing confirmed-loss handling clears private client data, and the user signs in again with the new role.
+  - The last-active-administrator check runs first. A rejected role change ends no session.
+  - Saving the same role again is a no-op and ends no session.
+  - Editing a name, email, or phone number ends no session.
+- An administrator cannot deactivate, reset the password of, unlock, or change the role of their own account. The API rejects these actions, and the UI shows them disabled, not hidden, with a short explanation that another administrator can do this. Password changes on one's own account go through the voluntary change at `/lozinka`. An administrator can still edit their own first name, last name, email, and phone number.
+- Every successful administrator user-management action (create, edit, role change, deactivate, reactivate, password reset, unlock) adds one row to the append-only `AuditEntries` table, in the same transaction as the change; a failed audit write rolls the change back.
+  - The entry follows the recovery entry's shape, with a new actor type for a signed-in user and the acting administrator in `ActorUserId` and `ActorName`.
+  - `Changes` contains the previous and new values of the fields that changed, including email and phone. A password reset records only facts such as `PasswordReplaced` and `SecurityStampRotated`. An entry never contains a password, password hash, security stamp, or token.
+  - Rejected attempts and no-ops, such as saving the same role, are not audited. Rejections go to the technical log only.
+  - The table remains write-only: this feature adds no endpoint or screen for reading it. An audit viewer is a separate, deferred feature.
+- User-management API: one controller at `/api/users`, protected by the `Administrator` policy described under "Roles and permissions". Every write requires the `X-CSRF-TOKEN` anti-forgery header.
+  - `GET /api/users`: filters, sorting, and page are query parameters. Returns `200` with the paged rows and the active-account count.
+  - `GET /api/users/{id}`: returns `200` with the user, including `concurrencyStamp`. The edit form uses it to get a fresh stamp and to reload an account after a `409`, even when the account no longer matches the list's filters or page.
+  - `POST /api/users`: the body is username, first name, last name, email, phone, and role. Returns `201` with `{ user, temporaryPassword }` and a `Location` header pointing to `GET /api/users/{id}`.
+  - `PUT /api/users/{id}/profile`: the body is first name, last name, email, phone, and `concurrencyStamp`. Returns `200` with the updated user.
+  - `PUT /api/users/{id}/role`: the body is role and `concurrencyStamp`. Returns `200` with the updated user.
+  - `POST /api/users/{id}/deactivate`: no body. Returns `200` with the updated user.
+  - `POST /api/users/{id}/reactivate`: no body. Returns `200` with `{ user, temporaryPassword }`.
+  - `POST /api/users/{id}/password-reset`: no body. Returns `200` with `{ user, temporaryPassword }`.
+  - `POST /api/users/{id}/unlock`: no body. Returns `200` with the updated user.
+  - A response that carries a temporary password has the shape `{ user, temporaryPassword }`. The client caches only `user`; the password goes only to the one-time dialog.
+  - A role change is its own dialog and is not a field on the profile edit form, because each save changes `ConcurrencyStamp`. Write responses return the user with the new stamp, so the client can update the row without a refetch.
+  - The UI recognizes the administrator's own row by comparing usernames: `CurrentSessionDto` already contains `Username`, and usernames are immutable.
+- User-management page:
+  - It is a single page at `/korisnici`, guarded by a new `AdministratorRoute` nested inside `NormalSessionRoute`. The guard checks `session.role === "Administrator"` and sends anyone else to `/` without a message. The guard is a convenience; the API enforces access.
+  - The home page shows a `Korisnici` link next to `Promeni lozinku`, only to administrators. This feature adds no shared navigation menu.
+  - Create, edit profile, change role, and the deactivate and reset confirmations are dialogs on this page and have no routes of their own.
+  - An empty `403` to a list read shows `Nemate pravo pristupa ovoj stranici.` and does not end the session.
+  - The one-time password dialog and its state are rendered above `<Routes>`, so in-app navigation such as browser Back cannot close it: the page underneath may change while the dialog stays open and blocks interaction with that page. It closes only through its explicit button. The router stays `BrowserRouter`; `useBlocker` is not used.
+  - The password lives only in React state, never in `sessionStorage`, `localStorage`, or the URL. A confirmed loss of the session clears it with other private data; the administrator signs in again and runs a reset to get a new one.
+  - While the dialog is open, a `beforeunload` warning covers reload and tab close. The warning is removed when the dialog closes.
+  - A user-management write that gets a connectivity failure (no response, the 30-second timeout, `502`, `504`, or a `503` without `DATABASE_BUSY`) has an unknown outcome: the change may already be committed. (Confirmed by the user on 2026-11-02.)
+    - The dialog stays open and keeps the input. It shows `Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje naloga pre ponovnog pokušaja.` For create, reactivate, and password reset it adds `Ako je izmena sačuvana, novu privremenu lozinku dobijate resetovanjem lozinke.`
+    - The users list and that account's query are marked stale, so the next successful read shows the true state. Nothing is resent automatically; the administrator may save again by hand.
+    - There are no idempotency keys and no server changes. A repeated save is safe because of existing server rules: profile and role saves get `409 USER_VERSION_CONFLICT`, create gets `400 USERNAME_TAKEN`, deactivate and reactivate get `ACCOUNT_ALREADY_INACTIVE` and `ACCOUNT_ALREADY_ACTIVE`, unlock returns `200` without an audit entry, and a password reset runs again, replacing a password that was never shown and adding a second audit entry. A temporary password lost in transit is not recoverable; the administrator runs a reset.
+    - Frontend only: after a connectivity failure, the dialog remembers that its last attempt had an unknown outcome. If the manual save again then returns `USER_VERSION_CONFLICT`, `USERNAME_TAKEN`, `ACCOUNT_ALREADY_ACTIVE`, or `ACCOUNT_ALREADY_INACTIVE`, the form shows that error's normal message and adds `Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje naloga u listi.` For create and reactivate it also adds `Ako je nalog sačuvan, novu privremenu lozinku dobijate resetovanjem lozinke.` The flag clears only when a save from the dialog gets a successful (`2xx`) reply or when the dialog closes. Every other reply keeps it, including `503 DATABASE_BUSY`, a `400` `ValidationProblemDetails`, and `500`, because they say nothing about whether the earlier attempt was committed. Keeping the flag longer is harmless because the hint appears only with the four codes above. (Refined by the user on 2026-11-02.)
+- User-management rejections:
+  - Missing required fields and field format errors return `400` all at once as the framework's `ValidationProblemDetails`, so the form shows every field error in one pass. `errors` maps each field to its messages, and there are no per-field error codes.
+    - Validation is done by data-annotation attributes on the request DTOs, with small custom attributes where needed, so the automatic `[ApiController]` response reports everything before the service runs. There is no custom response factory.
+    - Attributes check the trimmed value, so a value of only whitespace counts as blank. The service still trims before saving. Format attributes ignore blank values, so an empty required field shows only its required message.
+    - The keys of `errors` are camelCase and match the JSON request names. `SystemTextJsonValidationMetadataProvider` is registered in `ModelMetadataDetailsProviders`, which applies to every controller, and a test checks the keys.
+    - Every attribute has an explicit Serbian message:
+      - `username`: `Korisničko ime mora imati od 3 do 50 karaktera i može sadržati samo slova a-z i A-Z, cifre i znakove - . _ @ +.`
+      - `firstName`: `Ime je obavezno i može imati najviše 100 karaktera.`
+      - `lastName`: `Prezime je obavezno i može imati najviše 100 karaktera.`
+      - `email`: `E-pošta nije u ispravnom formatu ili je duža od 256 karaktera.`
+      - `phoneNumber`: `Broj telefona može imati najviše 32 karaktera.`
+      - `role`: `Izabrana uloga nije ispravna.`
+    - Malformed JSON keeps the framework's default response, and the form shows a general error.
+  - The frontend tells the two `400` shapes apart by `errors` and `code`. It shows each `errors` message beside its field and `USERNAME_TAKEN` beside the username field, not as a general form error.
+  - State and business rules return only the first failing rule, as `ApiErrorDto { code, message }`:
+    - `400` `USERNAME_TAKEN` — `Korisničko ime je već zauzeto.` This covers a username taken by a deactivated account. When two creates race for one username, the unique index rejects the second, and that must also return this error, not `500`.
+    - `400` `ACTIVE_ACCOUNT_LIMIT_REACHED` — `Dostignut je najveći dozvoljeni broj aktivnih naloga.` Applies to create and reactivate when six or more accounts are active.
+    - `400` `LAST_ACTIVE_ADMINISTRATOR` — `Mora ostati bar jedan aktivan administrator.`
+    - `400` `ACCOUNT_ALREADY_INACTIVE` — `Nalog je već neaktivan.` Applies to deactivate.
+    - `400` `ACCOUNT_ALREADY_ACTIVE` — `Nalog je već aktivan.` Applies to reactivate.
+    - `400` `ACCOUNT_INACTIVE` — `Nalog je neaktivan. Da biste izdali novu lozinku, ponovo ga aktivirajte.` Applies to password reset.
+    - `400` `ACCOUNT_INACTIVE` — `Nalog je neaktivan i ne može se otključati.` Applies to unlock.
+    - `400` `ACCOUNT_INACTIVE` — `Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.` Applies to profile edit and role change.
+    - `403` `OWN_ACCOUNT_ACTION_FORBIDDEN` — `Ovu radnju nad vašim nalogom može da izvrši drugi administrator.`
+    - `404` `USER_NOT_FOUND` — `Korisnik nije pronađen.`
+    - `409` `USER_VERSION_CONFLICT` — `Nalog je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.`
+  - `409` stays reserved for optimistic concurrency conflicts, so a taken username and the account limit use `400`.
+  - The re-check of the acting administrator inside the transaction returns `401` for a missing or inactive administrator or a changed security stamp, and an empty `403` for any other failure of the administrator check.
+  - Checks run in this order: request format, acting administrator, target account exists (`404`), own account (`403`), stale stamp (`409`), state and business rules (`400`).
+  - A stale request that repeats the same role gets `409`, not a no-op. With a current stamp, saving the same role or the same profile returns `200` without an audit entry. Unlocking an account that is not locked returns `200` without an audit entry.
 - There is no public registration or password reset by email.
+- Temporary passwords for administrator account creation and administrator password reset are generated only by the server. The administrator cannot choose a custom temporary password through the UI or API.
+  - The generated password is random, satisfies the password policy, and contains no look-alike characters (`0`/`O`, `1`/`l`/`I`), because the administrator may read it aloud or write it down for the user.
+  - It is returned exactly once, in the create, reset, or reactivate response, with `Cache-Control: no-store`. It is never logged, never written to the audit trail, and never kept in the TanStack Query cache.
+  - The administrator sees it in a one-time dialog with a copy button and hands it to the user. The dialog does not close on an outside click; it closes only through an explicit button meaning "I've copied it". After account creation, the dialog also shows the username, so the administrator can spot a typo before handing the credentials over.
+  - It cannot be displayed again. If the dialog is closed or the response is lost, the administrator runs a reset to obtain a new one.
+  - `--bootstrap-admin` and `--recover-admin` keep the operator-typed temporary password because they run locally and have no response to return a generated one in.
 - The initial administrator account is created with the local interactive command `TransportManager.Api.exe --bootstrap-admin` before the service is started for the first time.
 - Bootstrap runs only when no administrator account exists yet; a later attempt is rejected and recorded.
 - The username and temporary password are entered interactively on the server, and the password is entered using hidden input and confirmed.
@@ -164,7 +286,7 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
 - The recovery event is recorded as a local system operation in protected technical and audit records.
 - Administrator recovery implementation (confirmed by the user in Slice 07):
   - Elevation is checked with `Environment.IsPrivilegedProcess`: an elevated administrator token on Windows, root on Unix. It is the first step of `--recover-admin`, before any console input, database connection, or account read. A refused run exits non-zero with a message on stderr and changes nothing. No flag, environment variable, configuration value, or Development-only switch bypasses the check; tests replace it only through dependency injection.
-  - Order: elevation check, database file check, pending migrations, account list, username, temporary password and confirmation, recovery. The full resolved database path is always printed before the account list.
+  - Order: elevation check, database file check, pre-migration backup and pending migrations, production seed, account list, username, temporary password and confirmation, recovery. The full resolved database path is always printed before the account list.
   - The database path is resolved from the configured connection string as SQLite resolves it (relative to the current directory). A data source that is not a plain file path is refused. A missing file is refused with its full path, and no file, directory, or database is created. Pending migrations are applied only to an existing database file, outside the recovery transaction; a migration failure ends the command non-zero without any recovery attempt.
   - Eligibility uses the sign-in role rule: an account is recoverable only when its only role is `Administrator`. Accounts with several roles are refused; fixing roles belongs to user management.
   - The list shows only eligible accounts, sorted by username (ordinal), with username and status only: `neaktivan`/`aktivan` from `IsActive`, and `zaključan` when `LockoutEnd` is later than the current time. The operator types the username, which is looked up with the sign-in normalization. An unknown username, a non-administrator, a multi-role administrator, and empty input all produce the same message, a non-zero exit, and no changes, without a second prompt. Eligibility is checked again inside the recovery transaction.
@@ -174,7 +296,6 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
   - Refused attempts are not written to the audit table. They are logged at Warning (migration failure at Error) with the operating-system account and the reason, never with a password or a typed username.
 - Local command-line rules (confirmed by the user in Slice 07): `--bootstrap-admin` and `--recover-admin` must each be the only argument; for both, the database is selected only through the environment variable `ConnectionStrings__DefaultConnection`. Before the host is built, the application rejects, with a Serbian message on stderr naming the argument and a non-zero exit (for an argument containing `=`, only the part up to and including `=` is shown and the value is replaced by `…`, for example `--recover-admin=…`, because the value may be a password; an argument without `=` is shown unchanged; the argument text is never logged): a local command combined with any other argument; an argument whose name (case-insensitive, before `=`, with `/name` treated as `--name`) starts with `--bootstrap` or `--recover` but is not exactly a local command; any single-dash argument; and a `--name` or `/name` without `=` that is the last argument or is followed by an argument starting with `--`. Values consumed by a preceding name are never checked. A mistyped command therefore no longer starts the web server; legitimate `--Section:Key=value` and `--key value` overrides still work for a normal server start.
 - Open items from Slice 07:
-  - The active-account cap is not checked by `--recover-admin`; the user-management slice must decide whether recovery enforces it.
   - `--bootstrap-admin` can still create a database silently in the wrong folder.
 
 ### Bootstrap administrator profile data
@@ -197,6 +318,11 @@ The decision on cookie authentication and same-origin hosting is described in [A
 - `Operator` enters and modifies business data but does not manage users.
 - `Viewer` can view, filter, search, print, and export data but cannot modify it.
 - The backend is the authority for authorization; hiding controls in the frontend is not a security control.
+- The user-management API is protected as a whole by a named `Administrator` authorization policy, which reads only the claims of the current principal and adds no custom authorization handler and no database query.
+  - The policy requires an authenticated user, `RequiresPasswordChange` equal to `False`, and exactly one role claim, whose value is `Administrator` (for example through `RequireAssertion`). An account with several roles therefore fails it, in line with the single-role rule of `UserRoles.TryGetSingleRole`.
+  - An anonymous or revoked session gets `401`. A restricted session or a session that fails the role requirement gets `403`. Both have an empty body, like the existing policies.
+  - Read endpoints rely on the policy. Write endpoints also re-check the acting administrator inside the transaction on freshly read data.
+  - An integration test must prove that a demoted administrator is rejected. Whether the role claim is rebuilt from the database on each request has not been tested, so the design does not rely on that assumption without this test.
 
 ## Lifecycle, audit, and concurrent changes
 
@@ -221,6 +347,11 @@ The decision on cookie authentication and same-origin hosting is described in [A
 - The first version has no function for physically deleting business or audit data; data is retained without a time limit.
 - Used reference data and users are deactivated instead of deleted.
 - Vehicles, trips, and expenses use optimistic concurrency. A stale change must not overwrite a newer one, and the API returns `409 Conflict`.
+- User accounts use Identity's `ConcurrencyStamp` as the version token, without a separate version column.
+  - Profile edit and role change send the version the client saw and return `409 Conflict` when the account has changed since then. The check compares the stamp the client sent (set as `OriginalValue` or compared explicitly), never the freshly loaded value. Because the stamp changes on every user update, a user's own sign-out, failed sign-in, or password change can also cause a `409`; the administrator reloads and saves again.
+  - Deactivate, reactivate, reset, and unlock do not use a version. They check the current state inside the transaction on freshly read data and reject the action with a stable error code when that state no longer allows it.
+  - The acting administrator is also re-checked inside the transaction; an administrator demoted or deactivated a moment earlier is refused.
+  - `ConcurrencyStamp` may be sent to the client. `SecurityStamp` never is.
 
 The context of the data-retention decision is described in [ADR-0003](adr/0003-audit-soft-delete-and-no-purge.md).
 
@@ -371,6 +502,17 @@ The context of the data-retention decision is described in [ADR-0003](adr/0003-a
 - The service identity has only read/execute access to publish files, read/write access to the database, logs, Data Protection keys, and local backup, read access to the server certificate private key, and write access to the confirmed secondary backup destination.
 - The exact identity type is intentionally selected only during deployment verification: a dedicated domain service account when Active Directory is available, or a dedicated local account with separately protected credentials for network backup in a workgroup environment.
 - Installation must not assume AD or workgroup and must not complete production deployment until the environment and access to the secondary backup have been verified.
+- Database migration on start-up (confirmed by the user on 2026-11-02):
+  - A normal server start runs, in order: pre-migration backup, pending migrations, production seed, and only then takes requests. Any failure is logged at Error and stops the start-up.
+  - `--bootstrap-admin` and `--recover-admin` use the same migrate-with-backup step, followed by the production seed.
+  - The step first calls `GetPendingMigrationsAsync()`. With no pending migrations it takes no backup, so a normal restart costs nothing. On a database with no applied migrations, such as the empty database of a first bootstrap, there is nothing to back up and the backup is skipped.
+  - With pending migrations, it copies the database with `SqliteConnection.BackupDatabase`, not a plain file copy, into the pre-migration backup folder. The file name contains a timestamp and the name of the last applied migration. The backup path is logged at Information, so the administrator knows which file to restore.
+  - If the backup fails, no migration is applied, and the start-up or command stops with an Error log.
+  - The pre-migration backup folder is a dedicated folder next to the database, separate from the daily backup folder. Daily retention never touches it, and it is not part of the monthly test restore or the secondary copy. It counts as local backup data: the service identity has read/write access to it, and installation creates it with that access. The application does not create it. (Confirmed by the user on 2026-11-02.)
+  - When a backup is needed and the folder is missing or not writable, the Error log names the full folder path and the reason (missing or access denied), so the administrator can fix it without reading the code.
+  - Pre-migration backups are not deleted automatically for now; they are created only on upgrades.
+  - Tests: a pending migration produces a backup file and an updated schema; no pending migrations produce no backup file; a backup failure applies no migration and the start-up fails.
+  - The installation and operations documentation must include a restore procedure: stop the service, replace the database file with the pre-migration backup, and start the previous application version.
 
 The context and trade-off of production hosting are described in [ADR-0005](adr/0005-host-lan-edition-as-windows-service-with-kestrel.md).
 
