@@ -147,7 +147,8 @@ Use the following project structure:
 ├── TransportManager-be/
 │   └── TransportManager.Api/
 │       ├── Controllers/
-│       │   └── ExceptionHandling/
+│       │   ├── ExceptionHandling/
+│       │   └── ResponseCaching/
 │       ├── Domain/
 │       │   └── IRepositories/
 │       ├── Infrastructure/

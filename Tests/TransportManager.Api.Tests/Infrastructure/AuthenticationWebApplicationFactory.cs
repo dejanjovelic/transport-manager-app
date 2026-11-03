@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
 using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Startup;
 
@@ -21,22 +22,44 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
     private readonly string databasePath = Path.Combine(
         Path.GetTempPath(),
         $"transport-manager-auth-tests-{Guid.NewGuid():N}.db");
+    private PhysicalFileProvider? webRootFileProvider;
 
+    /// <param name="webRootFiles">
+    /// When set, the host serves its web root from a temporary folder owned by this factory,
+    /// containing these files (relative path to content), instead of the project's
+    /// <c>wwwroot</c>, which exists only after a frontend build.
+    /// </param>
     public AuthenticationWebApplicationFactory(
         string environment = "Development",
         int busyTimeoutSeconds = 5,
-        IReadOnlyDictionary<string, string?>? configurationOverrides = null)
+        IReadOnlyDictionary<string, string?>? configurationOverrides = null,
+        IReadOnlyDictionary<string, string>? webRootFiles = null)
     {
         this.environment = environment;
         this.busyTimeoutSeconds = busyTimeoutSeconds;
         this.configurationOverrides = configurationOverrides ?? new Dictionary<string, string?>();
         TimeProvider = new MutableTimeProvider(
             new DateTimeOffset(2026, 10, 1, 8, 0, 0, TimeSpan.Zero));
+
+        if (webRootFiles is not null)
+        {
+            WebRootPath = Path.Combine(
+                Path.GetTempPath(),
+                $"transport-manager-webroot-tests-{Guid.NewGuid():N}");
+            foreach (var (relativePath, content) in webRootFiles)
+            {
+                var path = Path.Combine(WebRootPath, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, content);
+            }
+        }
     }
 
     public MutableTimeProvider TimeProvider { get; }
 
     public string DatabasePath => databasePath;
+
+    public string? WebRootPath { get; }
 
     private string ConnectionString => $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}";
 
@@ -62,6 +85,18 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
+        if (WebRootPath is not null)
+        {
+            // UseWebRoot is ignored under minimal hosting; the environment is set directly
+            // before the pipeline's static file middleware reads it.
+            builder.ConfigureServices((context, _) =>
+            {
+                webRootFileProvider = new PhysicalFileProvider(WebRootPath);
+                context.HostingEnvironment.WebRootPath = WebRootPath;
+                context.HostingEnvironment.WebRootFileProvider = webRootFileProvider;
+            });
+        }
+
         builder.ConfigureAppConfiguration((_, configuration) =>
             configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>(configurationOverrides)
@@ -94,6 +129,11 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
         DeleteIfExists(databasePath);
         DeleteIfExists($"{databasePath}-shm");
         DeleteIfExists($"{databasePath}-wal");
+        webRootFileProvider?.Dispose();
+        if (WebRootPath is not null && Directory.Exists(WebRootPath))
+        {
+            Directory.Delete(WebRootPath, recursive: true);
+        }
     }
 
     private static void DeleteIfExists(string path)

@@ -1,4 +1,5 @@
 using Serilog;
+using TransportManager.Api.Controllers.ResponseCaching;
 using TransportManager.Api.LocalCommands;
 using TransportManager.Api.LocalCommands.Models;
 using TransportManager.Api.Startup;
@@ -56,6 +57,8 @@ try
             .ExecuteAsync();
     }
 
+    app.UseMiddleware<ApiNoStoreMiddleware>();
+
     if (app.Environment.IsDevelopment())
     {
         app.MapOpenApi().AllowAnonymous();
@@ -72,6 +75,11 @@ try
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();
+    // An unknown /api path, or an unsupported method on a known one, is an empty 404 for every
+    // caller; only paths outside /api fall back to the frontend.
+    app.MapFallback("/api/{**path}", () => Results.NotFound())
+        .AllowAnonymous()
+        .ExcludeFromDescription();
     app.MapFallbackToFile("index.html").AllowAnonymous();
 
     await app.RunAsync();

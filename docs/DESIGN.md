@@ -71,6 +71,7 @@ One backend application and one separate frontend project in the same solution s
 - Integration tests show that `GET /api/users`, `GET /api/users/{id}`, a `400` validation response, and a `401` carry `no-store`.
 - Planning constraint: the middleware must be in place no later than the first user-management endpoint. It may be its own small infrastructure slice that runs before the first user-management slice.
 - A request to an unknown `/api/*` path, with any HTTP method and whether or not the caller is signed in, returns an empty `404` that carries the same `no-store` headers. The SPA fallback to `index.html` applies only outside `/api`. (Confirmed by the user on 2026-11-03.)
+- A request with an unsupported HTTP method to an existing `/api` path (for example `PUT /api/auth/session`) also returns the empty `404` with the `no-store` headers. Before this rule, such a request returned `405` to a signed-in caller and `401` to an anonymous caller. (Confirmed by the user on 2026-11-03.)
 
 The context and trade-off are described in [ADR-0007](adr/0007-no-store-for-all-api-responses.md).
 
