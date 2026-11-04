@@ -485,7 +485,7 @@ Repositories in this project are specific, feature-oriented repositories (for ex
 Services never use `AppDbContext` directly. Repositories perform all reads and writes but never call `SaveChangesAsync()`; the service commits through `IUnitOfWork`.
 
 - `IUnitOfWork` belongs in `Services/IServices/IUnitOfWork.cs`. This is an intentional exception: it is the only non-service interface in that directory.
-- `UnitOfWork` belongs in `Infrastructure/Repositories/UnitOfWork.cs` and is the only class besides repositories that uses `AppDbContext`.
+- `UnitOfWork` belongs in `Infrastructure/Repositories/UnitOfWork.cs`; it and `Infrastructure/DatabaseMigrator.cs` (the start-up migrate-with-backup step) are the only classes besides repositories that use `AppDbContext`.
 - For an operation that needs a single save, the service calls `SaveAsync()` once at the end; one `SaveChangesAsync()` call is already atomic.
 - For an operation where several saves must succeed or fail together (including combined ASP.NET Core Identity manager calls, which save internally), the service calls `BeginTransactionAsync()`, then `CommitAsync()` on success or `RollbackAsync()` on failure.
 - `IUnitOfWork` also exposes one member that discards a failed attempt: it disposes any open transaction and clears tracked changes. Retry policies use it before the next attempt.
