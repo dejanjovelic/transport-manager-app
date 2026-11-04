@@ -396,6 +396,65 @@ public sealed class RecoverAdminCommandTests
     }
 
     [Fact]
+    public async Task Backup_failure_with_an_underlying_exception_logs_that_exception_once()
+    {
+        if (!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess)
+        {
+            // root ignores Unix folder permissions, so the denial cannot be set up there.
+            return;
+        }
+
+        using var folder = new MigrationTestFolder(withBackupFolder: true);
+        await using var environment = await CreateEnvironmentAsync(folder.Path);
+        await RecoveryTestData.SeedUserAsync(environment.Services, Username, [UserRoles.Administrator]);
+        await environment.Services.GetRequiredService<AppDbContext>()
+            .GetService<IMigrator>()
+            .MigrateAsync(MigrationTestDatabase.InitialMigration);
+        folder.DenyWritingBackups();
+        var console = new ScriptedLocalConsole([Username], [RecoveryTestData.RecoveryPassword, RecoveryTestData.RecoveryPassword]);
+
+        var exitCode = await CreateCommand(environment, console).ExecuteAsync();
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Ažuriranje šeme baze podataka nije uspelo", Assert.Single(console.Errors), StringComparison.Ordinal);
+        Assert.Equal(0, console.LineReadCount);
+        Assert.Equal(
+            [MigrationTestDatabase.InitialMigration],
+            await MigrationTestDatabase.AppliedMigrationsAsync(environment.DatabasePath));
+        Assert.Contains(
+            environment.LoggerProvider.Records,
+            record => record.Level == LogLevel.Error
+                && record.Message.Contains($"in folder {folder.BackupFolderPath} with reason access denied", StringComparison.Ordinal));
+        Assert.Contains(
+            environment.LoggerProvider.Records,
+            record => record.Level == LogLevel.Error
+                && record.Message.Contains("with reason MigrationFailed", StringComparison.Ordinal));
+        // The stack trace of the denial appears in exactly one log entry.
+        Assert.Single(
+            environment.LoggerProvider.Records,
+            record => ExceptionChain(record.Exception).Any(exception => exception is UnauthorizedAccessException));
+    }
+
+    [Fact]
+    public async Task Migration_failure_that_is_not_a_backup_failure_logs_its_exception_at_error()
+    {
+        await using var environment = await CreateEnvironmentAsync();
+        await RecoveryTestData.SeedUserAsync(environment.Services, Username, [UserRoles.Administrator]);
+        var database = new SpyLocalDatabase(
+            environment.Services.GetRequiredService<ILocalDatabase>(),
+            failMigration: true);
+        var console = new ScriptedLocalConsole([Username], []);
+
+        var exitCode = await CreateCommand(environment, console, database: database).ExecuteAsync();
+
+        Assert.Equal(1, exitCode);
+        var logged = Assert.Single(environment.LoggerProvider.Records, record => record.Exception is not null);
+        Assert.Equal(LogLevel.Error, logged.Level);
+        Assert.Contains("with reason MigrationFailed", logged.Message, StringComparison.Ordinal);
+        Assert.Equal(SpyLocalDatabase.InjectedFailureMessage, Assert.IsType<InvalidOperationException>(logged.Exception).Message);
+    }
+
+    [Fact]
     public async Task Up_to_date_database_applies_and_logs_no_migration()
     {
         await using var environment = await CreateEnvironmentAsync();
@@ -471,8 +530,18 @@ public sealed class RecoverAdminCommandTests
         Assert.True(result.Succeeded);
     }
 
+    private static IEnumerable<Exception> ExceptionChain(Exception? exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            yield return current;
+        }
+    }
+
     private sealed class SpyLocalDatabase(ILocalDatabase inner, bool failMigration = false) : ILocalDatabase
     {
+        public const string InjectedFailureMessage = "Injected migration failure.";
+
         public int LocateCount { get; private set; }
 
         public int MigrationCount { get; private set; }
@@ -487,7 +556,7 @@ public sealed class RecoverAdminCommandTests
         {
             MigrationCount++;
             return failMigration
-                ? throw new InvalidOperationException("Injected migration failure.")
+                ? throw new InvalidOperationException(InjectedFailureMessage)
                 : inner.ApplyPendingMigrationsAsync(cancellationToken);
         }
     }

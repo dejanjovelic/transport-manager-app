@@ -201,6 +201,85 @@ public sealed class LocalCommandProcessTests
         Assert.False(Directory.Exists(backupFolder));
     }
 
+    [Theory]
+    [InlineData(new string[0], "the server was not started")]
+    [InlineData(new[] { "--bootstrap-admin" }, "the administrator bootstrap was not run")]
+    public async Task Backup_failure_with_an_underlying_exception_logs_that_exception_once(
+        string[] arguments,
+        string consequence)
+    {
+        if (!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess)
+        {
+            // root ignores Unix folder permissions, so the denial cannot be set up there.
+            return;
+        }
+
+        using var folder = new MigrationTestFolder(withBackupFolder: true);
+        await MigrationTestDatabase.CreateAtInitialSchemaAsync(folder.DatabasePath);
+        folder.DenyWritingBackups();
+
+        var outcome = await RunApplicationAsync(
+            folder.Path,
+            arguments,
+            new Dictionary<string, string>
+            {
+                ["ConnectionStrings__DefaultConnection"] = $"Data Source={folder.DatabasePath};Default Timeout=5"
+            });
+
+        Assert.Equal(1, outcome.ExitCode);
+        var lines = outcome.StandardOutput.Split('\n');
+        Assert.Contains(
+            lines,
+            line => line.Contains(" ERR] ", StringComparison.Ordinal)
+                && line.Contains($"in folder {folder.BackupFolderPath} with reason access denied", StringComparison.Ordinal));
+        Assert.Contains(
+            lines,
+            line => line.Contains(" ERR] ", StringComparison.Ordinal)
+                && line.Contains(consequence, StringComparison.Ordinal));
+        // The Serilog console sink writes each logged exception with its stack trace; the
+        // denial must appear in exactly one of them.
+        Assert.Equal(1, CountOccurrences(outcome.StandardOutput, nameof(UnauthorizedAccessException)));
+        Assert.DoesNotContain("Korisničko ime", outcome.StandardOutput, StringComparison.Ordinal);
+        Assert.Equal([MigrationTestDatabase.InitialMigration], await MigrationTestDatabase.AppliedMigrationsAsync(folder.DatabasePath));
+    }
+
+    [Fact]
+    public async Task Normal_start_migration_failure_that_is_not_a_backup_failure_logs_its_exception_at_error()
+    {
+        using var folder = new MigrationTestFolder(withBackupFolder: true);
+        await File.WriteAllTextAsync(folder.DatabasePath, "This file is not a SQLite database.");
+
+        var outcome = await RunApplicationAsync(
+            folder.Path,
+            [],
+            new Dictionary<string, string>
+            {
+                ["ConnectionStrings__DefaultConnection"] = $"Data Source={folder.DatabasePath};Default Timeout=5"
+            });
+
+        Assert.Equal(1, outcome.ExitCode);
+        var output = outcome.StandardOutput;
+        var failure = output.IndexOf("Database migration failed; the server was not started", StringComparison.Ordinal);
+        Assert.True(failure >= 0, output);
+        Assert.Contains(" ERR] ", output[output.LastIndexOf('\n', failure)..failure], StringComparison.Ordinal);
+        // The exception follows the message line of the same entry.
+        Assert.Contains("SqliteException", output[failure..], StringComparison.Ordinal);
+        Assert.Empty(folder.BackupFiles());
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(value, StringComparison.Ordinal);
+             index >= 0;
+             index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
     private static async Task<ProcessOutcome> RunApplicationAsync(
         string workingDirectory,
         string[] arguments,

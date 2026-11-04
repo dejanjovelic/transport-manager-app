@@ -112,10 +112,11 @@ public sealed class DatabaseMigrator(
         logger.LogInformation("Pre-migration database backup written to {BackupPath}", backupPath);
     }
 
+    // The caller logs the returned exception, which carries the cause and its stack trace,
+    // together with the consequence; this entry adds the folder and the reason without it.
     private PreMigrationBackupException Fail(string folderPath, string reason, Exception? exception)
     {
         logger.LogError(
-            exception,
             "Pre-migration database backup failed in folder {BackupFolderPath} with reason {Reason}; no migration was applied",
             folderPath,
             reason);
@@ -136,6 +137,3 @@ public sealed class DatabaseMigrator(
         }
     }
 }
-
-public sealed class PreMigrationBackupException(string message, Exception? innerException)
-    : Exception(message, innerException);
