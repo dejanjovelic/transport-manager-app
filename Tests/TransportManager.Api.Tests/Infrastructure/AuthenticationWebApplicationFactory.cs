@@ -19,9 +19,7 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
     private readonly string environment;
     private readonly int busyTimeoutSeconds;
     private readonly IReadOnlyDictionary<string, string?> configurationOverrides;
-    private readonly string databasePath = Path.Combine(
-        Path.GetTempPath(),
-        $"transport-manager-auth-tests-{Guid.NewGuid():N}.db");
+    private readonly string databasePath;
     private PhysicalFileProvider? webRootFileProvider;
 
     /// <param name="webRootFiles">
@@ -29,12 +27,20 @@ internal sealed class AuthenticationWebApplicationFactory : WebApplicationFactor
     /// containing these files (relative path to content), instead of the project's
     /// <c>wwwroot</c>, which exists only after a frontend build.
     /// </param>
+    /// <param name="databaseDirectory">
+    /// The folder of the database file; the temporary folder when not set. The caller owns it.
+    /// </param>
     public AuthenticationWebApplicationFactory(
         string environment = "Development",
         int busyTimeoutSeconds = 5,
         IReadOnlyDictionary<string, string?>? configurationOverrides = null,
-        IReadOnlyDictionary<string, string>? webRootFiles = null)
+        IReadOnlyDictionary<string, string>? webRootFiles = null,
+        string? databaseDirectory = null)
     {
+        // A test that needs files next to the database passes a directory it owns.
+        databasePath = Path.Combine(
+            databaseDirectory ?? Path.GetTempPath(),
+            $"transport-manager-auth-tests-{Guid.NewGuid():N}.db");
         this.environment = environment;
         this.busyTimeoutSeconds = busyTimeoutSeconds;
         this.configurationOverrides = configurationOverrides ?? new Dictionary<string, string?>();

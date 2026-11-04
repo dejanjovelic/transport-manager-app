@@ -150,6 +150,7 @@ public static class ServiceCollectionExtensions
         services.AddControllersWithViews();
         services.AddOpenApi();
 
+        services.AddScoped<DatabaseMigrator>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAdministratorBootstrapService, AdministratorBootstrapService>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
@@ -169,17 +170,11 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Applies pending migrations and returns the names of those applied.</summary>
-    public static async Task<IReadOnlyList<string>> MigrateDatabaseAsync(
+    /// <summary>
+    /// Runs the migrate-with-backup step and returns the names of the migrations applied.
+    /// </summary>
+    public static Task<IReadOnlyList<string>> MigrateDatabaseAsync(
         this IServiceProvider services,
-        CancellationToken cancellationToken = default)
-    {
-        var database = services
-            .GetRequiredService<AppDbContext>()
-            .Database;
-        var pendingMigrations = (await database.GetPendingMigrationsAsync(cancellationToken)).ToList();
-
-        await database.MigrateAsync(cancellationToken);
-        return pendingMigrations;
-    }
+        CancellationToken cancellationToken = default) =>
+        services.GetRequiredService<DatabaseMigrator>().MigrateAsync(cancellationToken);
 }

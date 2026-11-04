@@ -151,6 +151,56 @@ public sealed class LocalCommandProcessTests
         workingDirectory.AssertNoDatabaseFiles();
     }
 
+    [Fact]
+    public async Task Normal_start_with_a_missing_backup_folder_logs_the_folder_and_exits_without_serving()
+    {
+        using var workingDirectory = new TemporaryDirectory();
+        var databasePath = System.IO.Path.Combine(workingDirectory.Path, "transport-manager.db");
+        var backupFolder = System.IO.Path.Combine(workingDirectory.Path, "pre-migration-backups");
+        await MigrationTestDatabase.CreateAtInitialSchemaAsync(databasePath);
+
+        var outcome = await RunApplicationAsync(
+            workingDirectory.Path,
+            [],
+            new Dictionary<string, string>
+            {
+                ["ConnectionStrings__DefaultConnection"] = $"Data Source={databasePath};Default Timeout=5"
+            });
+
+        Assert.Equal(1, outcome.ExitCode);
+        Assert.Contains(
+            outcome.StandardOutput.Split('\n'),
+            line => line.Contains(" ERR] ", StringComparison.Ordinal)
+                && line.Contains($"in folder {backupFolder} with reason missing", StringComparison.Ordinal));
+        Assert.Contains("the server was not started", outcome.StandardOutput, StringComparison.Ordinal);
+        Assert.Equal([MigrationTestDatabase.InitialMigration], await MigrationTestDatabase.AppliedMigrationsAsync(databasePath));
+        Assert.False(Directory.Exists(backupFolder));
+    }
+
+    [Fact]
+    public async Task Bootstrap_command_with_a_missing_backup_folder_exits_without_prompting_or_creating_an_account()
+    {
+        using var workingDirectory = new TemporaryDirectory();
+        var databasePath = System.IO.Path.Combine(workingDirectory.Path, "transport-manager.db");
+        var backupFolder = System.IO.Path.Combine(workingDirectory.Path, "pre-migration-backups");
+        await MigrationTestDatabase.CreateAtInitialSchemaAsync(databasePath);
+
+        var outcome = await RunApplicationAsync(
+            workingDirectory.Path,
+            ["--bootstrap-admin"],
+            new Dictionary<string, string>
+            {
+                ["ConnectionStrings__DefaultConnection"] = $"Data Source={databasePath};Default Timeout=5"
+            });
+
+        Assert.NotEqual(0, outcome.ExitCode);
+        Assert.Contains($"in folder {backupFolder} with reason missing", outcome.StandardOutput, StringComparison.Ordinal);
+        Assert.DoesNotContain("Korisničko ime", outcome.StandardOutput, StringComparison.Ordinal);
+        Assert.Equal(0, await MigrationTestDatabase.UserCountAsync(databasePath));
+        Assert.Equal([MigrationTestDatabase.InitialMigration], await MigrationTestDatabase.AppliedMigrationsAsync(databasePath));
+        Assert.False(Directory.Exists(backupFolder));
+    }
+
     private static async Task<ProcessOutcome> RunApplicationAsync(
         string workingDirectory,
         string[] arguments,

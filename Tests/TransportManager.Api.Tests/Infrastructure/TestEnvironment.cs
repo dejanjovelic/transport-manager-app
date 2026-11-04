@@ -29,10 +29,12 @@ internal sealed class TestEnvironment : IAsyncDisposable
 
     public static async Task<TestEnvironment> CreateAsync(
         int busyTimeoutSeconds = 5,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        string? databaseDirectory = null)
     {
+        // A test that needs files next to the database passes a directory it owns.
         var databasePath = Path.Combine(
-            Path.GetTempPath(),
+            databaseDirectory ?? Path.GetTempPath(),
             $"transport-manager-tests-{Guid.NewGuid():N}.db");
         var connectionString = $"Data Source={databasePath};Default Timeout={busyTimeoutSeconds}";
         var loggerProvider = new ListLoggerProvider();

@@ -341,7 +341,8 @@ public sealed class RecoverAdminCommandTests
     [Fact]
     public async Task Database_without_the_audit_migration_is_migrated_and_recovered()
     {
-        await using var environment = await CreateEnvironmentAsync();
+        using var folder = new MigrationTestFolder(withBackupFolder: true);
+        await using var environment = await CreateEnvironmentAsync(folder.Path);
         await environment.Services.GetRequiredService<AppDbContext>()
             .GetService<IMigrator>()
             .MigrateAsync("20260930195404_InitialIdentitySchema");
@@ -356,6 +357,42 @@ public sealed class RecoverAdminCommandTests
             environment.LoggerProvider.Entries,
             log => log.Contains("Applied pending database migrations", StringComparison.Ordinal)
                 && log.Contains("AddAuditEntries", StringComparison.Ordinal));
+        // The shared migrate-with-backup step copied the database before migrating it.
+        var backup = Assert.Single(folder.BackupFiles());
+        Assert.Equal([MigrationTestDatabase.InitialMigration], await MigrationTestDatabase.AppliedMigrationsAsync(backup));
+    }
+
+    [Fact]
+    public async Task Backup_failure_ends_the_command_before_any_prompt_without_migrating_or_changing_accounts()
+    {
+        using var folder = new MigrationTestFolder(withBackupFolder: false);
+        await using var environment = await CreateEnvironmentAsync(folder.Path);
+        await RecoveryTestData.SeedUserAsync(
+            environment.Services, Username, [UserRoles.Administrator], isActive: false);
+        await environment.Services.GetRequiredService<AppDbContext>()
+            .GetService<IMigrator>()
+            .MigrateAsync(MigrationTestDatabase.InitialMigration);
+        var before = await RecoveryTestData.SnapshotAsync(environment.Services, Username);
+        var console = new ScriptedLocalConsole([Username], [RecoveryTestData.RecoveryPassword, RecoveryTestData.RecoveryPassword]);
+
+        var exitCode = await CreateCommand(environment, console).ExecuteAsync();
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("Ažuriranje šeme baze podataka nije uspelo", Assert.Single(console.Errors), StringComparison.Ordinal);
+        Assert.Equal(0, console.LineReadCount);
+        Assert.Equal(0, console.SecretReadCount);
+        Assert.DoesNotContain("Administratori koji mogu biti oporavljeni:", console.Output);
+        Assert.Equal(before, await RecoveryTestData.SnapshotAsync(environment.Services, Username));
+        Assert.Equal(
+            [MigrationTestDatabase.InitialMigration],
+            await MigrationTestDatabase.AppliedMigrationsAsync(environment.DatabasePath));
+        Assert.False(Directory.Exists(folder.BackupFolderPath));
+        Assert.Contains(
+            environment.LoggerProvider.Entries,
+            log => log.Contains($"in folder {folder.BackupFolderPath} with reason missing", StringComparison.Ordinal));
+        Assert.Contains(
+            environment.LoggerProvider.Entries,
+            log => log.Contains("with reason MigrationFailed", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -385,9 +422,10 @@ public sealed class RecoverAdminCommandTests
         Assert.NotNull(environment.Services.GetRequiredService<RecoverAdminCommand>());
     }
 
-    private static Task<TestEnvironment> CreateEnvironmentAsync() =>
-        TestEnvironment.CreateAsync(configureServices: services =>
-            services.AddSingleton<TimeProvider>(new MutableTimeProvider(Now)));
+    private static Task<TestEnvironment> CreateEnvironmentAsync(string? databaseDirectory = null) =>
+        TestEnvironment.CreateAsync(
+            configureServices: services => services.AddSingleton<TimeProvider>(new MutableTimeProvider(Now)),
+            databaseDirectory: databaseDirectory);
 
     private static RecoverAdminCommand CreateCommand(
         TestEnvironment environment,

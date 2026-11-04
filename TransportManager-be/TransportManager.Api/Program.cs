@@ -41,7 +41,10 @@ try
     if (commandMode == BootstrapCommandLineMode.Bootstrap)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        await scope.ServiceProvider.MigrateDatabaseAsync();
+        if (!await TryMigrateDatabaseAsync(scope.ServiceProvider, "the administrator bootstrap was not run"))
+        {
+            return 1;
+        }
 
         return await scope.ServiceProvider
             .GetRequiredService<BootstrapAdminCommand>()
@@ -55,6 +58,19 @@ try
         return await scope.ServiceProvider
             .GetRequiredService<RecoverAdminCommand>()
             .ExecuteAsync();
+    }
+
+    // The schema is brought up to date, with a pre-migration backup, before any request.
+    // Build-time OpenAPI generation runs this entry point too; a build never touches a database.
+    var isBuildTimeDocumentGeneration =
+        System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider";
+    if (!isBuildTimeDocumentGeneration)
+    {
+        await using var migrationScope = app.Services.CreateAsyncScope();
+        if (!await TryMigrateDatabaseAsync(migrationScope.ServiceProvider, "the server was not started"))
+        {
+            return 1;
+        }
     }
 
     app.UseMiddleware<ApiNoStoreMiddleware>();
@@ -97,6 +113,20 @@ catch (Exception exception)
 finally
 {
     await Log.CloseAndFlushAsync();
+}
+
+static async Task<bool> TryMigrateDatabaseAsync(IServiceProvider services, string consequence)
+{
+    try
+    {
+        await services.MigrateDatabaseAsync();
+        return true;
+    }
+    catch (Exception exception)
+    {
+        Log.Error(exception, "Database migration failed; {Consequence}", consequence);
+        return false;
+    }
 }
 
 public partial class Program;
