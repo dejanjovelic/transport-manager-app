@@ -160,7 +160,7 @@ public sealed class MandatoryPasswordChangeTests
 
         var response = await client.PostAsJsonAsync(
             "/api/auth/mandatory-password-change",
-            new MandatoryPasswordChangeRequestDto(NewPassword, NewPassword));
+            new MandatoryPasswordChangeRequestDto { NewPassword = NewPassword, ConfirmNewPassword = NewPassword });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         await AssertUnchangedAsync(factory, client, stampBefore);
@@ -271,7 +271,7 @@ public sealed class MandatoryPasswordChangeTests
         Assert.NotNull(token);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sign-in")
         {
-            Content = JsonContent.Create(new SignInRequestDto("administrator", password))
+            Content = JsonContent.Create(new SignInRequestDto { Username = "administrator", Password = password })
         };
         request.Headers.Add("X-CSRF-TOKEN", token.RequestToken);
         return await client.SendAsync(request);
@@ -281,7 +281,7 @@ public sealed class MandatoryPasswordChangeTests
         HttpClient client,
         string newPassword,
         string confirmation) =>
-        PostWithTokenAsync(client, new MandatoryPasswordChangeRequestDto(newPassword, confirmation));
+        PostWithTokenAsync(client, new MandatoryPasswordChangeRequestDto { NewPassword = newPassword, ConfirmNewPassword = confirmation });
 
     private static async Task<HttpResponseMessage> PostWithTokenAsync(HttpClient client, object body)
     {

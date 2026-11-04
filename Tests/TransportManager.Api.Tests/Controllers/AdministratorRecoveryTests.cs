@@ -76,7 +76,7 @@ public sealed class AdministratorRecoveryTests
             (await PostWithTokenAsync(
                 client,
                 "/api/auth/mandatory-password-change",
-                new MandatoryPasswordChangeRequestDto(NewPassword, NewPassword))).StatusCode);
+                new MandatoryPasswordChangeRequestDto { NewPassword = NewPassword, ConfirmNewPassword = NewPassword })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/session")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await SignInAsync(client, RecoveryTestData.RecoveryPassword)).StatusCode);
 
@@ -181,7 +181,7 @@ public sealed class AdministratorRecoveryTests
         HttpClient client,
         string password,
         string username = Username) =>
-        PostWithTokenAsync(client, "/api/auth/sign-in", new SignInRequestDto(username, password));
+        PostWithTokenAsync(client, "/api/auth/sign-in", new SignInRequestDto { Username = username, Password = password });
 
     private static async Task<HttpResponseMessage> PostWithTokenAsync(HttpClient client, string path, object body)
     {

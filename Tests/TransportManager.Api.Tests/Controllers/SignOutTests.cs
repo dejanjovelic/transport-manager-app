@@ -229,7 +229,7 @@ public sealed class SignOutTests
         var token = await GetTokenAsync(client);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sign-in")
         {
-            Content = JsonContent.Create(new SignInRequestDto("administrator", Password))
+            Content = JsonContent.Create(new SignInRequestDto { Username = "administrator", Password = Password })
         };
         request.Headers.Add("X-CSRF-TOKEN", token);
         return await client.SendAsync(request);

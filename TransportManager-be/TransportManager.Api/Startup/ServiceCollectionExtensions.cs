@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using TransportManager.Api.Controllers.ExceptionHandling;
 using TransportManager.Api.Domain;
 using TransportManager.Api.Domain.IRepositories;
 using TransportManager.Api.Infrastructure;
@@ -147,7 +149,14 @@ public static class ServiceCollectionExtensions
                     bool.FalseString)
                 .Build());
 
-        services.AddControllersWithViews();
+        // The keys of errors in an automatic 400 use the JSON (camelCase) request names.
+        services.AddControllersWithViews(options =>
+            options.ModelMetadataDetailsProviders.Add(new SystemTextJsonValidationMetadataProvider()));
+        services.AddExceptionHandler<ApiExceptionHandler>();
+        // Required by UseExceptionHandler() without a path or handler delegate (it throws at
+        // startup otherwise). ApiExceptionHandler handles every exception, so no ProblemDetails
+        // body is produced by the exception handler itself.
+        services.AddProblemDetails();
         services.AddOpenApi();
 
         services.AddScoped<DatabaseMigrator>();

@@ -5,17 +5,27 @@ namespace TransportManager.Api.Tests.Infrastructure;
 
 internal sealed class ListLoggerProvider : ILoggerProvider
 {
-    private readonly ConcurrentQueue<string> entries = new();
+    private readonly ConcurrentQueue<LogRecord> records = new();
 
-    public IReadOnlyCollection<string> Entries => entries.ToArray();
+    /// <summary>The formatted messages, in the order they were logged.</summary>
+    public IReadOnlyCollection<string> Entries => records.Select(record => record.Message).ToArray();
 
-    public ILogger CreateLogger(string categoryName) => new ListLogger(entries);
+    /// <summary>The logged entries with their level, category, and exception.</summary>
+    public IReadOnlyCollection<LogRecord> Records => records.ToArray();
+
+    public ILogger CreateLogger(string categoryName) => new ListLogger(categoryName, records);
 
     public void Dispose()
     {
     }
 
-    private sealed class ListLogger(ConcurrentQueue<string> entries) : ILogger
+    internal sealed record LogRecord(
+        LogLevel Level,
+        string Category,
+        string Message,
+        Exception? Exception);
+
+    private sealed class ListLogger(string categoryName, ConcurrentQueue<LogRecord> records) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -28,7 +38,7 @@ internal sealed class ListLoggerProvider : ILoggerProvider
             Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            entries.Enqueue(formatter(state, exception));
+            records.Enqueue(new LogRecord(logLevel, categoryName, formatter(state, exception), exception));
         }
     }
 }

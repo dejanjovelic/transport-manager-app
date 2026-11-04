@@ -3,10 +3,16 @@ using System.Text;
 
 namespace TransportManager.Api.Services.Dtos.Authentication;
 
-public sealed record MandatoryPasswordChangeRequestDto(
-    [Required] string NewPassword,
-    [Required] string ConfirmNewPassword)
+// Properties, not a positional record: validation keys follow the JSON (camelCase) names only
+// for properties. No C# 'required' modifier, so a missing field is a field error, not a JSON error.
+public sealed record MandatoryPasswordChangeRequestDto
 {
+    [Required]
+    public string NewPassword { get; init; } = string.Empty;
+
+    [Required]
+    public string ConfirmNewPassword { get; init; } = string.Empty;
+
     // Framework diagnostics may log action arguments; passwords are never printed.
     private bool PrintMembers(StringBuilder builder)
     {

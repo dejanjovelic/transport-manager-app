@@ -314,7 +314,7 @@ public sealed class PasswordChangeTests
 
         var response = await client.PostAsJsonAsync(
             "/api/auth/password-change",
-            new PasswordChangeRequestDto(CurrentPassword, NewPassword, NewPassword));
+            new PasswordChangeRequestDto { CurrentPassword = CurrentPassword, NewPassword = NewPassword, ConfirmNewPassword = NewPassword });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         await AssertNothingWrittenAsync(factory, client, stampBefore, expectedFailedCount: 0);
@@ -564,7 +564,7 @@ public sealed class PasswordChangeTests
         Assert.NotNull(token);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sign-in")
         {
-            Content = JsonContent.Create(new SignInRequestDto("administrator", password))
+            Content = JsonContent.Create(new SignInRequestDto { Username = "administrator", Password = password })
         };
         request.Headers.Add("X-CSRF-TOKEN", token.RequestToken);
         return await client.SendAsync(request);
@@ -577,7 +577,7 @@ public sealed class PasswordChangeTests
         string confirmation) =>
         PostWithTokenAsync(
             client,
-            new PasswordChangeRequestDto(currentPassword, newPassword, confirmation));
+            new PasswordChangeRequestDto { CurrentPassword = currentPassword, NewPassword = newPassword, ConfirmNewPassword = confirmation });
 
     private static async Task<HttpResponseMessage> PostWithTokenAsync(HttpClient client, object body)
     {

@@ -343,7 +343,7 @@ public sealed class SessionLifetimeTests
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sign-in")
         {
-            Content = JsonContent.Create(new SignInRequestDto("administrator", Password))
+            Content = JsonContent.Create(new SignInRequestDto { Username = "administrator", Password = Password })
         };
         request.Headers.Add("X-CSRF-TOKEN", await GetTokenAsync(client));
         return await client.SendAsync(request);

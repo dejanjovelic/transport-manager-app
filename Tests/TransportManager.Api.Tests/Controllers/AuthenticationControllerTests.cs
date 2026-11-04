@@ -111,7 +111,7 @@ public sealed class AuthenticationControllerTests
 
         var response = await client.PostAsJsonAsync(
             "/api/auth/sign-in",
-            new SignInRequestDto("administrator", ValidPassword));
+            new SignInRequestDto { Username = "administrator", Password = ValidPassword });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -282,7 +282,7 @@ public sealed class AuthenticationControllerTests
         Assert.NotNull(token);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/sign-in")
         {
-            Content = JsonContent.Create(new SignInRequestDto(username, password))
+            Content = JsonContent.Create(new SignInRequestDto { Username = username, Password = password })
         };
         request.Headers.Add("X-CSRF-TOKEN", token.RequestToken);
         return await client.SendAsync(request);

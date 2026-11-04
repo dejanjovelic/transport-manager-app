@@ -74,6 +74,8 @@ try
     }
 
     app.UseMiddleware<ApiNoStoreMiddleware>();
+    // ApiExceptionHandler turns any exception into an ApiErrorDto; no-store above still applies.
+    app.UseExceptionHandler();
 
     if (app.Environment.IsDevelopment())
     {
