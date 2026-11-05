@@ -8,6 +8,7 @@ using TransportManager.Api.Infrastructure;
 using TransportManager.Api.LocalCommands;
 using TransportManager.Api.LocalCommands.Models;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Tests.Infrastructure;
 
 namespace TransportManager.Api.Tests.LocalCommands;
@@ -36,6 +37,7 @@ public sealed class RecoverAdminCommandTests
         Assert.Equal(0, console.SecretReadCount);
         Assert.Equal(0, database.LocateCount);
         Assert.Equal(0, database.MigrationCount);
+        Assert.Equal(0, database.SeedCount);
         Assert.Equal(before, await RecoveryTestData.SnapshotAsync(environment.Services, Username));
         Assert.Empty(await RecoveryTestData.AuditEntriesAsync(environment.Services));
         AssertSingleWarning(environment, "NotElevated");
@@ -339,6 +341,128 @@ public sealed class RecoverAdminCommandTests
     }
 
     [Fact]
+    public async Task Production_seed_runs_after_the_migrations_and_before_the_account_list()
+    {
+        await using var environment = await CreateEnvironmentAsync();
+        // Only the Administrator role exists, as in a database bootstrapped before the seed.
+        await RecoveryTestData.SeedUserAsync(environment.Services, Username, [UserRoles.Administrator]);
+        Assert.Equal([UserRoles.Administrator], await MigrationTestDatabase.RoleNamesAsync(environment.DatabasePath));
+        // One ordered list records the database steps and the account reads of the service.
+        var calls = new List<string>();
+        var database = new SpyLocalDatabase(environment.Services.GetRequiredService<ILocalDatabase>(), calls: calls);
+        var recoveryService = new SpyRecoveryService(
+            environment.Services.GetRequiredService<IAdministratorRecoveryService>(), calls);
+        var console = new ScriptedLocalConsole(
+            [Username],
+            [RecoveryTestData.RecoveryPassword, RecoveryTestData.RecoveryPassword])
+        {
+            // The account list is printed before the first line is read.
+            OnReadLine = () =>
+            {
+                Assert.Equal(
+                    [
+                        nameof(ILocalDatabase.Locate),
+                        nameof(ILocalDatabase.ApplyPendingMigrationsAsync),
+                        nameof(ILocalDatabase.ApplyProductionSeedAsync),
+                        nameof(IAdministratorRecoveryService.GetCandidatesAsync)
+                    ],
+                    calls);
+                return Task.CompletedTask;
+            }
+        };
+
+        var exitCode = await CreateCommand(environment, console, database: database, recoveryService: recoveryService)
+            .ExecuteAsync();
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(
+            [
+                nameof(ILocalDatabase.Locate),
+                nameof(ILocalDatabase.ApplyPendingMigrationsAsync),
+                nameof(ILocalDatabase.ApplyProductionSeedAsync),
+                nameof(IAdministratorRecoveryService.GetCandidatesAsync),
+                nameof(IAdministratorRecoveryService.IsEligibleAsync),
+                nameof(IAdministratorRecoveryService.RecoverAsync)
+            ],
+            calls);
+        Assert.Contains("Administratori koji mogu biti oporavljeni:", console.Output);
+        Assert.Equal(
+            [UserRoles.Administrator, UserRoles.Operator, UserRoles.Viewer],
+            await MigrationTestDatabase.RoleNamesAsync(environment.DatabasePath));
+    }
+
+    [Fact]
+    public async Task Production_seed_failure_ends_the_command_at_error_before_any_account_is_read_or_changed()
+    {
+        await using var environment = await CreateEnvironmentAsync();
+        await RecoveryTestData.SeedUserAsync(
+            environment.Services, Username, [UserRoles.Administrator], isActive: false);
+        var before = await RecoveryTestData.SnapshotAsync(environment.Services, Username);
+        var calls = new List<string>();
+        var database = new SpyLocalDatabase(
+            environment.Services.GetRequiredService<ILocalDatabase>(),
+            failSeed: true,
+            calls: calls);
+        var recoveryService = new SpyRecoveryService(
+            environment.Services.GetRequiredService<IAdministratorRecoveryService>(), calls);
+        var console = new ScriptedLocalConsole([Username], [RecoveryTestData.RecoveryPassword, RecoveryTestData.RecoveryPassword]);
+
+        var exitCode = await CreateCommand(environment, console, database: database, recoveryService: recoveryService)
+            .ExecuteAsync();
+
+        Assert.Equal(1, exitCode);
+        // The command ends at the seed: no account is read through the recovery service.
+        Assert.Equal(
+            [
+                nameof(ILocalDatabase.Locate),
+                nameof(ILocalDatabase.ApplyPendingMigrationsAsync),
+                nameof(ILocalDatabase.ApplyProductionSeedAsync)
+            ],
+            calls);
+        Assert.Equal(
+            "Upis osnovnih podataka u bazu podataka nije uspeo. Oporavak nije izvršen.",
+            Assert.Single(console.Errors));
+        Assert.Equal(0, console.LineReadCount);
+        Assert.Equal(0, console.SecretReadCount);
+        Assert.DoesNotContain("Administratori koji mogu biti oporavljeni:", console.Output);
+        Assert.Equal(before, await RecoveryTestData.SnapshotAsync(environment.Services, Username));
+        Assert.Empty(await RecoveryTestData.AuditEntriesAsync(environment.Services));
+        var logged = Assert.Single(environment.LoggerProvider.Records, record => record.Exception is not null);
+        Assert.Equal(LogLevel.Error, logged.Level);
+        Assert.Contains("with reason SeedFailed", logged.Message, StringComparison.Ordinal);
+        Assert.Contains(FakeProcessIdentity.AccountName, logged.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            SpyLocalDatabase.InjectedSeedFailureMessage,
+            Assert.IsType<InvalidOperationException>(logged.Exception).Message);
+    }
+
+    [Fact]
+    public async Task Real_seed_failure_ends_the_command_at_error_without_listing_accounts()
+    {
+        await using var environment = await CreateEnvironmentAsync();
+        await RecoveryTestData.SeedUserAsync(environment.Services, Username, [UserRoles.Administrator]);
+        // Operator and Viewer are missing, and creating them fails.
+        await MigrationTestDatabase.BlockRoleInsertsAsync(environment.DatabasePath);
+        var recoveryService = new SpyRecoveryService(
+            environment.Services.GetRequiredService<IAdministratorRecoveryService>(), []);
+        var console = new ScriptedLocalConsole([Username], [RecoveryTestData.RecoveryPassword, RecoveryTestData.RecoveryPassword]);
+
+        var exitCode = await CreateCommand(environment, console, recoveryService: recoveryService).ExecuteAsync();
+
+        Assert.Equal(1, exitCode);
+        Assert.Empty(recoveryService.Calls);
+        Assert.Contains("Upis osnovnih podataka", Assert.Single(console.Errors), StringComparison.Ordinal);
+        Assert.Equal(0, console.LineReadCount);
+        Assert.DoesNotContain("Administratori koji mogu biti oporavljeni:", console.Output);
+        Assert.Equal([UserRoles.Administrator], await MigrationTestDatabase.RoleNamesAsync(environment.DatabasePath));
+        Assert.Contains(
+            environment.LoggerProvider.Records,
+            record => record.Level == LogLevel.Error
+                && record.Message.Contains("with reason SeedFailed", StringComparison.Ordinal)
+                && record.Exception is not null);
+    }
+
+    [Fact]
     public async Task Database_without_the_audit_migration_is_migrated_and_recovered()
     {
         using var folder = new MigrationTestFolder(withBackupFolder: true);
@@ -490,12 +614,13 @@ public sealed class RecoverAdminCommandTests
         TestEnvironment environment,
         ScriptedLocalConsole console,
         bool isElevated = true,
-        ILocalDatabase? database = null) =>
+        ILocalDatabase? database = null,
+        IAdministratorRecoveryService? recoveryService = null) =>
         new(
             new FakeProcessElevation(isElevated),
             new FakeProcessIdentity(),
             database ?? environment.Services.GetRequiredService<ILocalDatabase>(),
-            environment.Services.GetRequiredService<IAdministratorRecoveryService>(),
+            recoveryService ?? environment.Services.GetRequiredService<IAdministratorRecoveryService>(),
             console,
             environment.Services.GetRequiredService<ILogger<RecoverAdminCommand>>());
 
@@ -538,26 +663,71 @@ public sealed class RecoverAdminCommandTests
         }
     }
 
-    private sealed class SpyLocalDatabase(ILocalDatabase inner, bool failMigration = false) : ILocalDatabase
+    private sealed class SpyLocalDatabase(
+        ILocalDatabase inner,
+        bool failMigration = false,
+        bool failSeed = false,
+        List<string>? calls = null) : ILocalDatabase
     {
         public const string InjectedFailureMessage = "Injected migration failure.";
+        public const string InjectedSeedFailureMessage = "Injected seed failure.";
 
-        public int LocateCount { get; private set; }
+        /// <summary>The calls in order; shared with a <see cref="SpyRecoveryService"/> when one is passed.</summary>
+        public List<string> Calls { get; } = calls ?? [];
 
-        public int MigrationCount { get; private set; }
+        public int LocateCount => Calls.Count(call => call == nameof(Locate));
+
+        public int MigrationCount => Calls.Count(call => call == nameof(ApplyPendingMigrationsAsync));
+
+        public int SeedCount => Calls.Count(call => call == nameof(ApplyProductionSeedAsync));
 
         public LocalDatabaseFile Locate()
         {
-            LocateCount++;
+            Calls.Add(nameof(Locate));
             return inner.Locate();
         }
 
         public Task<IReadOnlyList<string>> ApplyPendingMigrationsAsync(CancellationToken cancellationToken = default)
         {
-            MigrationCount++;
+            Calls.Add(nameof(ApplyPendingMigrationsAsync));
             return failMigration
                 ? throw new InvalidOperationException(InjectedFailureMessage)
                 : inner.ApplyPendingMigrationsAsync(cancellationToken);
+        }
+
+        public Task ApplyProductionSeedAsync(CancellationToken cancellationToken = default)
+        {
+            Calls.Add(nameof(ApplyProductionSeedAsync));
+            return failSeed
+                ? throw new InvalidOperationException(InjectedSeedFailureMessage)
+                : inner.ApplyProductionSeedAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Records the account reads and the recovery of the real service, in order.</summary>
+    private sealed class SpyRecoveryService(IAdministratorRecoveryService inner, List<string> calls)
+        : IAdministratorRecoveryService
+    {
+        public List<string> Calls => calls;
+
+        public Task<AdministratorRecoveryCandidates> GetCandidatesAsync(CancellationToken cancellationToken = default)
+        {
+            calls.Add(nameof(GetCandidatesAsync));
+            return inner.GetCandidatesAsync(cancellationToken);
+        }
+
+        public Task<bool> IsEligibleAsync(string username, CancellationToken cancellationToken = default)
+        {
+            calls.Add(nameof(IsEligibleAsync));
+            return inner.IsEligibleAsync(username, cancellationToken);
+        }
+
+        public Task<AdministratorRecoveryResult> RecoverAsync(
+            AdministratorRecoveryRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            calls.Add(nameof(RecoverAsync));
+            return inner.RecoverAsync(request, cancellationToken);
         }
     }
 }

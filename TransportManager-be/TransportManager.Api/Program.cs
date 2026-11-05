@@ -41,7 +41,7 @@ try
     if (commandMode == BootstrapCommandLineMode.Bootstrap)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        if (!await TryMigrateDatabaseAsync(scope.ServiceProvider, "the administrator bootstrap was not run"))
+        if (!await TryPrepareDatabaseAsync(scope.ServiceProvider, "the administrator bootstrap was not run"))
         {
             return 1;
         }
@@ -60,14 +60,15 @@ try
             .ExecuteAsync();
     }
 
-    // The schema is brought up to date, with a pre-migration backup, before any request.
+    // The schema is brought up to date, with a pre-migration backup, and the production seed
+    // has run before any request.
     // Build-time OpenAPI generation runs this entry point too; a build never touches a database.
     var isBuildTimeDocumentGeneration =
         System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider";
     if (!isBuildTimeDocumentGeneration)
     {
         await using var migrationScope = app.Services.CreateAsyncScope();
-        if (!await TryMigrateDatabaseAsync(migrationScope.ServiceProvider, "the server was not started"))
+        if (!await TryPrepareDatabaseAsync(migrationScope.ServiceProvider, "the server was not started"))
         {
             return 1;
         }
@@ -117,16 +118,27 @@ finally
     await Log.CloseAndFlushAsync();
 }
 
-static async Task<bool> TryMigrateDatabaseAsync(IServiceProvider services, string consequence)
+// Migrate with backup, then seed; any failure stops the caller before an account is touched.
+static async Task<bool> TryPrepareDatabaseAsync(IServiceProvider services, string consequence)
 {
     try
     {
         await services.MigrateDatabaseAsync();
-        return true;
     }
     catch (Exception exception)
     {
         Log.Error(exception, "Database migration failed; {Consequence}", consequence);
+        return false;
+    }
+
+    try
+    {
+        await services.SeedProductionDataAsync();
+        return true;
+    }
+    catch (Exception exception)
+    {
+        Log.Error(exception, "Production seed failed; {Consequence}", consequence);
         return false;
     }
 }

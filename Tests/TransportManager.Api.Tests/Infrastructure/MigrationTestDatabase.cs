@@ -32,6 +32,51 @@ internal static class MigrationTestDatabase
             + $"VALUES ('marker', '{MarkerRoleName}', '{MarkerRoleName.ToUpperInvariant()}', 'stamp');");
     }
 
+    /// <summary>Creates a database with every migration applied and no rows.</summary>
+    public static async Task CreateAtCurrentSchemaAsync(string databasePath)
+    {
+        await using var dbContext = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseSqlite(UnpooledConnectionString(databasePath)).Options);
+        await dbContext.Database.MigrateAsync();
+    }
+
+    /// <summary>
+    /// Makes every insert into <c>AspNetRoles</c> fail, so a production seed that has to
+    /// create a role fails with a non-busy error.
+    /// </summary>
+    public static Task BlockRoleInsertsAsync(string databasePath) =>
+        ExecuteAsync(
+            databasePath,
+            "CREATE TRIGGER BlockRoleInserts BEFORE INSERT ON AspNetRoles "
+            + "BEGIN SELECT RAISE(ABORT, 'Role inserts are blocked by the test.'); END;");
+
+    public static Task InsertRoleAsync(string databasePath, string id, string name, string concurrencyStamp) =>
+        ExecuteAsync(
+            databasePath,
+            "INSERT INTO AspNetRoles (Id, Name, NormalizedName, ConcurrencyStamp) "
+            + $"VALUES ('{id}', '{name}', '{name.ToUpperInvariant()}', '{concurrencyStamp}');");
+
+    /// <summary>Every role as <c>Id|Name|NormalizedName|ConcurrencyStamp</c>, sorted by name.</summary>
+    public static async Task<List<string>> RolesAsync(string databasePath)
+    {
+        await using var connection = await OpenAsync(databasePath);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT Id || '|' || Name || '|' || NormalizedName || '|' || ConcurrencyStamp "
+            + "FROM AspNetRoles ORDER BY Name;";
+        await using var reader = await command.ExecuteReaderAsync();
+        var roles = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            roles.Add(reader.GetString(0));
+        }
+
+        return roles;
+    }
+
+    public static async Task<List<string>> RoleNamesAsync(string databasePath) =>
+        (await RolesAsync(databasePath)).Select(role => role.Split('|')[1]).ToList();
+
     public static async Task MigrateToAsync(string connectionString, string targetMigration)
     {
         await using var dbContext = new AppDbContext(

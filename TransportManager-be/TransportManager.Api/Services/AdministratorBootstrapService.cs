@@ -9,7 +9,6 @@ namespace TransportManager.Api.Services;
 public sealed class AdministratorBootstrapService(
     IUnitOfWork unitOfWork,
     UserManager<ApplicationUser> userManager,
-    RoleManager<IdentityRole> roleManager,
     SqliteBusyRetryPolicy sqliteBusyRetryPolicy,
     ILogger<AdministratorBootstrapService> logger)
     : IAdministratorBootstrapService
@@ -89,20 +88,6 @@ public sealed class AdministratorBootstrapService(
             return Reject(AdministratorBootstrapResult.AdministratorAlreadyExists);
         }
 
-        var role = await roleManager.FindByNameAsync(UserRoles.Administrator);
-        if (role is null)
-        {
-            role = new IdentityRole(UserRoles.Administrator);
-            var roleResult = await roleManager.CreateAsync(role);
-            if (!roleResult.Succeeded)
-            {
-                LogIdentityFailure(
-                    AdministratorBootstrapResult.PersistenceFailed,
-                    roleResult.Errors);
-                return AdministratorBootstrapResult.PersistenceFailed;
-            }
-        }
-
         var user = new ApplicationUser
         {
             UserName = request.Username.Trim(),
@@ -124,6 +109,8 @@ public sealed class AdministratorBootstrapService(
             return result;
         }
 
+        // The Administrator role is created by the production seed, which runs before this
+        // command; without it, the assignment throws and the transaction is discarded.
         var roleAssignmentResult = await userManager.AddToRoleAsync(
             user,
             UserRoles.Administrator);

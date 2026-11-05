@@ -51,7 +51,8 @@ public sealed class RecoverAdminCommand(
 
         console.WriteLine($"Baza podataka: {databaseFile.FullPath}");
 
-        if (!await ApplyPendingMigrationsAsync(actorName, cancellationToken))
+        if (!await ApplyPendingMigrationsAsync(actorName, cancellationToken)
+            || !await ApplyProductionSeedAsync(actorName, cancellationToken))
         {
             return 1;
         }
@@ -159,6 +160,27 @@ public sealed class RecoverAdminCommand(
         }
 
         return true;
+    }
+
+    private async Task<bool> ApplyProductionSeedAsync(
+        string actorName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await localDatabase.ApplyProductionSeedAsync(cancellationToken);
+            return true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(
+                exception,
+                "Administrator recovery refused for operating-system account {OperatingSystemAccount} with reason {Reason}",
+                actorName,
+                "SeedFailed");
+            console.WriteErrorLine("Upis osnovnih podataka u bazu podataka nije uspeo. " + NotRecovered);
+            return false;
+        }
     }
 
     private int Refuse(string actorName, string reason, string message)

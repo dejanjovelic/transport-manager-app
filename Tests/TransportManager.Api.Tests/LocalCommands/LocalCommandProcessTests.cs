@@ -267,6 +267,69 @@ public sealed class LocalCommandProcessTests
         Assert.Empty(folder.BackupFiles());
     }
 
+    [Theory]
+    [InlineData(new string[0], "the server was not started")]
+    [InlineData(new[] { "--bootstrap-admin" }, "the administrator bootstrap was not run")]
+    public async Task Production_seed_failure_is_logged_at_error_and_exits_before_any_account_is_read(
+        string[] arguments,
+        string consequence)
+    {
+        using var folder = new MigrationTestFolder(withBackupFolder: true);
+        await MigrationTestDatabase.CreateAtCurrentSchemaAsync(folder.DatabasePath);
+        await MigrationTestDatabase.BlockRoleInsertsAsync(folder.DatabasePath);
+
+        var outcome = await RunApplicationAsync(
+            folder.Path,
+            arguments,
+            new Dictionary<string, string>
+            {
+                ["ConnectionStrings__DefaultConnection"] = $"Data Source={folder.DatabasePath};Default Timeout=5"
+            });
+
+        Assert.Equal(1, outcome.ExitCode);
+        var output = outcome.StandardOutput;
+        var failure = output.IndexOf($"Production seed failed; {consequence}", StringComparison.Ordinal);
+        Assert.True(failure >= 0, output);
+        Assert.Contains(" ERR] ", output[output.LastIndexOf('\n', failure)..failure], StringComparison.Ordinal);
+        // The exception follows the message line of the same entry. The application logs the
+        // failure once; EF Core's own Error entries for the failed save also appear above it.
+        Assert.Contains("Role inserts are blocked by the test.", output[failure..], StringComparison.Ordinal);
+        Assert.Equal(1, CountOccurrences(output, "Production seed failed"));
+        // An account read would prompt for the username or report an existing administrator.
+        Assert.DoesNotContain("Korisničko ime", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Administrator već postoji", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Administrator bootstrap", output, StringComparison.Ordinal);
+        Assert.Equal(0, await MigrationTestDatabase.UserCountAsync(folder.DatabasePath));
+        Assert.Empty(await MigrationTestDatabase.RolesAsync(folder.DatabasePath));
+    }
+
+    [Fact]
+    public async Task Bootstrap_command_on_an_empty_database_seeds_the_three_roles_before_prompting()
+    {
+        using var workingDirectory = new TemporaryDirectory();
+        var databasePath = System.IO.Path.Combine(workingDirectory.Path, "transport-manager.db");
+
+        // Standard input is closed, so the command stops at the hidden password prompt (a
+        // redirected console cannot read keys); the seed has already run by then.
+        var outcome = await RunApplicationAsync(
+            workingDirectory.Path,
+            ["--bootstrap-admin"],
+            new Dictionary<string, string>
+            {
+                ["ConnectionStrings__DefaultConnection"] = $"Data Source={databasePath};Default Timeout=5"
+            });
+
+        Assert.NotEqual(0, outcome.ExitCode);
+        var output = outcome.StandardOutput;
+        var seeded = output.IndexOf("Production seed created roles", StringComparison.Ordinal);
+        var prompt = output.IndexOf("Korisničko ime", StringComparison.Ordinal);
+        Assert.True(seeded >= 0 && prompt > seeded, output);
+        Assert.Equal(
+            [UserRoles.Administrator, UserRoles.Operator, UserRoles.Viewer],
+            await MigrationTestDatabase.RoleNamesAsync(databasePath));
+        Assert.Equal(0, await MigrationTestDatabase.UserCountAsync(databasePath));
+    }
+
     private static int CountOccurrences(string text, string value)
     {
         var count = 0;

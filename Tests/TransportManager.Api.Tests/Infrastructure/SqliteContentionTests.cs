@@ -18,6 +18,7 @@ public sealed class SqliteContentionTests
     public async Task Bootstrap_retries_the_complete_transaction_and_succeeds_after_lock_release()
     {
         await using var environment = await TestEnvironment.CreateAsync(busyTimeoutSeconds: 1);
+        await environment.Services.SeedProductionDataAsync();
         await using var lockingConnection = await AcquireWriteLockAsync(environment.DatabasePath);
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
 
@@ -35,7 +36,7 @@ public sealed class SqliteContentionTests
 
         var dbContext = environment.Services.GetRequiredService<AppDbContext>();
         Assert.Single(await dbContext.Users.ToListAsync());
-        Assert.Single(await dbContext.Roles.ToListAsync());
+        Assert.Equal(3, await dbContext.Roles.CountAsync());
         Assert.Single(await dbContext.UserRoles.ToListAsync());
         AssertNoCredentialsInLogs(environment);
     }
@@ -44,6 +45,7 @@ public sealed class SqliteContentionTests
     public async Task Bootstrap_stops_after_two_retries_and_persists_no_partial_identity_state()
     {
         await using var environment = await TestEnvironment.CreateAsync(busyTimeoutSeconds: 1);
+        await environment.Services.SeedProductionDataAsync();
         await using var lockingConnection = await AcquireWriteLockAsync(environment.DatabasePath);
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
 
@@ -65,7 +67,7 @@ public sealed class SqliteContentionTests
 
         var dbContext = environment.Services.GetRequiredService<AppDbContext>();
         Assert.Empty(await dbContext.Users.ToListAsync());
-        Assert.Empty(await dbContext.Roles.ToListAsync());
+        Assert.Equal(3, await dbContext.Roles.CountAsync());
         Assert.Empty(await dbContext.UserRoles.ToListAsync());
         AssertNoCredentialsInLogs(environment);
     }
@@ -115,6 +117,55 @@ public sealed class SqliteContentionTests
                 && entry.Contains("retrying", StringComparison.Ordinal)));
 
         await RollbackLockAsync(lockingConnection);
+    }
+
+    [Fact]
+    public async Task Production_seed_retries_the_complete_transaction_and_succeeds_after_lock_release()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(busyTimeoutSeconds: 1);
+        await using var lockingConnection = await AcquireWriteLockAsync(environment.DatabasePath);
+
+        var seedTask = Task.Run(() => environment.Services.SeedProductionDataAsync());
+        await WaitForLogAsync(environment, "retrying (1/2)");
+        await RollbackLockAsync(lockingConnection);
+
+        await seedTask;
+
+        Assert.Single(
+            environment.LoggerProvider.Entries,
+            entry => entry.Contains("ProductionSeedTransaction", StringComparison.Ordinal)
+                && entry.Contains("retrying", StringComparison.Ordinal));
+        var dbContext = environment.Services.GetRequiredService<AppDbContext>();
+        Assert.Equal(
+            [UserRoles.Administrator, UserRoles.Operator, UserRoles.Viewer],
+            (await dbContext.Roles.AsNoTracking().Select(role => role.Name!).ToListAsync())
+                .Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Production_seed_stops_after_two_retries_and_persists_no_role()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(busyTimeoutSeconds: 1);
+        await using var lockingConnection = await AcquireWriteLockAsync(environment.DatabasePath);
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() =>
+            environment.Services.SeedProductionDataAsync());
+
+        Assert.True(ContainsBusySqliteException(exception));
+        Assert.Equal(
+            2,
+            environment.LoggerProvider.Entries.Count(entry =>
+                entry.Contains("ProductionSeedTransaction", StringComparison.Ordinal)
+                && entry.Contains("retrying", StringComparison.Ordinal)));
+        Assert.Single(
+            environment.LoggerProvider.Entries,
+            entry => entry.Contains("ProductionSeedTransaction", StringComparison.Ordinal)
+                && entry.Contains("exhausted", StringComparison.Ordinal));
+
+        await RollbackLockAsync(lockingConnection);
+
+        var dbContext = environment.Services.GetRequiredService<AppDbContext>();
+        Assert.Empty(await dbContext.Roles.AsNoTracking().ToListAsync());
     }
 
     [Fact]

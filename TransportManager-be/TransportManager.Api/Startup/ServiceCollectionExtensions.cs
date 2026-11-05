@@ -160,6 +160,7 @@ public static class ServiceCollectionExtensions
         services.AddOpenApi();
 
         services.AddScoped<DatabaseMigrator>();
+        services.AddScoped<ProductionSeed>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAdministratorBootstrapService, AdministratorBootstrapService>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
@@ -186,4 +187,10 @@ public static class ServiceCollectionExtensions
         this IServiceProvider services,
         CancellationToken cancellationToken = default) =>
         services.GetRequiredService<DatabaseMigrator>().MigrateAsync(cancellationToken);
+
+    /// <summary>Runs the idempotent production seed; call it after the migrate-with-backup step.</summary>
+    public static Task SeedProductionDataAsync(
+        this IServiceProvider services,
+        CancellationToken cancellationToken = default) =>
+        services.GetRequiredService<ProductionSeed>().SeedAsync(cancellationToken);
 }

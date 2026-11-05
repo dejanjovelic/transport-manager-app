@@ -9,4 +9,7 @@ public interface ILocalDatabase
 
     /// <summary>Applies pending migrations and returns their names.</summary>
     Task<IReadOnlyList<string>> ApplyPendingMigrationsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Runs the production seed; called after the pending migrations are applied.</summary>
+    Task ApplyProductionSeedAsync(CancellationToken cancellationToken = default);
 }

@@ -23,4 +23,7 @@ public sealed class LocalSqliteDatabase(string connectionString, IServiceProvide
     public Task<IReadOnlyList<string>> ApplyPendingMigrationsAsync(
         CancellationToken cancellationToken = default) =>
         services.MigrateDatabaseAsync(cancellationToken);
+
+    public Task ApplyProductionSeedAsync(CancellationToken cancellationToken = default) =>
+        services.SeedProductionDataAsync(cancellationToken);
 }

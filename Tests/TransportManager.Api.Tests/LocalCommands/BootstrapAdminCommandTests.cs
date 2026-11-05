@@ -1,7 +1,12 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using TransportManager.Api.Domain;
 using TransportManager.Api.LocalCommands;
 using TransportManager.Api.Services.IServices;
 using TransportManager.Api.Services.Models;
+using TransportManager.Api.Startup;
+using TransportManager.Api.Tests.Infrastructure;
 
 namespace TransportManager.Api.Tests.LocalCommands;
 
@@ -64,6 +69,30 @@ public sealed class BootstrapAdminCommandTests
         Assert.Equal(2, exitCode);
         Assert.Equal(0, console.SecretReadCount);
         Assert.Null(service.Request);
+    }
+
+    [Fact]
+    public async Task Bootstrap_on_an_empty_database_creates_the_three_roles_and_an_administrator_with_the_administrator_role()
+    {
+        var console = new ScriptedLocalConsole(
+            ["administrator", "Petar", "Petrović"],
+            ["Privremena1!", "Privremena1!"]);
+        // The environment migrates a database file that does not exist yet, as a first
+        // bootstrap does; Program then runs the seed and the command in this order.
+        await using var environment = await TestEnvironment.CreateAsync(
+            configureServices: services => services.AddSingleton<ILocalConsole>(console));
+        await environment.Services.SeedProductionDataAsync();
+
+        var exitCode = await environment.Services.GetRequiredService<BootstrapAdminCommand>().ExecuteAsync();
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(
+            [UserRoles.Administrator, UserRoles.Operator, UserRoles.Viewer],
+            await MigrationTestDatabase.RoleNamesAsync(environment.DatabasePath));
+        var userManager = environment.Services.GetRequiredService<UserManager<ApplicationUser>>();
+        var administrator = await userManager.FindByNameAsync("administrator");
+        Assert.NotNull(administrator);
+        Assert.Equal([UserRoles.Administrator], await userManager.GetRolesAsync(administrator));
     }
 
     private sealed class FakeBootstrapService : IAdministratorBootstrapService

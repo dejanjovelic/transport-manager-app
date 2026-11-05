@@ -5,6 +5,7 @@ using TransportManager.Api.Domain;
 using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.IServices;
 using TransportManager.Api.Services.Models;
+using TransportManager.Api.Startup;
 using TransportManager.Api.Tests.Infrastructure;
 
 namespace TransportManager.Api.Tests.Services;
@@ -16,7 +17,7 @@ public sealed class AdministratorBootstrapServiceTests
     [Fact]
     public async Task Bootstrap_creates_one_active_administrator_with_one_role_and_hashed_password()
     {
-        await using var environment = await TestEnvironment.CreateAsync();
+        await using var environment = await CreateSeededEnvironmentAsync();
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
 
         var result = await service.BootstrapAsync(CreateRequest(ValidPassword));
@@ -37,7 +38,9 @@ public sealed class AdministratorBootstrapServiceTests
         Assert.True(await userManager.CheckPasswordAsync(user, ValidPassword));
         Assert.Equal([UserRoles.Administrator], await userManager.GetRolesAsync(user));
         Assert.Single(await dbContext.UserRoles.ToListAsync());
-        Assert.Single(await dbContext.Roles.ToListAsync());
+        Assert.Equal(
+            [UserRoles.Administrator, UserRoles.Operator, UserRoles.Viewer],
+            (await dbContext.Roles.Select(role => role.Name!).ToListAsync()).Order(StringComparer.Ordinal));
     }
 
     [Theory]
@@ -48,7 +51,7 @@ public sealed class AdministratorBootstrapServiceTests
     [InlineData("Abc1xyzz")]
     public async Task Bootstrap_rejects_passwords_that_violate_policy(string invalidPassword)
     {
-        await using var environment = await TestEnvironment.CreateAsync();
+        await using var environment = await CreateSeededEnvironmentAsync();
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
 
         var result = await service.BootstrapAsync(CreateRequest(invalidPassword));
@@ -61,29 +64,61 @@ public sealed class AdministratorBootstrapServiceTests
     }
 
     [Fact]
-    public async Task Password_rejection_rolls_back_the_administrator_role_created_in_the_same_transaction()
+    public async Task Password_rejection_leaves_no_account_or_role_assignment_and_the_roles_unchanged()
     {
-        await using var environment = await TestEnvironment.CreateAsync();
+        await using var environment = await CreateSeededEnvironmentAsync();
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
+        var rolesBefore = await RoleSnapshotAsync(environment);
 
-        // The role is created before the user, so the password failure happens after a
-        // write; nothing of that attempt may remain.
         var result = await service.BootstrapAsync(CreateRequest("slaba"));
 
         Assert.Equal(AdministratorBootstrapResult.PasswordPolicyRejected, result);
         var dbContext = environment.Services.GetRequiredService<AppDbContext>();
         dbContext.ChangeTracker.Clear();
-        Assert.Empty(await dbContext.Roles.ToListAsync());
+        Assert.Equal(rolesBefore, await RoleSnapshotAsync(environment));
         Assert.Empty(await dbContext.UserRoles.ToListAsync());
         Assert.Empty(await dbContext.Users.ToListAsync());
         Assert.Null(dbContext.Database.CurrentTransaction);
     }
 
     [Fact]
+    public async Task Bootstrap_creates_no_role_and_no_account_when_the_seed_has_not_run()
+    {
+        await using var environment = await TestEnvironment.CreateAsync();
+        var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
+
+        // The Administrator role is missing, so the role assignment cannot succeed.
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
+            service.BootstrapAsync(CreateRequest(ValidPassword)));
+
+        var dbContext = environment.Services.GetRequiredService<AppDbContext>();
+        dbContext.ChangeTracker.Clear();
+        Assert.Empty(await dbContext.Roles.ToListAsync());
+        Assert.Empty(await dbContext.Users.ToListAsync());
+        Assert.Empty(await dbContext.UserRoles.ToListAsync());
+        Assert.Null(dbContext.Database.CurrentTransaction);
+    }
+
+    [Fact]
+    public async Task Bootstrap_keeps_the_seeded_roles_unchanged()
+    {
+        await using var environment = await CreateSeededEnvironmentAsync();
+        var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
+        var rolesBefore = await RoleSnapshotAsync(environment);
+
+        Assert.Equal(
+            AdministratorBootstrapResult.Succeeded,
+            await service.BootstrapAsync(CreateRequest(ValidPassword)));
+
+        environment.Services.GetRequiredService<AppDbContext>().ChangeTracker.Clear();
+        Assert.Equal(rolesBefore, await RoleSnapshotAsync(environment));
+    }
+
+    [Fact]
     public async Task Bootstrap_works_when_users_exist_but_no_administrator_does_with_a_new_username()
     {
         // The recovery command points here when no account holds the Administrator role.
-        await using var environment = await TestEnvironment.CreateAsync();
+        await using var environment = await CreateSeededEnvironmentAsync();
         await RecoveryTestData.SeedUserAsync(environment.Services, "operater", [UserRoles.Operator]);
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
 
@@ -105,7 +140,7 @@ public sealed class AdministratorBootstrapServiceTests
     [Fact]
     public async Task Bootstrap_rejects_blank_profile_data_without_creating_an_account()
     {
-        await using var environment = await TestEnvironment.CreateAsync();
+        await using var environment = await CreateSeededEnvironmentAsync();
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
 
         var result = await service.BootstrapAsync(
@@ -121,7 +156,7 @@ public sealed class AdministratorBootstrapServiceTests
     [Fact]
     public async Task Later_bootstrap_is_rejected_without_modifying_identity_data()
     {
-        await using var environment = await TestEnvironment.CreateAsync();
+        await using var environment = await CreateSeededEnvironmentAsync();
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
         Assert.Equal(
             AdministratorBootstrapResult.Succeeded,
@@ -155,7 +190,7 @@ public sealed class AdministratorBootstrapServiceTests
     [Fact]
     public async Task Rejected_later_bootstrap_leaves_no_transaction_open()
     {
-        await using var environment = await TestEnvironment.CreateAsync();
+        await using var environment = await CreateSeededEnvironmentAsync();
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
         Assert.Equal(
             AdministratorBootstrapResult.Succeeded,
@@ -178,7 +213,7 @@ public sealed class AdministratorBootstrapServiceTests
     [Fact]
     public async Task Logs_record_success_and_rejection_without_credentials_or_profile_data()
     {
-        await using var environment = await TestEnvironment.CreateAsync();
+        await using var environment = await CreateSeededEnvironmentAsync();
         var service = environment.Services.GetRequiredService<IAdministratorBootstrapService>();
         var password = "JedinstvenaLozinka9!";
 
@@ -194,6 +229,22 @@ public sealed class AdministratorBootstrapServiceTests
         Assert.DoesNotContain("Petar", logs, StringComparison.Ordinal);
         Assert.DoesNotContain("Petrović", logs, StringComparison.Ordinal);
     }
+
+    // The production seed runs before the bootstrap command; the service relies on it.
+    private static async Task<TestEnvironment> CreateSeededEnvironmentAsync()
+    {
+        var environment = await TestEnvironment.CreateAsync();
+        await environment.Services.SeedProductionDataAsync();
+        return environment;
+    }
+
+    private static async Task<List<string>> RoleSnapshotAsync(TestEnvironment environment) =>
+        (await environment.Services.GetRequiredService<AppDbContext>().Roles
+            .AsNoTracking()
+            .Select(role => role.Id + "|" + role.Name + "|" + role.NormalizedName + "|" + role.ConcurrencyStamp)
+            .ToListAsync())
+        .Order(StringComparer.Ordinal)
+        .ToList();
 
     private static AdministratorBootstrapRequest CreateRequest(string password) => new(
         "administrator",
