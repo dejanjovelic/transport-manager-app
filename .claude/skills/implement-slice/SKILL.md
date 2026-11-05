@@ -230,14 +230,26 @@ The preview must contain:
 - expected files, components, or responsibilities to change;
 - boundaries the behavior must cross;
 - existing mechanisms to reuse;
-- any limited refactoring that appears necessary.
+- any limited refactoring that appears necessary;
+- every claim about current behavior, and every assumption that a framework or
+  library mechanism works for the existing types or configuration, that the
+  plan or a recommendation depends on: give the evidence for each (the
+  command, probe, or test and its result) or mark it `not yet verified`. When
+  such a mechanism is the core of an acceptance criterion, run a short probe
+  before presenting the preview;
+- when the change touches start-up or another shared entry path (for example
+  the program entry point or dependency registration): every process that
+  executes that path, such as test hosts, build-time tools, and migration or
+  code-generation tools, and the expected effect on each, including on
+  existing tests.
 
 ### Tests and verification
 
 - tests to add or change;
 - focused checks planned during implementation;
 - final build, test, lint, type-check, or manual verification expected by the
-  slice and project instructions.
+  slice and project instructions;
+- whether the repeated-runs rule in section 15 applies, and why.
 
 ### Git
 
