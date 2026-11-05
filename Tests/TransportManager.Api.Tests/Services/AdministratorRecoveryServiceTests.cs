@@ -1,6 +1,8 @@
+using System.Data.Common;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using TransportManager.Api.Domain;
@@ -258,8 +260,8 @@ public sealed class AdministratorRecoveryServiceTests
         var service = environment.Services.GetRequiredService<IAdministratorRecoveryService>();
 
         Assert.False(await service.IsEligibleAsync(username));
-        var result = await service.RecoverAsync(
-            new AdministratorRecoveryRequest(username, RecoveryTestData.RecoveryPassword, Actor));
+        var result = (await service.RecoverAsync(
+            new AdministratorRecoveryRequest(username, RecoveryTestData.RecoveryPassword, Actor))).Result;
 
         Assert.Equal(AdministratorRecoveryResult.NotEligible, result);
         Assert.Equal(snapshots, await SnapshotAllAsync(environment, Username, "operater", "visestruki"));
@@ -294,6 +296,43 @@ public sealed class AdministratorRecoveryServiceTests
     }
 
     [Fact]
+    public async Task Successful_recovery_reports_the_active_account_count_including_the_recovered_account()
+    {
+        await using var environment = await CreateEnvironmentAsync();
+        await RecoveryTestData.SeedUserAsync(environment.Services, Username, [UserRoles.Administrator], isActive: false);
+        await RecoveryTestData.SeedUserAsync(environment.Services, "operater", [UserRoles.Operator]);
+        await RecoveryTestData.SeedUserAsync(environment.Services, "bezuloge", []);
+        await RecoveryTestData.SeedUserAsync(environment.Services, "neaktivan", [UserRoles.Viewer], isActive: false);
+
+        var outcome = await RecoverWithOutcomeAsync(environment, RecoveryTestData.RecoveryPassword);
+
+        Assert.Equal(AdministratorRecoveryResult.Succeeded, outcome.Result);
+        // The recovered administrator, the operator, and the account without a role.
+        Assert.Equal(3, outcome.ActiveAccountCount);
+    }
+
+    [Fact]
+    public async Task Failed_active_account_count_read_rolls_the_recovery_back()
+    {
+        var interceptor = new FailingActiveCountInterceptor();
+        await using var environment = await CreateEnvironmentAsync(services =>
+            services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(interceptor)));
+        await RecoveryTestData.SeedUserAsync(
+            environment.Services, Username, [UserRoles.Administrator], isActive: false, lockoutEnd: Now.AddHours(1));
+        var before = await RecoveryTestData.SnapshotAsync(environment.Services, Username);
+        interceptor.Armed = true;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RecoverAsync(environment, RecoveryTestData.RecoveryPassword));
+
+        Assert.Equal(FailingActiveCountInterceptor.Message, exception.Message);
+        Assert.Equal(1, interceptor.FailedCount);
+        interceptor.Armed = false;
+        Assert.Equal(before, await RecoveryTestData.SnapshotAsync(environment.Services, Username));
+        Assert.Empty(await RecoveryTestData.AuditEntriesAsync(environment.Services));
+    }
+
+    [Fact]
     public void Recovery_request_never_prints_the_temporary_password()
     {
         var request = new AdministratorRecoveryRequest(Username, RecoveryTestData.RecoveryPassword, Actor);
@@ -320,7 +359,12 @@ public sealed class AdministratorRecoveryServiceTests
             configureServices?.Invoke(services);
         });
 
-    private static Task<AdministratorRecoveryResult> RecoverAsync(
+    private static async Task<AdministratorRecoveryResult> RecoverAsync(
+        TestEnvironment environment,
+        string password) =>
+        (await RecoverWithOutcomeAsync(environment, password)).Result;
+
+    private static Task<AdministratorRecoveryOutcome> RecoverWithOutcomeAsync(
         TestEnvironment environment,
         string password) =>
         environment.Services
@@ -363,6 +407,47 @@ public sealed class AdministratorRecoveryServiceTests
             return Task.FromResult(Calls == failOnCall
                 ? IdentityResult.Failed(new IdentityError { Code = "InjectedFailure", Description = "Injected" })
                 : IdentityResult.Success);
+        }
+    }
+
+    /// <summary>Fails the active-account count query while armed.</summary>
+    private sealed class FailingActiveCountInterceptor : DbCommandInterceptor
+    {
+        public const string Message = "Injected active-account count failure.";
+
+        public bool Armed { get; set; }
+
+        public int FailedCount { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            FailIfActiveCount(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            FailIfActiveCount(command);
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void FailIfActiveCount(DbCommand command)
+        {
+            if (Armed
+                && command.CommandText.Contains("COUNT(*)", StringComparison.OrdinalIgnoreCase)
+                && command.CommandText.Contains("AspNetUsers", StringComparison.Ordinal))
+            {
+                FailedCount++;
+                throw new InvalidOperationException(Message);
+            }
         }
     }
 

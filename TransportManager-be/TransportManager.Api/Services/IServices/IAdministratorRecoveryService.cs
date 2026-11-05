@@ -11,7 +11,7 @@ public interface IAdministratorRecoveryService
         string username,
         CancellationToken cancellationToken = default);
 
-    Task<AdministratorRecoveryResult> RecoverAsync(
+    Task<AdministratorRecoveryOutcome> RecoverAsync(
         AdministratorRecoveryRequest request,
         CancellationToken cancellationToken = default);
 }

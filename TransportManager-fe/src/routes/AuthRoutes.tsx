@@ -36,6 +36,19 @@ export function NormalSessionRoute() {
   );
 }
 
+/**
+ * Nested inside `NormalSessionRoute`. A convenience only: the API enforces access. Anyone
+ * other than an administrator goes to the home page without a message.
+ */
+export function AdministratorRoute() {
+  const { session } = useAuth();
+
+  if (session?.role !== "Administrator") {
+    return <Navigate to="/" replace />;
+  }
+  return <Outlet />;
+}
+
 export function RestrictedSessionRoute() {
   const { status, session } = useAuth();
 

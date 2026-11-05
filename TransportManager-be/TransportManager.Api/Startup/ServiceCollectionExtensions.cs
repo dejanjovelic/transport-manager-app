@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
@@ -142,6 +143,22 @@ public static class ServiceCollectionExtensions
                     AuthenticationClaimTypes.RequiresPasswordChange,
                     bool.TrueString);
             })
+            .AddPolicy(AuthenticationPolicies.Administrator, policy =>
+            {
+                // Reads only the current principal's claims: a normal session whose only role is
+                // Administrator. An account with several roles fails, like the single-role rule
+                // of UserRoles.TryGetSingleRole.
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(
+                    AuthenticationClaimTypes.RequiresPasswordChange,
+                    bool.FalseString);
+                policy.RequireAssertion(context =>
+                {
+                    var roles = context.User.FindAll(ClaimTypes.Role).ToList();
+                    return roles.Count == 1
+                        && string.Equals(roles[0].Value, UserRoles.Administrator, StringComparison.Ordinal);
+                });
+            })
             .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
                 .RequireClaim(
@@ -164,6 +181,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAdministratorBootstrapService, AdministratorBootstrapService>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
+        services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IUserClaimsPrincipalFactory<ApplicationUser>, AuthenticationClaimsPrincipalFactory>();
         services.AddScoped<IAuditEntryRepository, AuditEntryRepository>();
         services.AddScoped<IAdministratorRecoveryService, AdministratorRecoveryService>();

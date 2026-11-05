@@ -129,8 +129,8 @@ public sealed class AdministratorRecoveryTests
             Assert.False(await service.IsEligibleAsync("visestruki"));
             Assert.Equal(
                 AdministratorRecoveryResult.NotEligible,
-                await service.RecoverAsync(new AdministratorRecoveryRequest(
-                    "visestruki", RecoveryTestData.RecoveryPassword, FakeProcessIdentity.AccountName)));
+                (await service.RecoverAsync(new AdministratorRecoveryRequest(
+                    "visestruki", RecoveryTestData.RecoveryPassword, FakeProcessIdentity.AccountName))).Result);
         }
 
         // The account recovery accepts can sign in after recovery.
@@ -169,12 +169,13 @@ public sealed class AdministratorRecoveryTests
     private static async Task<AdministratorRecoveryResult> RecoverAsync(AuthenticationWebApplicationFactory factory)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider
+        var outcome = await scope.ServiceProvider
             .GetRequiredService<IAdministratorRecoveryService>()
             .RecoverAsync(new AdministratorRecoveryRequest(
                 Username,
                 RecoveryTestData.RecoveryPassword,
                 FakeProcessIdentity.AccountName));
+        return outcome.Result;
     }
 
     private static Task<HttpResponseMessage> SignInAsync(

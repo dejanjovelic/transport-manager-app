@@ -16,3 +16,8 @@ export function isConnectivityFailure(error: unknown): boolean {
 export function isUnauthorized(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 401;
 }
+
+/** The server recognized the session but refused the request; the session stays. */
+export function isForbidden(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 403;
+}

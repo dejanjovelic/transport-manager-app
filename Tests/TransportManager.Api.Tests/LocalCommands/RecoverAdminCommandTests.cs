@@ -605,6 +605,68 @@ public sealed class RecoverAdminCommandTests
         Assert.NotNull(environment.Services.GetRequiredService<RecoverAdminCommand>());
     }
 
+    [Fact]
+    public async Task Successful_recovery_ending_with_seven_active_accounts_warns_even_when_the_count_did_not_change()
+    {
+        await using var environment = await CreateEnvironmentAsync();
+        // The administrator is already active; recovery only clears the lockout.
+        await RecoveryTestData.SeedUserAsync(
+            environment.Services, Username, [UserRoles.Administrator], lockoutEnd: Now.AddHours(1));
+        await SeedOtherActiveAccountsAsync(environment, 6);
+        var console = new ScriptedLocalConsole([Username], [RecoveryTestData.RecoveryPassword, RecoveryTestData.RecoveryPassword]);
+
+        var exitCode = await CreateCommand(environment, console).ExecuteAsync();
+
+        Assert.Equal(0, exitCode);
+        var successIndex = console.Output.FindIndex(line =>
+            line.StartsWith($"Administrator {Username} je oporavljen", StringComparison.Ordinal));
+        var warningIndex = console.Output.FindIndex(line => line.StartsWith("Upozorenje:", StringComparison.Ordinal));
+        Assert.True(successIndex >= 0);
+        Assert.Equal(successIndex + 1, warningIndex);
+        Assert.Equal(
+            "Upozorenje: aktivno je 7 naloga, a dozvoljeno je najviše 6. Broj aktivnih naloga može se "
+            + "smanjiti samo deaktivacijom naloga u aplikaciji.",
+            Assert.Single(console.Output, line => line.StartsWith("Upozorenje:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Successful_recovery_ending_with_six_active_accounts_does_not_warn()
+    {
+        await using var environment = await CreateEnvironmentAsync();
+        await RecoveryTestData.SeedUserAsync(environment.Services, Username, [UserRoles.Administrator], isActive: false);
+        await SeedOtherActiveAccountsAsync(environment, 5);
+        var console = new ScriptedLocalConsole([Username], [RecoveryTestData.RecoveryPassword, RecoveryTestData.RecoveryPassword]);
+
+        var exitCode = await CreateCommand(environment, console).ExecuteAsync();
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(console.Output, line => line.StartsWith($"Administrator {Username} je oporavljen", StringComparison.Ordinal));
+        Assert.DoesNotContain("Upozorenje", console.AllOutput, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Refused_recovery_with_seven_active_accounts_does_not_warn()
+    {
+        await using var environment = await CreateEnvironmentAsync();
+        await RecoveryTestData.SeedUserAsync(environment.Services, Username, [UserRoles.Administrator]);
+        await SeedOtherActiveAccountsAsync(environment, 6);
+        var console = new ScriptedLocalConsole([Username], [RecoveryTestData.RecoveryPassword, "Drugacija1!"]);
+
+        var exitCode = await CreateCommand(environment, console).ExecuteAsync();
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("se ne podudaraju", console.AllOutput, StringComparison.Ordinal);
+        Assert.DoesNotContain("Upozorenje", console.AllOutput, StringComparison.Ordinal);
+    }
+
+    private static async Task SeedOtherActiveAccountsAsync(TestEnvironment environment, int count)
+    {
+        for (var index = 1; index <= count; index++)
+        {
+            await RecoveryTestData.SeedUserAsync(environment.Services, $"korisnik{index}", [UserRoles.Operator]);
+        }
+    }
+
     private static Task<TestEnvironment> CreateEnvironmentAsync(string? databaseDirectory = null) =>
         TestEnvironment.CreateAsync(
             configureServices: services => services.AddSingleton<TimeProvider>(new MutableTimeProvider(Now)),
@@ -722,7 +784,7 @@ public sealed class RecoverAdminCommandTests
             return inner.IsEligibleAsync(username, cancellationToken);
         }
 
-        public Task<AdministratorRecoveryResult> RecoverAsync(
+        public Task<AdministratorRecoveryOutcome> RecoverAsync(
             AdministratorRecoveryRequest request,
             CancellationToken cancellationToken = default)
         {

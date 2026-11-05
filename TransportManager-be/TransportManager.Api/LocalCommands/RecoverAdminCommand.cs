@@ -1,3 +1,4 @@
+using TransportManager.Api.Domain;
 using TransportManager.Api.LocalCommands.Models;
 using TransportManager.Api.Services.IServices;
 using TransportManager.Api.Services.Models;
@@ -107,20 +108,30 @@ public sealed class RecoverAdminCommand(
                 "Lozinka i potvrda lozinke se ne podudaraju. " + NotRecovered);
         }
 
-        var result = await recoveryService.RecoverAsync(
+        var outcome = await recoveryService.RecoverAsync(
             new AdministratorRecoveryRequest(username, password, actorName),
             cancellationToken);
 
-        if (result == AdministratorRecoveryResult.Succeeded)
+        if (outcome.Result == AdministratorRecoveryResult.Succeeded)
         {
             console.WriteLine(
                 $"Administrator {username} je oporavljen. Sve postojeće sesije tog naloga su prekinute, "
                 + "a privremena lozinka mora biti promenjena pri sledećem prijavljivanju.");
+
+            // Recovery ignores the active-account limit, so it may leave more accounts active.
+            if (ActiveAccountLimit.IsExceeded(outcome.ActiveAccountCount))
+            {
+                console.WriteLine(
+                    $"Upozorenje: aktivno je {outcome.ActiveAccountCount} naloga, a dozvoljeno je najviše "
+                    + $"{ActiveAccountLimit.Maximum}. Broj aktivnih naloga može se smanjiti samo deaktivacijom "
+                    + "naloga u aplikaciji.");
+            }
+
             return 0;
         }
 
         // The service has already logged the refusal reason.
-        console.WriteErrorLine(result switch
+        console.WriteErrorLine(outcome.Result switch
         {
             AdministratorRecoveryResult.NotEligible =>
                 "Izabrani nalog nije administrator koji može biti oporavljen. " + NotRecovered,

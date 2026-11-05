@@ -3,7 +3,8 @@ import { LoginPage } from "./pages/LoginPage";
 import { PasswordChangePage } from "./pages/PasswordChangePage";
 import { PasswordChangeRequiredPage } from "./pages/PasswordChangeRequiredPage";
 import { PrivateHomePage } from "./pages/PrivateHomePage";
-import { NormalSessionRoute, RestrictedSessionRoute } from "./routes/AuthRoutes";
+import { UsersPage } from "./pages/UsersPage";
+import { AdministratorRoute, NormalSessionRoute, RestrictedSessionRoute } from "./routes/AuthRoutes";
 
 export function App() {
   return (
@@ -12,6 +13,9 @@ export function App() {
       <Route element={<NormalSessionRoute />}>
         <Route path="/" element={<PrivateHomePage />} />
         <Route path="/lozinka" element={<PasswordChangePage />} />
+        <Route element={<AdministratorRoute />}>
+          <Route path="/korisnici" element={<UsersPage />} />
+        </Route>
       </Route>
       <Route element={<RestrictedSessionRoute />}>
         <Route path="/promena-lozinke" element={<PasswordChangeRequiredPage />} />

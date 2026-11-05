@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using TransportManager.Api.Domain;
 using TransportManager.Api.Domain.IRepositories;
 using TransportManager.Api.Infrastructure;
@@ -34,7 +35,7 @@ public sealed class AdministratorRecoveryService(
             unitOfWork.DiscardFailedAttempt,
             cancellationToken);
 
-    public async Task<AdministratorRecoveryResult> RecoverAsync(
+    public async Task<AdministratorRecoveryOutcome> RecoverAsync(
         AdministratorRecoveryRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -48,7 +49,8 @@ public sealed class AdministratorRecoveryService(
 
         if (attempt.Result != AdministratorRecoveryResult.Succeeded)
         {
-            return Reject(attempt.Result, request.ActorName, attempt.Errors);
+            return new AdministratorRecoveryOutcome(
+                Reject(attempt.Result, request.ActorName, attempt.Errors));
         }
 
         // Logged only after the retry policy has returned, outside the committed attempt.
@@ -56,7 +58,9 @@ public sealed class AdministratorRecoveryService(
             "Administrator {UserId} recovered by local system operation of operating-system account {OperatingSystemAccount}",
             attempt.UserId,
             request.ActorName);
-        return AdministratorRecoveryResult.Succeeded;
+        return new AdministratorRecoveryOutcome(
+            AdministratorRecoveryResult.Succeeded,
+            attempt.ActiveAccountCount);
     }
 
     private async Task<AdministratorRecoveryCandidates> ReadCandidatesAsync(
@@ -170,10 +174,16 @@ public sealed class AdministratorRecoveryService(
 
             await unitOfWork.SaveAsync(cancellationToken);
 
+            // Read before commit: a failed read rolls the recovery back instead of turning a
+            // committed recovery into an error.
+            var activeAccountCount = await userManager.Users.CountAsync(
+                account => account.IsActive,
+                cancellationToken);
+
             // No SQLite operation follows the successful commit, so a busy exception
             // escaping this attempt necessarily occurred before commit completed.
             await unitOfWork.CommitAsync(cancellationToken);
-            return new RecoveryAttempt(AdministratorRecoveryResult.Succeeded, user.Id, []);
+            return new RecoveryAttempt(AdministratorRecoveryResult.Succeeded, user.Id, [], activeAccountCount);
         }
         catch
         {
@@ -230,7 +240,8 @@ public sealed class AdministratorRecoveryService(
     private sealed record RecoveryAttempt(
         AdministratorRecoveryResult Result,
         string? UserId,
-        IReadOnlyList<IdentityError> Errors)
+        IReadOnlyList<IdentityError> Errors,
+        int ActiveAccountCount = 0)
     {
         public static RecoveryAttempt Failed(
             AdministratorRecoveryResult result,
