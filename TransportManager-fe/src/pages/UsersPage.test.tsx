@@ -208,6 +208,133 @@ describe("user list page", () => {
     expect(requestedPages).toEqual([1, 2]);
   });
 
+  it("offers the status, role, sort and search controls and first requests the default view", async () => {
+    const requests: unknown[] = [];
+    start("/korisnici", {
+      users: (config) => {
+        requests.push({ ...(config.params as object) });
+        return { status: 200, data: list([row({ username: "administrator" })]) };
+      },
+    });
+
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    const optionLabels = (label: string) =>
+      within(screen.getByLabelText(label)).getAllByRole("option").map((option) => option.textContent);
+    expect(optionLabels("Status")).toEqual(["Aktivni", "Neaktivni", "Svi"]);
+    expect(screen.getByLabelText("Status")).toHaveValue("active");
+    expect(optionLabels("Uloga")).toEqual(["Sve uloge", "Administrator", "Operater", "Posmatrač"]);
+    expect(screen.getByLabelText("Uloga")).toHaveValue("");
+    expect(optionLabels("Sortiranje")).toEqual(["Prezime", "Ime", "Korisničko ime"]);
+    expect(screen.getByLabelText("Sortiranje")).toHaveValue("lastName");
+    expect(screen.getByLabelText("Pretraga")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Pretraži" })).toBeInTheDocument();
+    expect(requests).toEqual([{ page: 1, status: "active", sort: "lastName" }]);
+  });
+
+  it("requests the list with each changed control and returns to the first page", async () => {
+    const requests: Record<string, unknown>[] = [];
+    start("/korisnici", {
+      users: (config) => {
+        const params = { ...(config.params as Record<string, unknown>) };
+        requests.push(params);
+        const page = Number(params.page);
+        return {
+          status: 200,
+          data: list([row({ username: `korisnik-${requests.length}` })], { page, totalCount: 26, totalPages: 2 }),
+        };
+      },
+    });
+    const user = userEvent.setup();
+    const last = () => requests.at(-1);
+
+    expect(await screen.findByText("korisnik-1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sledeća" }));
+    await waitFor(() => expect(last()).toEqual({ page: 2, status: "active", sort: "lastName" }));
+
+    await user.selectOptions(screen.getByLabelText("Status"), "Neaktivni");
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "inactive", sort: "lastName" }));
+
+    await user.click(await screen.findByRole("button", { name: "Sledeća" }));
+    await waitFor(() => expect(last()).toEqual({ page: 2, status: "inactive", sort: "lastName" }));
+    await user.selectOptions(screen.getByLabelText("Uloga"), "Operater");
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "inactive", role: "Operator", sort: "lastName" }));
+
+    await user.selectOptions(screen.getByLabelText("Sortiranje"), "Ime");
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "inactive", role: "Operator", sort: "firstName" }));
+
+    // Typing alone sends nothing; the search applies on submit, trimmed.
+    const countBeforeTyping = requests.length;
+    await user.type(screen.getByLabelText("Pretraga"), "  šar  ");
+    expect(requests.length).toBe(countBeforeTyping);
+    await user.click(screen.getByRole("button", { name: "Pretraži" }));
+    await waitFor(() =>
+      expect(last()).toEqual({ page: 1, status: "inactive", role: "Operator", sort: "firstName", search: "šar" }),
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Sledeća" }));
+    await waitFor(() => expect(last()).toMatchObject({ page: 2, search: "šar" }));
+    await user.selectOptions(screen.getByLabelText("Status"), "Svi");
+    await waitFor(() =>
+      expect(last()).toEqual({ page: 1, status: "all", role: "Operator", sort: "firstName", search: "šar" }),
+    );
+
+    // Back to every role and an emptied search: neither parameter is sent.
+    await user.selectOptions(screen.getByLabelText("Uloga"), "Sve uloge");
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "firstName", search: "šar" }));
+    await user.clear(screen.getByLabelText("Pretraga"));
+    await user.type(screen.getByLabelText("Pretraga"), "{Enter}");
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "firstName" }));
+  });
+
+  it("applies typed but unsubmitted search text, trimmed, when a select changes", async () => {
+    const requests: Record<string, unknown>[] = [];
+    start("/korisnici", {
+      users: (config) => {
+        requests.push({ ...(config.params as Record<string, unknown>) });
+        return { status: 200, data: list([row({ username: `korisnik-${requests.length}` })]) };
+      },
+    });
+    const user = userEvent.setup();
+    const last = () => requests.at(-1);
+
+    expect(await screen.findByText("korisnik-1")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Pretraga"), "  šar ");
+    expect(requests).toHaveLength(1);
+
+    await user.selectOptions(screen.getByLabelText("Status"), "Svi");
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "lastName", search: "šar" }));
+
+    await user.clear(screen.getByLabelText("Pretraga"));
+    await user.selectOptions(screen.getByLabelText("Sortiranje"), "Ime");
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "firstName" }));
+
+    await user.type(screen.getByLabelText("Pretraga"), "lj");
+    await user.selectOptions(screen.getByLabelText("Uloga"), "Posmatrač");
+    await waitFor(() =>
+      expect(last()).toEqual({ page: 1, status: "all", role: "Viewer", sort: "firstName", search: "lj" }),
+    );
+    expect(screen.getByLabelText("Pretraga")).toHaveValue("lj");
+  });
+
+  it("visibly marks inactive accounts", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([
+          row({ username: "aktivan", isActive: true }),
+          row({ username: "neaktivan", isActive: false }),
+        ]),
+      }),
+    });
+
+    const inactiveRow = await screen.findByRole("row", { name: /^neaktivan / });
+    const activeRow = screen.getByRole("row", { name: /^aktivan / });
+    expect(inactiveRow).toHaveClass("users-table__row--inactive");
+    expect(within(inactiveRow).getByText("Neaktivan")).toHaveClass("user-flag", "user-flag--inactive");
+    expect(activeRow).not.toHaveClass("users-table__row--inactive");
+    expect(within(activeRow).queryByText("Neaktivan")).not.toBeInTheDocument();
+  });
+
   it("shows no page controls when everything fits on one page", async () => {
     start("/korisnici");
 

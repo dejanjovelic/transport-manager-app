@@ -7,6 +7,7 @@ using TransportManager.Api.Domain;
 using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.Exceptions;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Tests.Infrastructure;
 
 namespace TransportManager.Api.Tests.Services;
@@ -51,7 +52,7 @@ public sealed class UserManagementServiceTests
 
         await using var scope = environment.Services.CreateAsyncScope();
         var exception = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
-            scope.ServiceProvider.GetRequiredService<IUserManagementService>().GetUsersAsync(1));
+            scope.ServiceProvider.GetRequiredService<IUserManagementService>().GetUsersAsync(new UserListQuery()));
 
         Assert.Equal("DATABASE_BUSY", exception.Code);
         Assert.Equal("Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.", exception.Message);
@@ -62,7 +63,7 @@ public sealed class UserManagementServiceTests
     private static async Task<Dictionary<string, bool>> ReadLockoutFlagsAsync(TestEnvironment environment)
     {
         await using var scope = environment.Services.CreateAsyncScope();
-        var list = await scope.ServiceProvider.GetRequiredService<IUserManagementService>().GetUsersAsync(1);
+        var list = await scope.ServiceProvider.GetRequiredService<IUserManagementService>().GetUsersAsync(new UserListQuery());
         return list.Items.ToDictionary(item => item.Username, item => item.IsLockedOut);
     }
 

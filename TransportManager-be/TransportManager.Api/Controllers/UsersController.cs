@@ -1,8 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TransportManager.Api.Controllers.ModelBinding;
 using TransportManager.Api.Services.Dtos.Users;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Startup;
 
 namespace TransportManager.Api.Controllers;
@@ -20,6 +22,12 @@ public sealed class UsersController(IUserManagementService userManagementService
     public async Task<ActionResult<UserListDto>> GetUsers(
         [FromQuery, Range(1, int.MaxValue, ErrorMessage = "Broj stranice mora biti najmanje 1.")]
         int page = 1,
+        [ModelBinder(typeof(EnumNameModelBinder))] UserStatusFilter status = UserStatusFilter.Active,
+        [ModelBinder(typeof(EnumNameModelBinder))] UserRoleFilter? role = null,
+        [FromQuery] string? search = null,
+        [ModelBinder(typeof(EnumNameModelBinder))] UserSort sort = UserSort.LastName,
         CancellationToken cancellationToken = default) =>
-        await userManagementService.GetUsersAsync(page, cancellationToken);
+        await userManagementService.GetUsersAsync(
+            new UserListQuery(page, status, role, search, sort),
+            cancellationToken);
 }

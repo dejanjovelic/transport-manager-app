@@ -270,6 +270,62 @@ button.secondary {
   min-width: 0;
 }
 
+// Mobile first: one control per row; wider screens put the selects side by side.
+.user-filters {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-top: 1rem;
+
+  label {
+    display: block;
+    margin: 0 0 0.3rem;
+  }
+
+  select {
+    width: 100%;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid #b7c5ce;
+    border-radius: 0.7rem;
+    color: $ink;
+    background: white;
+    font: inherit;
+
+    &:focus {
+      border-color: $accent;
+      outline: 3px solid rgba($accent, 0.16);
+    }
+  }
+
+  &__field {
+    min-width: 0;
+  }
+
+  &__search-row {
+    display: flex;
+    gap: 0.5rem;
+
+    input {
+      min-width: 0;
+      padding: 0.7rem 0.8rem;
+    }
+
+    button {
+      margin-top: 0;
+      flex-shrink: 0;
+    }
+  }
+}
+
+@media (min-width: 48rem) {
+  .user-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+    &__search {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
 // Narrow screens scroll the table sideways instead of the whole page.
 .table-scroll {
   overflow-x: auto;
@@ -296,6 +352,11 @@ button.secondary {
     text-transform: uppercase;
     white-space: nowrap;
   }
+
+  &__row--inactive td {
+    color: $muted;
+    background: #f3f5f7;
+  }
 }
 
 .user-flag {
@@ -312,6 +373,11 @@ button.secondary {
   &--warning {
     color: #741e24;
     background: #fff1f2;
+  }
+
+  &--inactive {
+    color: #3d4a57;
+    background: #dfe5ea;
   }
 }
 

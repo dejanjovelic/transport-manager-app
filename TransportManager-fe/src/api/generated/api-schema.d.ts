@@ -451,6 +451,10 @@ export interface paths {
             parameters: {
                 query?: {
                     page?: number | string;
+                    status?: components["schemas"]["UserStatusFilter"];
+                    role?: components["schemas"]["UserRoleFilter"];
+                    search?: string;
+                    sort?: components["schemas"]["UserSort"];
                 };
                 header?: never;
                 path?: never;
@@ -590,6 +594,12 @@ export interface components {
             isLockedOut: boolean;
             mustChangePassword: boolean;
         };
+        /** @enum {unknown} */
+        UserRoleFilter: "Administrator" | "Operator" | "Viewer" | null;
+        /** @enum {unknown} */
+        UserSort: "lastName" | "firstName" | "username";
+        /** @enum {unknown} */
+        UserStatusFilter: "active" | "inactive" | "all";
         ValidationProblemDetails: {
             type?: null | string;
             title?: null | string;

@@ -320,6 +320,343 @@ public sealed class UserListTests
         Assert.DoesNotContain("lastSignIn", text, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("", new[] { AdminUsername, "aktivan" })]
+    [InlineData("?status=active", new[] { AdminUsername, "aktivan" })]
+    [InlineData("?status=ACTIVE", new[] { AdminUsername, "aktivan" })]
+    [InlineData("?status=", new[] { AdminUsername, "aktivan" })]
+    [InlineData("?status=inactive", new[] { "neaktivan" })]
+    [InlineData("?status=all", new[] { AdminUsername, "aktivan", "neaktivan" })]
+    public async Task Status_filter_lists_active_inactive_or_all_accounts_and_defaults_to_active(
+        string query,
+        string[] expected)
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedUserAsync(factory, "aktivan", "Aktivić", [UserRoles.Operator]);
+        await SeedUserAsync(factory, "neaktivan", "Neaktivić", [UserRoles.Operator], isActive: false);
+        using var client = await SignInAdministratorAsync(factory);
+
+        using var body = await GetListAsync(client, query);
+
+        Assert.Equal(expected, Usernames(body));
+        Assert.Equal(expected.Length, body.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(2, body.RootElement.GetProperty("activeAccountCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task Role_filter_lists_only_accounts_whose_only_role_is_the_selected_role()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedUserAsync(factory, "operater", "Operatorović", [UserRoles.Operator]);
+        await SeedUserAsync(factory, "posmatrac", "Posmatrić", [UserRoles.Viewer]);
+        await SeedUserAsync(factory, "bezuloge", "Bezulogić", []);
+        await SeedUserAsync(factory, "dveuloge", "Dvoulogić", [UserRoles.Operator, UserRoles.Viewer]);
+        await SeedUserAsync(factory, "adminoperater", "Dvostrukić", [UserRoles.Administrator, UserRoles.Operator]);
+        await SeedUserAsync(factory, "neaktivanoperater", "Neaktivić", [UserRoles.Operator], isActive: false);
+        using var client = await SignInAdministratorAsync(factory);
+
+        async Task AssertUsernamesAsync(string query, params string[] expected)
+        {
+            using var body = await GetListAsync(client, query);
+            Assert.Equal(expected.Order(StringComparer.Ordinal), Usernames(body).Order(StringComparer.Ordinal));
+            Assert.Equal(expected.Length, body.RootElement.GetProperty("totalCount").GetInt32());
+        }
+
+        // Accounts with no role or several roles (Neispravna uloga) match no role filter.
+        await AssertUsernamesAsync("?role=Administrator", AdminUsername);
+        await AssertUsernamesAsync("?role=Operator", "operater");
+        await AssertUsernamesAsync("?role=operator", "operater");
+        await AssertUsernamesAsync("?role=Viewer", "posmatrac");
+        await AssertUsernamesAsync("?role=Operator&status=inactive", "neaktivanoperater");
+        await AssertUsernamesAsync("?role=Operator&status=all", "operater", "neaktivanoperater");
+
+        // Without a role filter they are listed like any other account.
+        string[] everyActive = [AdminUsername, "operater", "posmatrac", "bezuloge", "dveuloge", "adminoperater"];
+        await AssertUsernamesAsync(string.Empty, everyActive);
+        await AssertUsernamesAsync("?role=", everyActive);
+    }
+
+    [Theory]
+    [InlineData("status=1", "status")]
+    [InlineData("status=7", "status")]
+    [InlineData("status=-1", "status")]
+    [InlineData("status=active,inactive", "status")]
+    [InlineData("status=aktivni", "status")]
+    [InlineData("status=active&status=all", "status")]
+    [InlineData("role=0", "role")]
+    [InlineData("role=7", "role")]
+    [InlineData("role=Admin", "role")]
+    [InlineData("role=Administrator,Operator", "role")]
+    [InlineData("role=Viewer&role=Viewer", "role")]
+    [InlineData("sort=2", "sort")]
+    [InlineData("sort=last_name", "sort")]
+    [InlineData("sort=lastName,username", "sort")]
+    [InlineData("sort=lastName&sort=username", "sort")]
+    public async Task Unknown_numeric_combined_or_repeated_values_are_a_validation_problem_without_a_list(
+        string query,
+        string parameter)
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = await SignInAdministratorAsync(factory);
+
+        var response = await client.GetAsync("/api/users?" + query);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        AssertNoStore(response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var body = await ReadJsonAsync(response);
+        Assert.False(body.RootElement.TryGetProperty("items", out _));
+        Assert.Equal([parameter], body.RootElement.GetProperty("errors").EnumerateObject().Select(property => property.Name));
+    }
+
+    [Theory]
+    [InlineData("?sort=lastname")]
+    [InlineData("?sort=LASTNAME")]
+    [InlineData("?sort=firstname")]
+    [InlineData("?sort=USERNAME")]
+    [InlineData("?status=All")]
+    [InlineData("?role=VIEWER")]
+    [InlineData("?status=&role=&sort=&search=")]
+    public async Task Defined_names_in_any_case_and_empty_values_are_accepted(string query)
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = await SignInAdministratorAsync(factory);
+
+        using var body = await GetListAsync(client, query);
+
+        Assert.True(body.RootElement.TryGetProperty("items", out _));
+    }
+
+    // Default status is active, so "u8" (inactive) appears only with status=all. Several cases
+    // differ between Serbian casing and sr-Latn-RS collation, which treats dž, lj and nj as
+    // indivisible letters: Kol, l, n, d and Mlad find a name only when a match may end or start
+    // inside one of them.
+    [Theory]
+    [InlineData("š", new[] { "u2", "u5" })]
+    [InlineData("Š", new[] { "u2", "u5" })]
+    [InlineData("šar", new[] { "u2" })]
+    [InlineData("ŠARIĆ", new[] { "u2" })]
+    [InlineData("s", new[] { AdminUsername, "u1" })]
+    [InlineData("sar", new[] { "u1" })]
+    [InlineData("Kol", new[] { "u3" })]
+    [InlineData("l", new[] { "u3", "u4", "u7" })]
+    [InlineData("n", new[] { AdminUsername, "u1", "u2", "u5", "u6", "u7" })]
+    [InlineData("d", new[] { AdminUsername, "u6", "u7" })]
+    [InlineData("Mlad", new[] { "u7" })]
+    [InlineData("lj", new[] { "u3", "u4" })]
+    [InlineData("pera", new[] { "u5" })]
+    [InlineData("U3", new[] { "u3" })]
+    [InlineData("  šar  ", new[] { "u2" })]
+    [InlineData("xyz", new string[0])]
+    public async Task Search_matches_username_first_or_last_name_with_serbian_case_but_not_ignoring_diacritics(
+        string search,
+        string[] expected)
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedSearchUsersAsync(factory);
+        using var client = await SignInAdministratorAsync(factory);
+
+        using var body = await GetListAsync(client, "?search=" + Uri.EscapeDataString(search));
+
+        Assert.Equal(expected.Order(StringComparer.Ordinal), Usernames(body).Order(StringComparer.Ordinal));
+        Assert.Equal(expected.Length, body.RootElement.GetProperty("totalCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task Search_combines_with_the_status_filter_and_blank_search_lists_everything()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedSearchUsersAsync(factory);
+        using var client = await SignInAdministratorAsync(factory);
+
+        using (var active = await GetListAsync(client, "?search=šar"))
+        {
+            Assert.Equal(["u2"], Usernames(active));
+        }
+
+        using (var all = await GetListAsync(client, "?search=šar&status=all"))
+        {
+            Assert.Equal(["u2", "u8"], Usernames(all).Order(StringComparer.Ordinal));
+        }
+
+        using (var blank = await GetListAsync(client, "?search=%20%20"))
+        {
+            Assert.Equal(8, blank.RootElement.GetProperty("totalCount").GetInt32());
+        }
+    }
+
+    // Only status, role and sort reject a repeated parameter; search and page use the first value
+    // (confirmed by the user on 2026-11-06, Slice 03 Review 1).
+    [Fact]
+    public async Task Repeated_search_and_page_use_the_first_value()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedSearchUsersAsync(factory);
+        using var client = await SignInAdministratorAsync(factory);
+
+        using (var first = await GetListAsync(client, "?search=" + Uri.EscapeDataString("šar") + "&search=xyz"))
+        {
+            Assert.Equal(["u2"], Usernames(first));
+        }
+
+        using (var reversed = await GetListAsync(client, "?search=xyz&search=" + Uri.EscapeDataString("šar")))
+        {
+            Assert.Empty(Usernames(reversed));
+        }
+
+        using (var page = await GetListAsync(client, "?page=2&page=1"))
+        {
+            Assert.Equal(2, page.RootElement.GetProperty("page").GetInt32());
+            Assert.Empty(Usernames(page));
+        }
+    }
+
+    public static TheoryData<string, string[], string[]> SortCases => new()
+    {
+        {
+            // Serbian: C < Č < Ć < D < Dz < Dž < Đ, L < Lj, N < Nj, S < Š, Z < Ž. InvariantCulture
+            // puts Ljubić before Lukić, Njegoš before Novak, Ćirić before Čolić, and Džajić before
+            // Dzinić; Ordinal also puts every letter with a diacritic after Z.
+            "lastName",
+            [
+                "Žarić", "Njegoš", "Ljubić", "Džajić", "Ćirić", "Zarić", "Novak", "Lukić", "Dzinić", "Čolić",
+                "Šarić", "Đorđević", "Cvetić", "Sarić", "Dimić", "Nikolić"
+            ],
+            [
+                "Cvetić", "Čolić", "Ćirić", "Dimić", "Dzinić", "Džajić", "Đorđević", "Lukić", "Ljubić",
+                "Nikolić", "Novak", "Njegoš", "Petrović", "Petrović", "Sarić", "Šarić", "Zarić", "Žarić"
+            ]
+        },
+        {
+            "firstName",
+            [
+                "Žarko", "Njegoslav", "Ljubomir", "Džemal", "Ćamil", "Zoran", "Novak", "Luka", "Dzenis", "Čedomir",
+                "Šime", "Đorđe", "Cvijetin", "Sava", "Dimitrije", "Nikola"
+            ],
+            [
+                "Cvijetin", "Čedomir", "Ćamil", "Dimitrije", "Dzenis", "Džemal", "Đorđe", "Luka", "Ljubomir",
+                "Nikola", "Novak", "Njegoslav", "Petrović", "Petrović", "Sava", "Šime", "Zoran", "Žarko"
+            ]
+        },
+        {
+            // Usernames are ASCII, but lj and nj are still Serbian letters: InvariantCulture and
+            // Ordinal put ljubic before lukic and njegos before novak; Ordinal also puts Bojan
+            // before ana.
+            "username",
+            ["zoran", "njegos", "ljubic", "novak", "Bojan", "lukic", "nikola", "ana", "lazar", "zarko", "dimic"],
+            ["ana", "Bojan", "dimic", "lazar", "lukic", "ljubic", "nikola", "novak", "njegos", "zarko", "zoran"]
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(SortCases))]
+    public async Task Each_sort_key_follows_the_serbian_alphabet_with_username_as_the_tie_breaker(
+        string sort,
+        string[] seeded,
+        string[] expected)
+    {
+        await using var factory = await CreateFactoryAsync();
+        var index = 0;
+        foreach (var value in seeded)
+        {
+            index++;
+            switch (sort)
+            {
+                case "lastName":
+                    await SeedUserAsync(factory, $"s{index:00}", value, [UserRoles.Operator]);
+                    break;
+                case "firstName":
+                    await SeedUserAsync(factory, $"s{index:00}", "Prezime", [UserRoles.Operator], firstName: value);
+                    break;
+                default:
+                    await SeedUserAsync(factory, value, "Prezime", [UserRoles.Operator]);
+                    break;
+            }
+        }
+
+        if (sort != "username")
+        {
+            // Equal sort values: the username decides, in Serbian order (lukic before ljubic).
+            await SeedTieAsync(factory, sort, "ljubic");
+            await SeedTieAsync(factory, sort, "lukic");
+        }
+
+        using var client = await SignInAdministratorAsync(factory);
+
+        // The role filter keeps the administrator out of the compared rows.
+        using var body = await GetListAsync(client, $"?role=Operator&sort={sort}");
+
+        var items = body.RootElement.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(expected, items.Select(item => item.GetProperty(sort).GetString()));
+        if (sort != "username")
+        {
+            var tied = items.Where(item => item.GetProperty(sort).GetString() == "Petrović").ToList();
+            Assert.Equal(["lukic", "ljubic"], tied.Select(item => item.GetProperty("username").GetString()));
+        }
+    }
+
+    [Fact]
+    public async Task Totals_and_pages_follow_the_filters_while_the_active_count_does_not()
+    {
+        await using var factory = await CreateFactoryAsync();
+        for (var index = 1; index <= 30; index++)
+        {
+            await SeedUserAsync(factory, $"operater{index:00}", $"Operatorović{index:00}", [UserRoles.Operator]);
+        }
+
+        for (var index = 1; index <= 5; index++)
+        {
+            await SeedUserAsync(factory, $"posmatrac{index}", $"Posmatrić{index}", [UserRoles.Viewer]);
+        }
+
+        for (var index = 1; index <= 3; index++)
+        {
+            await SeedUserAsync(factory, $"neaktivan{index}", $"Neaktivić{index}", [UserRoles.Operator], isActive: false);
+        }
+
+        using var client = await SignInAdministratorAsync(factory);
+        // The administrator, 30 operators and 5 viewers are active.
+        const int active = 36;
+
+        async Task AssertTotalsAsync(string query, int page, int itemCount, int totalCount, int totalPages)
+        {
+            using var body = await GetListAsync(client, query);
+            Assert.Equal(page, body.RootElement.GetProperty("page").GetInt32());
+            Assert.Equal(itemCount, body.RootElement.GetProperty("items").GetArrayLength());
+            Assert.Equal(totalCount, body.RootElement.GetProperty("totalCount").GetInt32());
+            Assert.Equal(totalPages, body.RootElement.GetProperty("totalPages").GetInt32());
+            Assert.Equal(active, body.RootElement.GetProperty("activeAccountCount").GetInt32());
+        }
+
+        await AssertTotalsAsync("?role=Operator", 1, 25, 30, 2);
+        await AssertTotalsAsync("?role=Operator&page=2", 2, 5, 30, 2);
+        await AssertTotalsAsync("?role=Operator&status=all&page=2", 2, 8, 33, 2);
+        await AssertTotalsAsync("?role=Viewer", 1, 5, 5, 1);
+        await AssertTotalsAsync("?status=inactive", 1, 3, 3, 1);
+        await AssertTotalsAsync("?status=all&page=2", 2, 14, 39, 2);
+        await AssertTotalsAsync("?search=posmatr", 1, 5, 5, 1);
+        await AssertTotalsAsync("?search=nikoga", 1, 0, 0, 0);
+    }
+
+    private static async Task SeedSearchUsersAsync(AuthenticationWebApplicationFactory factory)
+    {
+        // Usernames contain no letter that any case searches for except "U3".
+        await SeedUserAsync(factory, "u1", "Sarić", [UserRoles.Operator], firstName: "Ana");
+        await SeedUserAsync(factory, "u2", "Šarić", [UserRoles.Operator], firstName: "Ivan");
+        // Each name below contains its letter only inside lj, nj or dž.
+        await SeedUserAsync(factory, "u3", "Koljević", [UserRoles.Operator], firstName: "Marko");
+        await SeedUserAsync(factory, "u4", "Ljubić", [UserRoles.Operator], firstName: "Petar");
+        await SeedUserAsync(factory, "u5", "Njegoš", [UserRoles.Operator], firstName: "Pera");
+        await SeedUserAsync(factory, "u6", "Džamić", [UserRoles.Operator], firstName: "Zoran");
+        await SeedUserAsync(factory, "u7", "Mladženović", [UserRoles.Operator], firstName: "Mila");
+        await SeedUserAsync(factory, "u8", "Šaranović", [UserRoles.Operator], isActive: false, firstName: "Ana");
+    }
+
+    private static Task SeedTieAsync(AuthenticationWebApplicationFactory factory, string sort, string username) =>
+        sort == "lastName"
+            ? SeedUserAsync(factory, username, "Petrović", [UserRoles.Operator])
+            : SeedUserAsync(factory, username, "Prezime", [UserRoles.Operator], firstName: "Petrović");
+
     private static ClaimsPrincipal CreatePrincipal(params string[] roles)
     {
         var claims = new List<Claim>
@@ -348,7 +685,8 @@ public sealed class UserListTests
         bool mustChangePassword = false,
         DateTimeOffset? lockoutEnd = null,
         string? email = null,
-        string? phoneNumber = null)
+        string? phoneNumber = null,
+        string firstName = "Ime")
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
@@ -364,7 +702,7 @@ public sealed class UserListTests
         var user = new ApplicationUser
         {
             UserName = username,
-            FirstName = "Ime",
+            FirstName = firstName,
             LastName = lastName,
             Email = email,
             PhoneNumber = phoneNumber,
@@ -448,6 +786,11 @@ public sealed class UserListTests
 
     private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+    private static List<string> Usernames(JsonDocument body) =>
+        body.RootElement.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("username").GetString()!)
+            .ToList();
 
     private static Dictionary<string, bool> Flags(JsonDocument body, string flag) =>
         body.RootElement.GetProperty("items").EnumerateArray().ToDictionary(

@@ -6,6 +6,7 @@ using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.Dtos.Users;
 using TransportManager.Api.Services.Exceptions;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 
 namespace TransportManager.Api.Services;
 
@@ -18,13 +19,17 @@ public sealed class UserManagementService(
 {
     public const int PageSize = 25;
 
+    private static readonly CultureInfo SerbianCulture = CultureInfo.GetCultureInfo("sr-Latn-RS");
+
     // SQLite compares case-insensitively only for ASCII, so ordering happens in memory with
     // the Serbian alphabet (dž, lj and nj are letters of their own).
     private static readonly StringComparer SerbianComparer =
-        StringComparer.Create(CultureInfo.GetCultureInfo("sr-Latn-RS"), ignoreCase: false);
+        StringComparer.Create(SerbianCulture, ignoreCase: false);
 
-    public async Task<UserListDto> GetUsersAsync(int page, CancellationToken cancellationToken = default)
+    public async Task<UserListDto> GetUsersAsync(UserListQuery query, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(query);
+        var page = query.Page;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
 
         List<UserListItemDto> users;
@@ -43,10 +48,29 @@ public sealed class UserManagementService(
                 "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.");
         }
 
+        // Counted before filtering: the count is independent of the list's filters.
         var activeAccountCount = users.Count(user => user.IsActive);
+        // An account without exactly one role has a null role, so no role filter matches it.
+        var role = query.Role?.ToString();
+        var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim().ToUpper(SerbianCulture);
         var matching = users
-            .Where(user => user.IsActive)
-            .OrderBy(user => user.LastName, SerbianComparer)
+            .Where(user => query.Status switch
+            {
+                UserStatusFilter.Active => user.IsActive,
+                UserStatusFilter.Inactive => !user.IsActive,
+                _ => true
+            })
+            .Where(user => role is null || user.Role == role)
+            .Where(user => search is null
+                || ContainsSearch(user.Username, search)
+                || ContainsSearch(user.FirstName, search)
+                || ContainsSearch(user.LastName, search))
+            .OrderBy(user => query.Sort switch
+            {
+                UserSort.FirstName => user.FirstName,
+                UserSort.Username => user.Username,
+                _ => user.LastName
+            }, SerbianComparer)
             .ThenBy(user => user.Username, SerbianComparer)
             .ThenBy(user => user.Username, StringComparer.Ordinal)
             .ToList();
@@ -60,6 +84,12 @@ public sealed class UserManagementService(
 
         return new UserListDto(items, page, PageSize, matching.Count, totalPages, activeAccountCount);
     }
+
+    // Serbian casing (š finds Š) with an exact character match, so diacritics still count (s does
+    // not find š). Culture collation is not used here: it treats dž, lj and nj as indivisible, so
+    // "Kol" would not find "Koljević".
+    private static bool ContainsSearch(string value, string upperSearch) =>
+        value.ToUpper(SerbianCulture).Contains(upperSearch, StringComparison.Ordinal);
 
     private async Task<List<UserListItemDto>> ReadUsersAsync(CancellationToken cancellationToken)
     {

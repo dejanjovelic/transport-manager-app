@@ -1,32 +1,142 @@
 import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { getUsers, type UserListItem } from "../api/users";
+import {
+  getUsers,
+  type UserListItem,
+  type UserListParams,
+  type UserRoleFilter,
+  type UserSort,
+  type UserStatusFilter,
+} from "../api/users";
 import { isConnectivityFailure, isForbidden, isUnauthorized } from "../api/requestFailure";
 
 /** The LAN edition permits at most this many active accounts; the API enforces it. */
 const maxActiveAccounts = 6;
 
-const roleLabels: Record<string, string> = {
+const roleLabels: Record<UserRoleFilter, string> = {
   Administrator: "Administrator",
   Operator: "Operater",
   Viewer: "Posmatrač",
 };
+
+const statusOptions: { value: UserStatusFilter; label: string }[] = [
+  { value: "active", label: "Aktivni" },
+  { value: "inactive", label: "Neaktivni" },
+  { value: "all", label: "Svi" },
+];
+
+const sortOptions: { value: UserSort; label: string }[] = [
+  { value: "lastName", label: "Prezime" },
+  { value: "firstName", label: "Ime" },
+  { value: "username", label: "Korisničko ime" },
+];
+
+type Filters = {
+  status: UserStatusFilter;
+  role: UserRoleFilter | "";
+  search: string;
+  sort: UserSort;
+};
+
+const defaultFilters: Filters = { status: "active", role: "", search: "", sort: "lastName" };
+
+function toParams(filters: Filters, page: number): UserListParams {
+  const params: UserListParams = { page, status: filters.status, sort: filters.sort };
+  if (filters.role !== "") {
+    params.role = filters.role;
+  }
+  if (filters.search !== "") {
+    params.search = filters.search;
+  }
+  return params;
+}
+
+function UserFilters({ filters, onChange }: { filters: Filters; onChange: (filters: Filters) => void }) {
+  const { register, handleSubmit, getValues } = useForm<{ search: string }>({ defaultValues: { search: filters.search } });
+
+  // Every change applies the text currently in the search field, so the list always matches
+  // what the controls show; typing alone still sends nothing.
+  function apply(change: Partial<Filters>) {
+    onChange({ ...filters, ...change, search: getValues("search").trim() });
+  }
+
+  return (
+    <form
+      className="user-filters"
+      role="search"
+      onSubmit={handleSubmit(() => apply({}))}
+    >
+      <div className="user-filters__field">
+        <label htmlFor="user-status">Status</label>
+        <select
+          id="user-status"
+          value={filters.status}
+          onChange={(event) => apply({ status: event.target.value as UserStatusFilter })}
+        >
+          {statusOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </div>
+      <div className="user-filters__field">
+        <label htmlFor="user-role">Uloga</label>
+        <select
+          id="user-role"
+          value={filters.role}
+          onChange={(event) => apply({ role: event.target.value as UserRoleFilter | "" })}
+        >
+          <option value="">Sve uloge</option>
+          {(Object.keys(roleLabels) as UserRoleFilter[]).map((role) => (
+            <option key={role} value={role}>{roleLabels[role]}</option>
+          ))}
+        </select>
+      </div>
+      <div className="user-filters__field">
+        <label htmlFor="user-sort">Sortiranje</label>
+        <select
+          id="user-sort"
+          value={filters.sort}
+          onChange={(event) => apply({ sort: event.target.value as UserSort })}
+        >
+          {sortOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </div>
+      <div className="user-filters__field user-filters__search">
+        <label htmlFor="user-search">Pretraga</label>
+        <div className="user-filters__search-row">
+          <input
+            id="user-search"
+            type="search"
+            placeholder="Korisničko ime, ime ili prezime"
+            {...register("search")}
+          />
+          <button type="submit">Pretraži</button>
+        </div>
+      </div>
+    </form>
+  );
+}
 
 function RoleCell({ role }: { role: UserListItem["role"] }) {
   // No role or several roles: the account needs a role change.
   if (role === null) {
     return <span className="user-flag user-flag--warning">Neispravna uloga</span>;
   }
-  return <>{roleLabels[role] ?? role}</>;
+  return <>{role in roleLabels ? roleLabels[role as UserRoleFilter] : role}</>;
 }
 
 function UserRow({ user }: { user: UserListItem }) {
   return (
-    <tr>
+    <tr className={user.isActive ? undefined : "users-table__row--inactive"}>
       <td>{user.username}</td>
       <td>{user.firstName} {user.lastName}</td>
       <td><RoleCell role={user.role} /></td>
-      <td>{user.isActive ? "Aktivan" : "Neaktivan"}</td>
+      <td>
+        {user.isActive ? "Aktivan" : <span className="user-flag user-flag--inactive">Neaktivan</span>}
+      </td>
       <td>{user.email}</td>
       <td>{user.phoneNumber}</td>
       <td>
@@ -51,11 +161,19 @@ function ListFailure({ error }: { error: unknown }) {
 
 export function UsersPage() {
   const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState(defaultFilters);
+  const params = toParams(filters, page);
   const users = useQuery({
-    queryKey: ["users", "list", page],
-    queryFn: () => getUsers(page),
+    queryKey: ["users", "list", params],
+    queryFn: () => getUsers(params),
     retry: false,
   });
+
+  function changeFilters(next: Filters) {
+    // Any change starts again from the first page of the new result.
+    setFilters(next);
+    setPage(1);
+  }
   const list = users.data;
   const activeAccountCount = list ? Number(list.activeAccountCount) : 0;
   const totalPages = list ? Number(list.totalPages) : 0;
@@ -65,6 +183,7 @@ export function UsersPage() {
       <section>
         <p className="eyebrow">TransportManager</p>
         <h1>Korisnici</h1>
+        <UserFilters filters={filters} onChange={changeFilters} />
         {users.isPending && <p>Učitavanje korisnika...</p>}
         {users.isError && <ListFailure error={users.error} />}
         {list && (
