@@ -612,6 +612,14 @@ the steps, what to observe (screen, network, console, files), and the expected
 result. Mark that part of the criterion `NOT VERIFIED` until the user reports
 the result.
 
+Every precondition in the manual script must be reachable by the user. When a
+step needs data or state that the application cannot yet produce (for example
+accounts with a role or status that no UI or command creates yet), give the
+exact way to create it outside the application, such as a SQL block or command
+checked against the current schema on a copy, together with a cleanup step
+that removes exactly what it created. If no safe way exists, mark the step as
+not executable and say why.
+
 Run the final builds, tests, and checks after the last code change. If code
 changes after a check, including restoring files after mutations, rerun the
 affected checks. The completion report must state that verification ran on the
