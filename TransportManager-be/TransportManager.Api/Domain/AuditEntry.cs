@@ -31,11 +31,16 @@ public sealed class AuditEntry
 public static class AuditActorTypes
 {
     public const string LocalSystemOperation = "LocalSystemOperation";
+
+    /// <summary>A user signed in to the web application, recorded in ActorUserId and ActorName.</summary>
+    public const string SignedInUser = "SignedInUser";
 }
 
 public static class AuditOperations
 {
     public const string AdministratorRecovery = "AdministratorRecovery";
+
+    public const string UserCreated = "UserCreated";
 }
 
 public static class AuditEntityTypes

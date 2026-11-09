@@ -6,7 +6,8 @@ namespace TransportManager.Api.Controllers.ExceptionHandling;
 
 /// <summary>
 /// Turns every exception that reaches the pipeline into an <see cref="ApiErrorDto"/> response.
-/// Expected rejections keep their code and message; anything else is logged once and reported
+/// Expected rejections keep their code and message, and a rejection without a code has an empty
+/// body; anything else is logged once and reported
 /// as <c>500 UNEXPECTED_ERROR</c> without internal detail. <c>SQLITE_BUSY</c> is deliberately
 /// not mapped here: a service that retries decides what exhausted retries mean.
 /// </summary>
@@ -24,6 +25,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
         var statusCode = exception switch
         {
             BadRequestException => StatusCodes.Status400BadRequest,
+            UnauthorizedException => StatusCodes.Status401Unauthorized,
             ForbiddenException => StatusCodes.Status403Forbidden,
             NotFoundException => StatusCodes.Status404NotFound,
             ConflictException => StatusCodes.Status409Conflict,
@@ -31,7 +33,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
             _ => StatusCodes.Status500InternalServerError
         };
 
-        ApiErrorDto error;
+        httpContext.Response.StatusCode = statusCode;
         if (statusCode == StatusCodes.Status500InternalServerError)
         {
             logger.LogError(
@@ -39,16 +41,18 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
                 "Unexpected error while processing {Method} {Path}",
                 httpContext.Request.Method,
                 httpContext.Request.Path);
-            error = UnexpectedError;
-        }
-        else
-        {
-            var rejection = (ApplicationRejectionException)exception;
-            error = new ApiErrorDto(rejection.Code, rejection.Message);
+            await httpContext.Response.WriteAsJsonAsync(UnexpectedError, cancellationToken);
+            return true;
         }
 
-        httpContext.Response.StatusCode = statusCode;
-        await httpContext.Response.WriteAsJsonAsync(error, cancellationToken);
+        var rejection = (ApplicationRejectionException)exception;
+        if (rejection.HasBody)
+        {
+            await httpContext.Response.WriteAsJsonAsync(
+                new ApiErrorDto(rejection.Code, rejection.Message),
+                cancellationToken);
+        }
+
         return true;
     }
 }

@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
+import { CreateUserDialog } from "../components/CreateUserDialog";
 import {
   getUsers,
+  userQueryKeys,
   type UserListItem,
   type UserListParams,
   type UserRoleFilter,
@@ -162,9 +164,10 @@ function ListFailure({ error }: { error: unknown }) {
 export function UsersPage() {
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState(defaultFilters);
+  const [creating, setCreating] = useState(false);
   const params = toParams(filters, page);
   const users = useQuery({
-    queryKey: ["users", "list", params],
+    queryKey: [...userQueryKeys.list, params],
     queryFn: () => getUsers(params),
     retry: false,
   });
@@ -177,12 +180,30 @@ export function UsersPage() {
   const list = users.data;
   const activeAccountCount = list ? Number(list.activeAccountCount) : 0;
   const totalPages = list ? Number(list.totalPages) : 0;
+  // The count can exceed the limit (after --recover-admin), so "reached" means at or above it.
+  const limitReached = activeAccountCount >= maxActiveAccounts;
 
   return (
     <main className="private-page users-page">
       <section>
         <p className="eyebrow">TransportManager</p>
         <h1>Korisnici</h1>
+        <div className="user-actions">
+          <button
+            type="button"
+            disabled={!list || limitReached}
+            aria-describedby={list && limitReached ? "create-user-disabled" : undefined}
+            onClick={() => setCreating(true)}
+          >
+            Novi korisnik
+          </button>
+          {list && limitReached && (
+            <p className="field-hint" id="create-user-disabled">
+              Novi nalog nije moguće napraviti jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).
+            </p>
+          )}
+        </div>
+        {creating && <CreateUserDialog roleLabels={roleLabels} onClose={() => setCreating(false)} />}
         <UserFilters filters={filters} onChange={changeFilters} />
         {users.isPending && <p>Učitavanje korisnika...</p>}
         {users.isError && <ListFailure error={users.error} />}

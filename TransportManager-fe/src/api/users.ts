@@ -7,9 +7,33 @@ export type UserStatusFilter = components["schemas"]["UserStatusFilter"];
 export type UserRoleFilter = NonNullable<components["schemas"]["UserRoleFilter"]>;
 export type UserSort = components["schemas"]["UserSort"];
 export type UserListParams = NonNullable<paths["/api/users"]["get"]["parameters"]["query"]>;
+export type User = components["schemas"]["UserDto"];
+export type CreateUserRequest = components["schemas"]["CreateUserRequestDto"];
+export type CreateUserResponse = components["schemas"]["CreateUserResponseDto"];
+type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
+
+/** Query keys of user-management server state; the list key prefixes every page and filter. */
+export const userQueryKeys = {
+  list: ["users", "list"] as const,
+  detail: (id: string) => ["users", "detail", id] as const,
+};
 
 /** Reads one page (from 1) of the user list with the given filters, search, and sort. */
 export async function getUsers(params: UserListParams): Promise<UserList> {
   const response = await api.get<UserList>("/users", { params });
+  return response.data;
+}
+
+/**
+ * Creates an account. The response carries the server-generated temporary password exactly
+ * once; callers must keep it out of every cache and storage.
+ */
+export async function createUser(request: CreateUserRequest): Promise<CreateUserResponse> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<CreateUserResponse>("/users", request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
   return response.data;
 }

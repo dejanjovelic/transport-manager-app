@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TransportManager.Api.Controllers.ModelBinding;
+using TransportManager.Api.Services.Dtos.Authentication;
 using TransportManager.Api.Services.Dtos.Users;
 using TransportManager.Api.Services.IServices;
 using TransportManager.Api.Services.Models;
@@ -30,4 +31,28 @@ public sealed class UsersController(IUserManagementService userManagementService
         await userManagementService.GetUsersAsync(
             new UserListQuery(page, status, role, search, sort),
             cancellationToken);
+
+    [HttpGet("{id}")]
+    [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<UserDto>> GetUser(string id, CancellationToken cancellationToken) =>
+        await userManagementService.GetUserAsync(id, cancellationToken);
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<CreateUserResponseDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<CreateUserResponseDto>> CreateUser(
+        CreateUserRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var created = await userManagementService.CreateUserAsync(User, request, cancellationToken);
+        return CreatedAtAction(nameof(GetUser), new { id = created.User.Id }, created);
+    }
 }

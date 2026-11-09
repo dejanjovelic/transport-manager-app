@@ -1,4 +1,5 @@
 using TransportManager.Api.Services.Dtos.Authentication;
+using TransportManager.Api.Services.Dtos.Users;
 
 namespace TransportManager.Api.Tests.Services;
 
@@ -24,6 +25,12 @@ public sealed class RequestDtoRedactionTests
         {
             new MandatoryPasswordChangeRequestDto { NewPassword = Secret, ConfirmNewPassword = Secret },
             ["NewPassword = ***", "ConfirmNewPassword = ***"]
+        },
+        {
+            new CreateUserResponseDto(
+                new UserDto("id", "novi", "Ime", "Prezime", "Operator", true, null, null, false, true, "stamp"),
+                Secret),
+            ["TemporaryPassword = ***", "Username = novi"]
         }
     };
 

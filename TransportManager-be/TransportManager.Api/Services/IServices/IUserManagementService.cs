@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using TransportManager.Api.Services.Dtos.Users;
 using TransportManager.Api.Services.Models;
 
@@ -10,4 +11,17 @@ public interface IUserManagementService
     /// the query's order. The active-account count ignores the filters.
     /// </summary>
     Task<UserListDto> GetUsersAsync(UserListQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads one account; throws <c>USER_NOT_FOUND</c> when no account has this id.</summary>
+    Task<UserDto> GetUserAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Creates an active account with the requested role, a pending password change, and a
+    /// server-generated temporary password, together with its audit entry, in one transaction.
+    /// The acting administrator is re-checked inside that transaction.
+    /// </summary>
+    Task<CreateUserResponseDto> CreateUserAsync(
+        ClaimsPrincipal actor,
+        CreateUserRequestDto request,
+        CancellationToken cancellationToken = default);
 }

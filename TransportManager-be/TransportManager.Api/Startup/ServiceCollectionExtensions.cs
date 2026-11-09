@@ -190,6 +190,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILocalDatabase>(serviceProvider =>
             new LocalSqliteDatabase(connectionString, serviceProvider));
         services.AddSingleton<SqliteBusyRetryPolicy>();
+        services.AddSingleton<TemporaryPasswordGenerator>();
         services.AddSingleton<ILocalConsole, SystemLocalConsole>();
         services.AddSingleton<IProcessElevation, ProcessElevation>();
         services.AddSingleton<IProcessIdentity, ProcessIdentity>();

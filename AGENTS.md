@@ -161,7 +161,8 @@ Use the following project structure:
 │       │   ├── Dtos/
 │       │   ├── Exceptions/
 │       │   ├── IServices/
-│       │   └── Mappings/
+│       │   ├── Mappings/
+│       │   └── Validation/
 │       ├── Startup/
 │       └── Program.cs
 ├── TransportManager-fe/

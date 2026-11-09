@@ -368,3 +368,39 @@ describe("home page link to the user list", () => {
     expect(screen.queryByRole("link", { name: "Korisnici" })).not.toBeInTheDocument();
   });
 });
+
+describe("create action on the user list", () => {
+  const originalAdapter = api.defaults.adapter;
+  const disabledText =
+    "Novi nalog nije moguće napraviti jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  it("is enabled below six active accounts", async () => {
+    start("/korisnici", { users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: 5 }) }) });
+
+    await screen.findByText("Aktivnih naloga: 5");
+    expect(screen.getByRole("button", { name: "Novi korisnik" })).toBeEnabled();
+    expect(screen.queryByText(disabledText)).not.toBeInTheDocument();
+  });
+
+  it.each([6, 7])("is disabled, not hidden, with an explanation at %i active accounts", async (count) => {
+    start("/korisnici", {
+      users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: count }) }),
+    });
+
+    await screen.findByText(`Aktivnih naloga: ${count}`);
+    const button = screen.getByRole("button", { name: "Novi korisnik" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(disabledText);
+  });
+
+  it("is disabled until the list, and with it the active-account count, has loaded", async () => {
+    start("/korisnici", { users: () => ({ status: 500, data: { code: "UNEXPECTED_ERROR", message: "x" } }) });
+
+    expect(await screen.findByText(unavailableMessage)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Novi korisnik" })).toBeDisabled();
+  });
+});
