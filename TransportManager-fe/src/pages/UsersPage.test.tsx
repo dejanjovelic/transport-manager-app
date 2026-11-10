@@ -102,19 +102,20 @@ describe("user list page", () => {
       "E-pošta",
       "Telefon",
       "Oznake",
+      "Radnje",
     ]);
     const cells = (username: string) =>
       within(screen.getByRole("row", { name: new RegExp(`^${username} `) }))
         .getAllByRole("cell")
         .map((cell) => cell.textContent);
     expect(cells("administrator")).toEqual([
-      "administrator", "Petar Petrović", "Administrator", "Aktivan", "petar@example.com", "011 123 456", "",
+      "administrator", "Petar Petrović", "Administrator", "Aktivan", "petar@example.com", "011 123 456", "", "Izmeni podatke",
     ]);
-    expect(cells("operater")).toEqual(["operater", "Ana Anić", "Operater", "Aktivan", "", "", "Zaključan"]);
+    expect(cells("operater")).toEqual(["operater", "Ana Anić", "Operater", "Aktivan", "", "", "Zaključan", "Izmeni podatke"]);
     expect(cells("posmatrac")).toEqual([
-      "posmatrac", "Đorđe Đorđević", "Posmatrač", "Aktivan", "", "", "Čeka promenu lozinke",
+      "posmatrac", "Đorđe Đorđević", "Posmatrač", "Aktivan", "", "", "Čeka promenu lozinke", "Izmeni podatke",
     ]);
-    expect(cells("bezuloge")).toEqual(["bezuloge", "Nikola Nikolić", "Neispravna uloga", "Aktivan", "", "", ""]);
+    expect(cells("bezuloge")).toEqual(["bezuloge", "Nikola Nikolić", "Neispravna uloga", "Aktivan", "", "", "", "Izmeni podatke"]);
   });
 
   it("shows the active-account count without a warning at six active accounts", async () => {
@@ -402,5 +403,50 @@ describe("create action on the user list", () => {
 
     expect(await screen.findByText(unavailableMessage)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Novi korisnik" })).toBeDisabled();
+  });
+});
+
+describe("edit action on the user list", () => {
+  const originalAdapter = api.defaults.adapter;
+  const inactiveText = "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.";
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  const editButton = (username: string) =>
+    within(screen.getByRole("row", { name: new RegExp(`^${username} `) })).getByRole("button", {
+      name: "Izmeni podatke",
+    });
+
+  it("is enabled for an active account, including the administrator's own", async () => {
+    start("/korisnici", {
+      users: () => ({ status: 200, data: list([row({ username: "administrator" }), row({ username: "marko" })]) }),
+    });
+
+    await screen.findByRole("table");
+    for (const username of ["administrator", "marko"]) {
+      expect(editButton(username)).toBeEnabled();
+      expect(editButton(username)).not.toHaveAccessibleDescription();
+    }
+    expect(screen.queryByText(inactiveText)).not.toBeInTheDocument();
+  });
+
+  it("is disabled, not hidden, with an explanation for a deactivated account", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([row({ username: "administrator" }), row({ username: "bivsi", isActive: false })], {
+          activeAccountCount: 1,
+        }),
+      }),
+    });
+
+    await screen.findByRole("table");
+    expect(editButton("bivsi")).toBeDisabled();
+    expect(editButton("bivsi")).toHaveAccessibleDescription(inactiveText);
+    expect(editButton("administrator")).toBeEnabled();
+    await userEvent.click(editButton("bivsi"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

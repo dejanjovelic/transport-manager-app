@@ -19,6 +19,8 @@ public static class UserFieldMessages
     public const string PhoneNumber = "Broj telefona može imati najviše 32 karaktera.";
 
     public const string Role = "Izabrana uloga nije ispravna.";
+
+    public const string ConcurrencyStamp = "Verzija naloga je obavezna.";
 }
 
 /// <summary>Format limits for accounts created and edited through the web application.</summary>

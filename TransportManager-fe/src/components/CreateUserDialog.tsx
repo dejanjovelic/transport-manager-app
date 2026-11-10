@@ -9,6 +9,7 @@ import {
 } from "../api/users";
 import { useTemporaryPassword } from "../context/TemporaryPasswordContextDefinition";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
+import { firstNameMessage, lastNameMessage, notBlank } from "../utils/userForm";
 import { Dialog } from "./Dialog";
 
 type CreateUserForm = {
@@ -33,14 +34,12 @@ const fieldNames: FieldPath<CreateUserForm>[] = [
 const requiredMessages = {
   username:
     "Korisničko ime mora imati od 3 do 50 karaktera i može sadržati samo slova a-z i A-Z, cifre i znakove - . _ @ +.",
-  firstName: "Ime je obavezno i može imati najviše 100 karaktera.",
-  lastName: "Prezime je obavezno i može imati najviše 100 karaktera.",
+  firstName: firstNameMessage,
+  lastName: lastNameMessage,
   role: "Izabrana uloga nije ispravna.",
 };
 
 const genericFailureMessage = "Korisnik nije sačuvan. Pokušajte ponovo.";
-
-const notBlank = (message: string) => (value: string) => value.trim() !== "" || message;
 
 export function CreateUserDialog({
   roleLabels,

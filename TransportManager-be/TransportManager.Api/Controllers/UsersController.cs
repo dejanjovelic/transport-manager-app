@@ -55,4 +55,19 @@ public sealed class UsersController(IUserManagementService userManagementService
         var created = await userManagementService.CreateUserAsync(User, request, cancellationToken);
         return CreatedAtAction(nameof(GetUser), new { id = created.User.Id }, created);
     }
+
+    [HttpPut("{id}/profile")]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<UserDto>> UpdateUserProfile(
+        string id,
+        UpdateUserProfileRequestDto request,
+        CancellationToken cancellationToken) =>
+        await userManagementService.UpdateUserProfileAsync(User, id, request, cancellationToken);
 }

@@ -217,6 +217,7 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
 - An administrator cannot deactivate, reset the password of, unlock, or change the role of their own account. The API rejects these actions, and the UI shows them disabled, not hidden, with a short explanation that another administrator can do this. Password changes on one's own account go through the voluntary change at `/lozinka`. An administrator can still edit their own first name, last name, email, and phone number.
 - Every successful administrator user-management action (create, edit, role change, deactivate, reactivate, password reset, unlock) adds one row to the append-only `AuditEntries` table, in the same transaction as the change; a failed audit write rolls the change back.
   - The entry follows the recovery entry's shape, with a new actor type for a signed-in user and the acting administrator in `ActorUserId` and `ActorName`.
+  - A profile edit uses the operation `UserProfileUpdated`. Its `Changes` lists only the changed fields among `FirstName`, `LastName`, `Email`, and `PhoneNumber`, each as `{ Old, New }`. (Confirmed by the user on 2026-11-10, user-management Slice 05.)
   - The actor type is `SignedInUser`. Account creation uses the operation `UserCreated`; its `Changes` lists `Username`, `FirstName`, `LastName`, `Email`, `PhoneNumber`, `Role`, `IsActive`, and `MustChangePassword`, each as `{ Old: null, New: value }`, plus `TemporaryPasswordGenerated: true`. (Confirmed by the user on 2026-11-07, user-management Slice 04.)
   - `Changes` contains the previous and new values of the fields that changed, including email and phone. A password reset records only facts such as `PasswordReplaced` and `SecurityStampRotated`. An entry never contains a password, password hash, security stamp, or token.
   - Rejected attempts and no-ops, such as saving the same role, are not audited. Rejections go to the technical log only.
@@ -227,6 +228,7 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
   - `POST /api/users`: the body is username, first name, last name, email, phone, and role. Returns `201` with `{ user, temporaryPassword }` and a `Location` header pointing to `GET /api/users/{id}`.
   - The user returned by `GET /api/users/{id}` and in write responses is `UserDto`: the ten fields of `UserListItemDto` plus `concurrencyStamp`. `UserListItemDto` stays unchanged. The create response is `CreateUserResponseDto { user: UserDto, temporaryPassword }`. (Confirmed by the user on 2026-11-07, user-management Slice 04.)
   - `PUT /api/users/{id}/profile`: the body is first name, last name, email, phone, and `concurrencyStamp`. Returns `200` with the updated user.
+    - A `username` in the body is ignored, like any unknown JSON member (the framework default); the username never changes, and the request schema has no username field. (Confirmed by the user on 2026-11-10, user-management Slice 05.)
   - `PUT /api/users/{id}/role`: the body is role and `concurrencyStamp`. Returns `200` with the updated user.
   - `POST /api/users/{id}/deactivate`: no body. Returns `200` with the updated user.
   - `POST /api/users/{id}/reactivate`: no body. Returns `200` with `{ user, temporaryPassword }`.
@@ -240,6 +242,14 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
   - The home page shows a `Korisnici` link next to `Promeni lozinku`, only to administrators. This feature adds no shared navigation menu.
   - Create, edit profile, change role, and the deactivate and reset confirmations are dialogs on this page and have no routes of their own.
   - An empty `403` to a list read shows `Nemate pravo pristupa ovoj stranici.` and does not end the session.
+  - After a `409` `USER_VERSION_CONFLICT`, the profile dialog shows the conflict message, reloads the account through `GET /api/users/{id}`, and replaces the typed values with the reloaded values and stamp; the administrator then enters the change again. (Confirmed by the user on 2026-11-10, user-management Slice 05.)
+  - Dialog rules for every user-management dialog (create, edit profile, the one-time password, and the dialogs of later slices). (Confirmed by the user on 2026-11-10, user-management Slice 05.)
+    - Focus stays in the dialog: Tab from its last control goes to the first, Shift+Tab from the first goes to the last, and the page behind it is inert and cannot receive focus.
+    - While a dialog is open, the session UI stays visible above it and operable: the idle warning with `Nastavi sesiju`, the absolute warning, and the `Provera sesije` screen with `Pokušaj ponovo`.
+    - When the session check hides the private content, an open dialog is hidden with it.
+    - While a session warning is visible, its controls join the Tab cycle (dialog last → `Nastavi sesiju` → dialog first; Shift+Tab mirrors this). Focus is never moved to the warning automatically.
+    - When the warning closes while focus is on its control (for example after `Nastavi sesiju` succeeds), focus returns to the dialog control that last had focus, not to the page.
+    - While the session check hides the content, the dialog handles no keys: Tab is not redirected into the hidden dialog, so focus can reach `Pokušaj ponovo`, and Escape does not close it.
   - The one-time password dialog and its state are rendered above `<Routes>`, so in-app navigation such as browser Back cannot close it: the page underneath may change while the dialog stays open and blocks interaction with that page. It closes only through its explicit button. The router stays `BrowserRouter`; `useBlocker` is not used.
   - The password lives only in React state, never in `sessionStorage`, `localStorage`, or the URL. A confirmed loss of the session clears it with other private data; the administrator signs in again and runs a reset to get a new one.
   - While the dialog is open, a `beforeunload` warning covers reload and tab close. The warning is removed when the dialog closes.
@@ -262,6 +272,7 @@ The context and trade-off of the database choice are described in [ADR-0004](adr
       - `email`: `E-pošta nije u ispravnom formatu ili je duža od 256 karaktera.`
       - `phoneNumber`: `Broj telefona može imati najviše 32 karaktera.`
       - `role`: `Izabrana uloga nije ispravna.`
+      - `concurrencyStamp` (profile edit): required, `Verzija naloga je obavezna.` A missing or blank stamp is a field error, not a `409`. The dialog never sends a blank stamp, so it shows this error only as the generic form error. (Confirmed by the user on 2026-11-10, user-management Slice 05.)
     - Malformed JSON keeps the framework's default response, and the form shows a general error.
   - The frontend tells the two `400` shapes apart by `errors` and `code`. It shows each `errors` message beside its field and `USERNAME_TAKEN` beside the username field, not as a general form error.
   - State and business rules return only the first failing rule, as `ApiErrorDto { code, message }`:

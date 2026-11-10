@@ -24,4 +24,15 @@ public interface IUserManagementService
         ClaimsPrincipal actor,
         CreateUserRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Changes an active account's first name, last name, email, and phone when the sent
+    /// <c>ConcurrencyStamp</c> is still current, with its audit entry, in one transaction. Saving
+    /// the same values is a no-op without a write or an audit entry. No session ends.
+    /// </summary>
+    Task<UserDto> UpdateUserProfileAsync(
+        ClaimsPrincipal actor,
+        string id,
+        UpdateUserProfileRequestDto request,
+        CancellationToken cancellationToken = default);
 }

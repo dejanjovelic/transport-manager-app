@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { CreateUserDialog } from "../components/CreateUserDialog";
+import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
 import {
   getUsers,
   userQueryKeys,
@@ -130,7 +131,11 @@ function RoleCell({ role }: { role: UserListItem["role"] }) {
   return <>{role in roleLabels ? roleLabels[role as UserRoleFilter] : role}</>;
 }
 
-function UserRow({ user }: { user: UserListItem }) {
+/** Shown beside a disabled edit action; the API rejects the edit with the same text. */
+const inactiveEditExplanation = "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.";
+
+function UserRow({ user, onEdit }: { user: UserListItem; onEdit: (id: string) => void }) {
+  const explanationId = `edit-disabled-${user.id}`;
   return (
     <tr className={user.isActive ? undefined : "users-table__row--inactive"}>
       <td>{user.username}</td>
@@ -144,6 +149,20 @@ function UserRow({ user }: { user: UserListItem }) {
       <td>
         {user.isLockedOut && <span className="user-flag">Zaključan</span>}
         {user.mustChangePassword && <span className="user-flag">Čeka promenu lozinke</span>}
+      </td>
+      <td className="users-table__actions">
+        <button
+          type="button"
+          className="secondary"
+          disabled={!user.isActive}
+          aria-describedby={user.isActive ? undefined : explanationId}
+          onClick={() => onEdit(user.id)}
+        >
+          Izmeni podatke
+        </button>
+        {!user.isActive && (
+          <p className="field-hint" id={explanationId}>{inactiveEditExplanation}</p>
+        )}
       </td>
     </tr>
   );
@@ -165,6 +184,7 @@ export function UsersPage() {
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState(defaultFilters);
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const params = toParams(filters, page);
   const users = useQuery({
     queryKey: [...userQueryKeys.list, params],
@@ -204,6 +224,9 @@ export function UsersPage() {
           )}
         </div>
         {creating && <CreateUserDialog roleLabels={roleLabels} onClose={() => setCreating(false)} />}
+        {editingId !== null && (
+          <EditUserProfileDialog key={editingId} userId={editingId} onClose={() => setEditingId(null)} />
+        )}
         <UserFilters filters={filters} onChange={changeFilters} />
         {users.isPending && <p>Učitavanje korisnika...</p>}
         {users.isError && <ListFailure error={users.error} />}
@@ -227,10 +250,11 @@ export function UsersPage() {
                     <th scope="col">E-pošta</th>
                     <th scope="col">Telefon</th>
                     <th scope="col">Oznake</th>
+                    <th scope="col">Radnje</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {list.items.map((user) => <UserRow key={user.id} user={user} />)}
+                  {list.items.map((user) => <UserRow key={user.id} user={user} onEdit={setEditingId} />)}
                 </tbody>
               </table>
             </div>

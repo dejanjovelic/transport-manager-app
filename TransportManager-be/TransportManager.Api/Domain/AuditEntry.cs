@@ -41,6 +41,8 @@ public static class AuditOperations
     public const string AdministratorRecovery = "AdministratorRecovery";
 
     public const string UserCreated = "UserCreated";
+
+    public const string UserProfileUpdated = "UserProfileUpdated";
 }
 
 public static class AuditEntityTypes

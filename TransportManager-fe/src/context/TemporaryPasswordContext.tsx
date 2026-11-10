@@ -8,9 +8,10 @@ import {
 } from "./TemporaryPasswordContextDefinition";
 
 /**
- * Holds the one-time password dialog above the routes, so in-app navigation (including
- * browser Back) cannot close it. While it is open, the page underneath is inert and a
- * `beforeunload` warning covers reload and tab close.
+ * Holds the one-time password dialog's state above the routes, so in-app navigation
+ * (including browser Back) cannot close it. The dialog renders into the current screen's
+ * dialog layer, which makes the page underneath inert but leaves the session UI usable. While
+ * it is open, a `beforeunload` warning covers reload and tab close.
  */
 export function TemporaryPasswordProvider({ children }: { children: ReactNode }) {
   const { status } = useAuth();
@@ -44,9 +45,7 @@ export function TemporaryPasswordProvider({ children }: { children: ReactNode })
 
   return (
     <TemporaryPasswordContext.Provider value={value}>
-      <div className="app-content" inert={open} aria-hidden={open || undefined}>
-        {children}
-      </div>
+      {children}
       {issued !== null && (
         <TemporaryPasswordDialog issued={issued} onClose={() => setIssued(null)} />
       )}

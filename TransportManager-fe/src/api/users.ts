@@ -10,6 +10,7 @@ export type UserListParams = NonNullable<paths["/api/users"]["get"]["parameters"
 export type User = components["schemas"]["UserDto"];
 export type CreateUserRequest = components["schemas"]["CreateUserRequestDto"];
 export type CreateUserResponse = components["schemas"]["CreateUserResponseDto"];
+export type UpdateUserProfileRequest = components["schemas"]["UpdateUserProfileRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 /** Query keys of user-management server state; the list key prefixes every page and filter. */
@@ -31,6 +32,23 @@ export async function getUsers(params: UserListParams): Promise<UserList> {
 export async function createUser(request: CreateUserRequest): Promise<CreateUserResponse> {
   const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
   const response = await api.post<CreateUserResponse>("/users", request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/** Reads one account, including the version token that a profile or role save sends back. */
+export async function getUser(id: string): Promise<User> {
+  const response = await api.get<User>(`/users/${encodeURIComponent(id)}`);
+  return response.data;
+}
+
+/** Saves an account's profile; the request carries the version the client last read. */
+export async function updateUserProfile(id: string, request: UpdateUserProfileRequest): Promise<User> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.put<User>(`/users/${encodeURIComponent(id)}/profile`, request, {
     headers: {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },

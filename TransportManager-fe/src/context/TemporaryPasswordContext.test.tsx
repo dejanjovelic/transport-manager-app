@@ -124,7 +124,9 @@ describe("one-time password dialog", { timeout: 20_000 }, () => {
   it("makes the page underneath inert while it is open", async () => {
     const { dialog } = await showPassword();
 
-    const content = document.querySelector(".app-content");
+    // The page lives in the dialog layer's underlay; the session UI is outside it.
+    const content = document.querySelector(".dialog-underlay");
+    expect(content).not.toBeNull();
     expect(content).toHaveAttribute("inert");
     expect(content).not.toContainElement(dialog);
 

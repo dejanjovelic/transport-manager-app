@@ -249,6 +249,163 @@ public sealed class UserManagementService(
         }
     }
 
+    public async Task<UserDto> UpdateUserProfileAsync(
+        ClaimsPrincipal actor,
+        string id,
+        UpdateUserProfileRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var actorUserId = userManager.GetUserId(actor);
+        var actorSecurityStamp = actor.FindFirst(userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value;
+        if (actorUserId is null || actorSecurityStamp is null)
+        {
+            throw new UnauthorizedException();
+        }
+
+        // Normalized the same way as on create, so a no-op is recognized whatever the formatting.
+        var profile = new UserProfile(
+            request.FirstName.Trim(),
+            request.LastName.Trim(),
+            UserFieldNormalization.TrimToNull(request.Email),
+            UserFieldNormalization.NormalizePhoneNumber(request.PhoneNumber));
+
+        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+            "UserProfileUpdateTransaction",
+            retryCancellationToken => UpdateProfileOnceAsync(
+                actorUserId,
+                actorSecurityStamp,
+                id,
+                request.ConcurrencyStamp,
+                profile,
+                retryCancellationToken),
+            cancellationToken);
+
+        if (changed)
+        {
+            logger.LogInformation(
+                "User {UserId} profile updated by administrator {ActorUserId}",
+                updated.Id,
+                actorUserId);
+        }
+
+        return updated;
+    }
+
+    private async Task<(UserDto User, bool Changed)> UpdateProfileOnceAsync(
+        string actorUserId,
+        string actorSecurityStamp,
+        string id,
+        string sentConcurrencyStamp,
+        UserProfile profile,
+        CancellationToken cancellationToken)
+    {
+        // As in CreateOnceAsync: no transaction is open yet, so this only clears the change
+        // tracker, and every read below is fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: acting administrator, target exists,
+            // stale stamp, then state rules. A rejection is thrown from here; the catch below
+            // discards (rolls back) the transaction.
+            var administrator = await RequireActingAdministratorAsync(actorUserId, actorSecurityStamp);
+
+            var user = await userManager.FindByIdAsync(id) ?? throw UserNotFound();
+
+            // The stamp the client sent is compared, never the one just loaded: any write since the
+            // client's read (including the user's own sign-in failure or sign-out) is a conflict.
+            if (!string.Equals(user.ConcurrencyStamp, sentConcurrencyStamp, StringComparison.Ordinal))
+            {
+                throw UserVersionConflict();
+            }
+
+            if (!user.IsActive)
+            {
+                throw new BadRequestException(
+                    "ACCOUNT_INACTIVE",
+                    "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.");
+            }
+
+            var changes = new Dictionary<string, object>(StringComparer.Ordinal);
+            AddChange(changes, nameof(ApplicationUser.FirstName), user.FirstName, profile.FirstName);
+            AddChange(changes, nameof(ApplicationUser.LastName), user.LastName, profile.LastName);
+            AddChange(changes, nameof(ApplicationUser.Email), user.Email, profile.Email);
+            AddChange(changes, nameof(ApplicationUser.PhoneNumber), user.PhoneNumber, profile.PhoneNumber);
+
+            var role = UserRoles.TryGetSingleRole(await userManager.GetRolesAsync(user), out var singleRole)
+                ? singleRole
+                : null;
+
+            if (changes.Count == 0)
+            {
+                // The same values with a current stamp: nothing is written and nothing audited.
+                var unchanged = ToUserDto(user, role);
+                await unitOfWork.CommitAsync(cancellationToken);
+                return (unchanged, false);
+            }
+
+            // Set directly, not through SetEmailAsync or SetPhoneNumberAsync: those rotate the
+            // security stamp, and editing a profile ends no session.
+            user.FirstName = profile.FirstName;
+            user.LastName = profile.LastName;
+            user.Email = profile.Email;
+            user.PhoneNumber = profile.PhoneNumber;
+
+            // UpdateAsync saves with the loaded stamp as the original value and writes a new one,
+            // so a write that slipped in after the read above still fails as a conflict.
+            var updateResult = await userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                if (updateResult.Errors.Any(error =>
+                        error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+                {
+                    throw UserVersionConflict();
+                }
+
+                throw IdentityFailure("Profile update", updateResult);
+            }
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = administrator.Id,
+                ActorName = administrator.UserName,
+                Operation = AuditOperations.UserProfileUpdated,
+                EntityType = AuditEntityTypes.User,
+                EntityId = user.Id,
+                EntityKey = user.UserName,
+                Changes = JsonSerializer.Serialize(changes)
+            });
+
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var updated = ToUserDto(user, role);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (updated, true);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    /// <summary>Records a field's previous and new value when they differ (ordinal).</summary>
+    private static void AddChange(Dictionary<string, object> changes, string field, string? old, string? @new)
+    {
+        if (!string.Equals(old, @new, StringComparison.Ordinal))
+        {
+            changes[field] = new { Old = old, New = @new };
+        }
+    }
+
     /// <summary>
     /// Re-checks the acting administrator on freshly read data inside the transaction: a missing
     /// or inactive account or a changed security stamp is <c>401</c>; any other failure of the
@@ -307,6 +464,9 @@ public sealed class UserManagementService(
 
     private static NotFoundException UserNotFound() =>
         new("USER_NOT_FOUND", "Korisnik nije pronađen.");
+
+    private static ConflictException UserVersionConflict() =>
+        new("USER_VERSION_CONFLICT", "Nalog je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.");
 
     private static InvalidOperationException IdentityFailure(string operation, IdentityResult result) =>
         new($"{operation} failed: {string.Join(", ", result.Errors.Select(error => error.Code))}");
@@ -377,4 +537,10 @@ public sealed class UserManagementService(
         string? Email,
         string? PhoneNumber,
         string Role);
+
+    private sealed record UserProfile(
+        string FirstName,
+        string LastName,
+        string? Email,
+        string? PhoneNumber);
 }

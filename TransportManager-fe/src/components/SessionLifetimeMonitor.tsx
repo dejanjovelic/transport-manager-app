@@ -9,6 +9,8 @@ import {
   type SessionPhase,
 } from "../utils/sessionDeadlines";
 import { ConnectionNotice } from "./ConnectionNotice";
+import { DialogUnderlay } from "./DialogLayer";
+import { useDialogLayer } from "./DialogLayerDefinition";
 
 /** At most one activity renewal per window; the first interaction after it renews at once. */
 export const heartbeatThrottleMs = 60_000;
@@ -48,6 +50,8 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
     lastRenewalAttemptAt,
   } = useAuth();
   const deadlines = session?.deadlines ?? null;
+  // A visible warning joins the Tab cycle of an open dialog, which never covers it.
+  const warningRef = useDialogLayer()?.companionRef;
   const [now, setNow] = useState(() => sessionClock.monotonicNow());
   // The warning whose check has answered, or outlasted its cap, since the session last left
   // the warnings. Only that warning is shown, so a warning never appears before its check.
@@ -256,7 +260,12 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
   return (
     <>
       {showWarning && phase.kind === "idle-warning" && (
-        <section className="session-warning" role="alertdialog" aria-labelledby="session-warning-title">
+        <section
+          ref={warningRef}
+          className="session-warning"
+          role="alertdialog"
+          aria-labelledby="session-warning-title"
+        >
           <h2 id="session-warning-title">Sesija uskoro ističe zbog neaktivnosti</h2>
           <p>
             Sesija će isteći za {formatCountdown(phase.remainingMs)}. Da biste nastavili rad,
@@ -273,7 +282,12 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
         </section>
       )}
       {showWarning && phase.kind === "absolute-warning" && (
-        <section className="session-warning" role="alertdialog" aria-labelledby="session-warning-title">
+        <section
+          ref={warningRef}
+          className="session-warning"
+          role="alertdialog"
+          aria-labelledby="session-warning-title"
+        >
           <h2 id="session-warning-title">Sesija uskoro ističe</h2>
           <p>
             Najduže dozvoljeno trajanje sesije ističe za {formatCountdown(phase.remainingMs)}.
@@ -283,8 +297,9 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
         </section>
       )}
       {!hidden && <ConnectionNotice />}
+      {/* Dialogs render inside the session content, so the session check hides them with it. */}
       <div className="session-content" inert={hidden} aria-hidden={hidden || undefined}>
-        {children}
+        <DialogUnderlay>{children}</DialogUnderlay>
       </div>
       {hidden && (
         <section className="session-check" role="alertdialog" aria-labelledby="session-check-title">
