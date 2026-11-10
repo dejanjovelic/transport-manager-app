@@ -162,6 +162,9 @@ mapping it.
 Before editing code or changing repository state, inspect at least:
 
 - whether the working directory is a Git repository;
+- whether the session was started from the repository root; if not, say so in
+  the preview, because project instructions, local settings, and skills may
+  not have loaded;
 - whether the repository has an established baseline commit;
 - the current branch or detached-HEAD state;
 - the working tree and index status;
@@ -522,6 +525,14 @@ threshold, one unit on each side, zero or empty while still valid, and the
 effect of rounding or truncation in the contract. Test doubles must be able to
 return these values; clean, round values alone are not sufficient evidence.
 
+Environment-dependent behavior. When a result depends on culture or locale
+(sorting, case conversion, formatting), on the order in which a database or
+collection returns items, or on another property of the environment, include
+cases where a plausible wrong implementation gives a different result (for
+example names whose order differs between the project culture and an
+invariant or ordinal comparison, or the same data supplied in both orders),
+and show by mutation that the test fails for that wrong implementation.
+
 Mutation evidence. For high-consequence behavior (security, state transitions,
 limits, concurrency, time), show that the key tests can fail: apply a temporary
 mutation to production code, run the targeted tests, confirm that the run
@@ -580,6 +591,12 @@ example a test-results file) before you start. A failure whose message was not
 captured proves nothing: rerun with output captured before concluding that it
 is unrelated, environmental, or caused by machine load.
 
+Before attributing timing-related failures to pre-existing flakiness or to the
+environment, compare the failing tests' durations with normal runs. A control
+run on the base commit proves nothing if it ran under the same slow or
+throttled conditions; restore normal conditions (for example, disable sleep or
+power saving) and rerun before concluding.
+
 Do not repeatedly run expensive unrelated suites when they add no useful
 confidence.
 
@@ -619,6 +636,17 @@ exact way to create it outside the application, such as a SQL block or command
 checked against the current schema on a copy, together with a cleanup step
 that removes exactly what it created. If no safe way exists, mark the step as
 not executable and say why.
+
+Each manual step must name the exact screen or dialog by its visible title or
+heading, and the exact control to use. State whether the step includes a
+reload, a typed URL, or browser Back/Forward, because these can change the
+outcome of navigation steps; when they matter, give them as separate steps
+with their own expected result. When a step changes the database or other
+state through an external tool, include the step that commits or reverts that
+change and closes the tool, and say what fails if it is left open. When a step
+must provoke a server failure, prefer a way that needs no code change (for
+example holding a database lock) and say whether the application must run
+without a debugger.
 
 Run the final builds, tests, and checks after the last code change. If code
 changes after a check, including restoring files after mutations, rerun the
