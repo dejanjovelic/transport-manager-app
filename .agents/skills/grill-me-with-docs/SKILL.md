@@ -135,13 +135,32 @@ upstream decision.
 
 Ask exactly one unresolved question per turn.
 
+The user is a junior developer. Write every question so it can be understood
+without reading the code or earlier messages first.
+
 For every question:
 
-1. Clearly state the decision that needs to be made.
-2. Briefly explain why the decision matters.
-3. Provide your recommended answer.
-4. Explain the most important trade-off or alternative when relevant.
-5. Wait for the user's answer before continuing.
+1. Give the premise: what you found in the project (cite the file or code)
+   and the situation that creates this decision.
+2. State the decision that needs to be made, in one sentence.
+3. Explain why it matters: what goes wrong or changes later if it is decided
+   one way or the other. Do not cut this short to save words.
+4. List the realistic options (usually two or three). Describe each by its
+   practical effect: what the end user, the API client, or the data will
+   experience, and what it costs to implement or change later.
+5. Give your recommendation and the reason for it.
+6. Wait for the user's answer before continuing.
+
+Clarity rules:
+
+- Use plain language, in the language the user writes in.
+- Define every technical term, acronym, pattern name, or label you introduce
+  the first time it appears in a message. Prefer terms already defined in
+  `CONTEXT.md`.
+- When a rule is abstract, add one small concrete example from this project
+  (for example, a specific request and the response it would get).
+- If the user's answer shows the question was misunderstood, explain it again
+  more simply instead of treating the answer as a decision.
 
 Do not present a batch of unresolved questions.
 
@@ -173,7 +192,8 @@ When working in a repository, preserve confirmed understanding in a simple,
 persistent documentation model:
 
 - root `CONTEXT.md` contains only stable domain and project vocabulary with
-  concise definitions;
+  concise definitions written in plain language, each with a one-line example
+  from this project when the meaning is not obvious;
 - `docs/DESIGN.md` contains every confirmed material decision that
   implementation needs, including relevant business rules, behavior,
   validation, responsibilities, contracts, persistence, security, edge cases,
