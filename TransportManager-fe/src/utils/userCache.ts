@@ -1,0 +1,28 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { getUser, userQueryKeys, type User, type UserList, type UserListItem } from "../api/users";
+
+function toListItem(user: User): UserListItem {
+  // The list rows have every field of the user except its version.
+  const { concurrencyStamp: _version, ...item } = user;
+  void _version;
+  return item;
+}
+
+/** Replaces the account's row in every cached list page, without a refetch. */
+export function replaceUserRows(queryClient: QueryClient, user: User) {
+  const item = toListItem(user);
+  queryClient.setQueriesData<UserList>({ queryKey: userQueryKeys.list }, (list) =>
+    list && list.items.some((row) => row.id === user.id)
+      ? { ...list, items: list.items.map((row) => (row.id === user.id ? item : row)) }
+      : list,
+  );
+}
+
+/** Reads the account fresh from the server; a cached detail is never used for its version. */
+export function fetchUserFresh(queryClient: QueryClient, userId: string): Promise<User> {
+  return queryClient.fetchQuery({
+    queryKey: userQueryKeys.detail(userId),
+    queryFn: () => getUser(userId),
+    staleTime: 0,
+  });
+}

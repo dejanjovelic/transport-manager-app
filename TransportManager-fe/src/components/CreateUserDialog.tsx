@@ -9,7 +9,7 @@ import {
 } from "../api/users";
 import { useTemporaryPassword } from "../context/TemporaryPasswordContextDefinition";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
-import { firstNameMessage, lastNameMessage, notBlank } from "../utils/userForm";
+import { firstNameMessage, lastNameMessage, notBlank, roleMessage } from "../utils/userForm";
 import { Dialog } from "./Dialog";
 
 type CreateUserForm = {
@@ -36,7 +36,7 @@ const requiredMessages = {
     "Korisničko ime mora imati od 3 do 50 karaktera i može sadržati samo slova a-z i A-Z, cifre i znakove - . _ @ +.",
   firstName: firstNameMessage,
   lastName: lastNameMessage,
-  role: "Izabrana uloga nije ispravna.",
+  role: roleMessage,
 };
 
 const genericFailureMessage = "Korisnik nije sačuvan. Pokušajte ponovo.";

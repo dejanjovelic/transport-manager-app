@@ -56,11 +56,12 @@ const created: CreateUserResponse = {
 
 const marko: User = { ...row("marko"), concurrencyStamp: "stamp-1" };
 
-type DialogKind = "create" | "edit" | "temporaryPassword";
+type DialogKind = "create" | "edit" | "role" | "temporaryPassword";
 
 const dialogNames: Record<DialogKind, string> = {
   create: "Novi korisnik",
   edit: "Izmena podataka korisnika",
+  role: "Promena uloge korisnika",
   temporaryPassword: "Privremena lozinka",
 };
 
@@ -102,6 +103,13 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
       await user.type(await within(edit).findByLabelText("Ime"), "ja");
       return edit;
     }
+    if (kind === "role") {
+      const markoRow = screen.getByRole("row", { name: /^marko / });
+      await user.click(within(markoRow).getByRole("button", { name: "Promeni ulogu" }));
+      const role = screen.getByRole("dialog", { name: dialogNames.role });
+      await user.selectOptions(await within(role).findByLabelText("Uloga"), "Viewer");
+      return role;
+    }
     await user.click(screen.getByRole("button", { name: "Novi korisnik" }));
     const create = screen.getByRole("dialog", { name: "Novi korisnik" });
     await user.type(within(create).getByLabelText("Korisničko ime"), "novi.korisnik");
@@ -126,7 +134,10 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
       (element) => !(element as HTMLButtonElement).disabled,
     );
 
-  describe.each<DialogKind>(["create", "edit", "temporaryPassword"])("%s dialog", (kind) => {
+  /** The field the dialog keeps input in: the role choice in the role dialog, otherwise `Ime`. */
+  const inputLabel = (kind: DialogKind) => (kind === "role" ? "Uloga" : "Ime");
+
+  describe.each<DialogKind>(["create", "edit", "role", "temporaryPassword"])("%s dialog", (kind) => {
     it("keeps the idle warning visible and Nastavi sesiju operable while the dialog is open", async () => {
       const user = await start(shortProfile);
       await openDialog(kind, user);
@@ -223,6 +234,25 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
       expect(document.body).not.toHaveFocus();
     });
 
+    it("ignores Escape while focus is in the session warning: the dialog and the warning stay, and nothing renews", async () => {
+      const user = await start(shortProfile);
+      const dialog = await openDialog(kind, user);
+      controls(dialog).at(-1)!.focus();
+      await clock.advance(125_000);
+      const warning = await screen.findByRole("alertdialog", { name: idleWarningTitle });
+      await user.tab();
+      const continueButton = within(warning).getByRole("button", { name: "Nastavi sesiju" });
+      expect(continueButton).toHaveFocus();
+      const renewals = server.calls("post", "/auth/session/activity");
+
+      await user.keyboard("{Escape}");
+
+      expect(screen.getByRole("dialog", { name: dialogNames[kind] })).toBeInTheDocument();
+      expect(screen.getByRole("alertdialog", { name: idleWarningTitle })).toBeInTheDocument();
+      expect(continueButton).toHaveFocus();
+      expect(server.calls("post", "/auth/session/activity")).toBe(renewals);
+    });
+
     it("returns focus to the dialog control that last had it when Nastavi sesiju is clicked", async () => {
       const user = await start(shortProfile);
       const dialog = await openDialog(kind, user);
@@ -242,7 +272,8 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
     it("handles no keys while the session check hides the dialog, and works again after it", async () => {
       const user = await start(shortProfile);
       const dialog = await openDialog(kind, user);
-      const typed = kind === "temporaryPassword" ? null : (within(dialog).getByLabelText("Ime") as HTMLInputElement);
+      const typed =
+        kind === "temporaryPassword" ? null : (within(dialog).getByLabelText(inputLabel(kind)) as HTMLInputElement);
       const typedValue = typed?.value;
       server.state.offline = true;
       await clock.advance(181_000);
@@ -266,8 +297,8 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
       );
       const shown = screen.getByRole("dialog", { name: dialogNames[kind] });
       if (typed) {
-        expect(within(shown).getByLabelText("Ime")).toHaveValue(typedValue);
-        within(shown).getByLabelText("Ime").focus();
+        expect(within(shown).getByLabelText(inputLabel(kind))).toHaveValue(typedValue);
+        within(shown).getByLabelText(inputLabel(kind)).focus();
         await user.keyboard("{Escape}");
         expect(screen.queryByRole("dialog", { name: dialogNames[kind] })).not.toBeInTheDocument();
       } else {

@@ -13,6 +13,24 @@ const forbiddenMessage = "Nemate pravo pristupa ovoj stranici.";
 const unavailableMessage = "Lista korisnika trenutno nije dostupna.";
 const warningText = /Aktivno je \d+ naloga, a dozvoljeno je najviše 6\./;
 
+/**
+ * A button blocked by a rule stays focusable (`aria-disabled`, not `disabled`), its reason is
+ * a tooltip linked through `aria-describedby`, and a click, Enter, or Space opens nothing.
+ */
+async function expectBlockedByRule(button: HTMLElement, reason: string) {
+  expect(button).not.toBeDisabled();
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(button).toHaveAccessibleDescription(reason);
+  const tooltip = document.getElementById(button.getAttribute("aria-describedby")!);
+  expect(tooltip).toHaveAttribute("role", "tooltip");
+  expect(tooltip).toHaveTextContent(reason);
+  await userEvent.click(button);
+  expect(button).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard(" ");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+}
+
 function row(overrides: Partial<UserListItem> & Pick<UserListItem, "username">): UserListItem {
   return {
     id: `id-${overrides.username}`,
@@ -108,14 +126,17 @@ describe("user list page", () => {
       within(screen.getByRole("row", { name: new RegExp(`^${username} `) }))
         .getAllByRole("cell")
         .map((cell) => cell.textContent);
+    // The session's own row (administrator) also explains why its role cannot be changed here.
+    const actions = "Izmeni podatkePromeni ulogu";
     expect(cells("administrator")).toEqual([
-      "administrator", "Petar Petrović", "Administrator", "Aktivan", "petar@example.com", "011 123 456", "", "Izmeni podatke",
+      "administrator", "Petar Petrović", "Administrator", "Aktivan", "petar@example.com", "011 123 456", "",
+      `${actions}Ulogu vašeg naloga može da promeni drugi administrator.`,
     ]);
-    expect(cells("operater")).toEqual(["operater", "Ana Anić", "Operater", "Aktivan", "", "", "Zaključan", "Izmeni podatke"]);
+    expect(cells("operater")).toEqual(["operater", "Ana Anić", "Operater", "Aktivan", "", "", "Zaključan", actions]);
     expect(cells("posmatrac")).toEqual([
-      "posmatrac", "Đorđe Đorđević", "Posmatrač", "Aktivan", "", "", "Čeka promenu lozinke", "Izmeni podatke",
+      "posmatrac", "Đorđe Đorđević", "Posmatrač", "Aktivan", "", "", "Čeka promenu lozinke", actions,
     ]);
-    expect(cells("bezuloge")).toEqual(["bezuloge", "Nikola Nikolić", "Neispravna uloga", "Aktivan", "", "", "", "Izmeni podatke"]);
+    expect(cells("bezuloge")).toEqual(["bezuloge", "Nikola Nikolić", "Neispravna uloga", "Aktivan", "", "", "", actions]);
   });
 
   it("shows the active-account count without a warning at six active accounts", async () => {
@@ -383,26 +404,29 @@ describe("create action on the user list", () => {
     start("/korisnici", { users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: 5 }) }) });
 
     await screen.findByText("Aktivnih naloga: 5");
-    expect(screen.getByRole("button", { name: "Novi korisnik" })).toBeEnabled();
+    const button = screen.getByRole("button", { name: "Novi korisnik" });
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute("aria-disabled");
     expect(screen.queryByText(disabledText)).not.toBeInTheDocument();
   });
 
-  it.each([6, 7])("is disabled, not hidden, with an explanation at %i active accounts", async (count) => {
+  it.each([6, 7])("is blocked, not hidden, with its reason as a tooltip at %i active accounts", async (count) => {
     start("/korisnici", {
       users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: count }) }),
     });
 
     await screen.findByText(`Aktivnih naloga: ${count}`);
-    const button = screen.getByRole("button", { name: "Novi korisnik" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription(disabledText);
+    await expectBlockedByRule(screen.getByRole("button", { name: "Novi korisnik" }), disabledText);
   });
 
-  it("is disabled until the list, and with it the active-account count, has loaded", async () => {
+  it("is disabled, as waiting for the server, until the list and its active-account count have loaded", async () => {
     start("/korisnici", { users: () => ({ status: 500, data: { code: "UNEXPECTED_ERROR", message: "x" } }) });
 
     expect(await screen.findByText(unavailableMessage)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Novi korisnik" })).toBeDisabled();
+    const button = screen.getByRole("button", { name: "Novi korisnik" });
+    expect(button).toBeDisabled();
+    expect(button).not.toHaveAttribute("aria-disabled");
+    expect(button).not.toHaveAccessibleDescription();
   });
 });
 
@@ -427,12 +451,106 @@ describe("edit action on the user list", () => {
     await screen.findByRole("table");
     for (const username of ["administrator", "marko"]) {
       expect(editButton(username)).toBeEnabled();
+      expect(editButton(username)).not.toHaveAttribute("aria-disabled");
       expect(editButton(username)).not.toHaveAccessibleDescription();
     }
     expect(screen.queryByText(inactiveText)).not.toBeInTheDocument();
   });
 
-  it("is disabled, not hidden, with an explanation for a deactivated account", async () => {
+  it("is blocked, not hidden, with its reason as a tooltip for a deactivated account", async () => {
+    const { server } = start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([row({ username: "administrator" }), row({ username: "bivsi", isActive: false })], {
+          activeAccountCount: 1,
+        }),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await expectBlockedByRule(editButton("bivsi"), inactiveText);
+    expect(server.calls("get", "/users/id-bivsi")).toBe(0);
+    expect(editButton("administrator")).toBeEnabled();
+  });
+});
+
+describe("role action on the user list", () => {
+  const originalAdapter = api.defaults.adapter;
+  const inactiveText = "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.";
+  const ownText = "Ulogu vašeg naloga može da promeni drugi administrator.";
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  const roleButton = (username: string) =>
+    within(screen.getByRole("row", { name: new RegExp(`^${username} `) })).getByRole("button", {
+      name: "Promeni ulogu",
+    });
+
+  it("is enabled without an explanation for another active account, including one without exactly one role", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([
+          row({ username: "administrator", role: "Administrator" }),
+          row({ username: "drugi", role: "Administrator" }),
+          row({ username: "marko" }),
+          row({ username: "bezuloge", role: null }),
+        ]),
+      }),
+    });
+
+    await screen.findByRole("table");
+    for (const username of ["drugi", "marko", "bezuloge"]) {
+      expect(roleButton(username)).toBeEnabled();
+      expect(roleButton(username)).not.toHaveAttribute("aria-disabled");
+      expect(roleButton(username)).not.toHaveAccessibleDescription();
+    }
+  });
+
+  it("is blocked, not hidden, on the administrator's own row, recognized by the session's username", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        // Another account with the same first and last name is not the own row.
+        data: list([
+          row({ username: "administrator", firstName: "Petar", lastName: "Petrović", role: "Administrator" }),
+          row({ username: "petar2", firstName: "Petar", lastName: "Petrović", role: "Administrator" }),
+        ]),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await expectBlockedByRule(roleButton("administrator"), ownText);
+    expect(roleButton("petar2")).toBeEnabled();
+  });
+
+  it("can be reached with Tab when blocked, and Escape hides its tooltip until focus moves away", async () => {
+    start("/korisnici", {
+      users: () => ({ status: 200, data: list([row({ username: "administrator", role: "Administrator" })]) }),
+    });
+
+    await screen.findByRole("table");
+    const ownRow = within(screen.getByRole("row", { name: /^administrator / }));
+    ownRow.getByRole("button", { name: "Izmeni podatke" }).focus();
+    await userEvent.tab();
+    const button = roleButton("administrator");
+    expect(button).toHaveFocus();
+    // jsdom applies no styles, so the hidden state is read from the class the stylesheet uses.
+    const wrapper = button.closest(".blocked-action")!;
+    expect(wrapper).not.toHaveClass("blocked-action--dismissed");
+
+    await userEvent.keyboard("{Escape}");
+    expect(button).toHaveFocus();
+    expect(wrapper).toHaveClass("blocked-action--dismissed");
+    expect(button).toHaveAccessibleDescription(ownText);
+
+    await userEvent.tab({ shift: true });
+    expect(wrapper).not.toHaveClass("blocked-action--dismissed");
+  });
+
+  it("is blocked, not hidden, with its reason as a tooltip for a deactivated account", async () => {
     start("/korisnici", {
       users: () => ({
         status: 200,
@@ -443,10 +561,21 @@ describe("edit action on the user list", () => {
     });
 
     await screen.findByRole("table");
-    expect(editButton("bivsi")).toBeDisabled();
-    expect(editButton("bivsi")).toHaveAccessibleDescription(inactiveText);
-    expect(editButton("administrator")).toBeEnabled();
-    await userEvent.click(editButton("bivsi"));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await expectBlockedByRule(roleButton("bivsi"), inactiveText);
+  });
+
+  it("opens the change role dialog for the row's account", async () => {
+    const { server } = start("/korisnici", {
+      users: () => ({ status: 200, data: list([row({ username: "administrator" }), row({ username: "marko" })]) }),
+    });
+    server.on("get /users/id-marko", (config) =>
+      reply(config, { status: 200, data: { ...row({ username: "marko" }), concurrencyStamp: "stamp-1" } }),
+    );
+
+    await screen.findByRole("table");
+    await userEvent.click(roleButton("marko"));
+
+    const dialog = screen.getByRole("dialog", { name: "Promena uloge korisnika" });
+    expect(await within(dialog).findByLabelText("Uloga")).toHaveValue("Operator");
   });
 });

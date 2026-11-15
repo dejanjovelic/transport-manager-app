@@ -149,6 +149,31 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     expect(within(dialog).queryByLabelText("Korisničko ime")).not.toBeInTheDocument();
   });
 
+  it("moves focus to the first field when the form appears after loading", async () => {
+    const { server } = await start({});
+    server.state.latencyMs = 100;
+
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    const dialog = screen.getByRole("dialog", { name: dialogName });
+
+    const firstName = await within(dialog).findByLabelText("Ime");
+    await waitFor(() => expect(firstName).toHaveFocus());
+  });
+
+  it("does not move focus back to the first field when it reloads after a 409", async () => {
+    await start({
+      reads: [{ status: 200, data: account() }, { status: 200, data: account({ concurrencyStamp: "stamp-2" }) }],
+      saves: [rejection(409, "USER_VERSION_CONFLICT", conflictMessage)],
+    });
+    const dialog = await openDialog();
+    within(dialog).getByRole("button", { name: "Sačuvaj" }).focus();
+
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(conflictMessage));
+
+    expect(within(dialog).getByLabelText("Ime")).not.toHaveFocus();
+  });
+
   it("sends the edited fields with the stamp and the anti-forgery header, without a username", async () => {
     const { bodies, headers } = await start({ saves: [{ status: 200, data: account({ concurrencyStamp: "stamp-2" }) }] });
     const dialog = await openDialog();

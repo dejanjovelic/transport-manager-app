@@ -11,6 +11,7 @@ export type User = components["schemas"]["UserDto"];
 export type CreateUserRequest = components["schemas"]["CreateUserRequestDto"];
 export type CreateUserResponse = components["schemas"]["CreateUserResponseDto"];
 export type UpdateUserProfileRequest = components["schemas"]["UpdateUserProfileRequestDto"];
+export type ChangeUserRoleRequest = components["schemas"]["ChangeUserRoleRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 /** Query keys of user-management server state; the list key prefixes every page and filter. */
@@ -49,6 +50,20 @@ export async function getUser(id: string): Promise<User> {
 export async function updateUserProfile(id: string, request: UpdateUserProfileRequest): Promise<User> {
   const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
   const response = await api.put<User>(`/users/${encodeURIComponent(id)}/profile`, request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
+ * Replaces the account's roles with exactly the requested one; the request carries the version
+ * the client last read. A change ends every session of that user.
+ */
+export async function changeUserRole(id: string, request: ChangeUserRoleRequest): Promise<User> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.put<User>(`/users/${encodeURIComponent(id)}/role`, request, {
     headers: {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },

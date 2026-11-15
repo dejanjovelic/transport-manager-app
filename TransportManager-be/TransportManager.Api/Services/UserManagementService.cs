@@ -99,12 +99,7 @@ public sealed class UserManagementService(
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(request);
 
-        var actorUserId = userManager.GetUserId(actor);
-        var actorSecurityStamp = actor.FindFirst(userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value;
-        if (actorUserId is null || actorSecurityStamp is null)
-        {
-            throw new UnauthorizedException();
-        }
+        var (actorUserId, actorSecurityStamp) = ReadActor(actor);
 
         // The request attributes have already validated the format; the values are normalized
         // here so that what is stored never depends on how the client formatted them.
@@ -259,12 +254,7 @@ public sealed class UserManagementService(
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(request);
 
-        var actorUserId = userManager.GetUserId(actor);
-        var actorSecurityStamp = actor.FindFirst(userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value;
-        if (actorUserId is null || actorSecurityStamp is null)
-        {
-            throw new UnauthorizedException();
-        }
+        var (actorUserId, actorSecurityStamp) = ReadActor(actor);
 
         // Normalized the same way as on create, so a no-op is recognized whatever the formatting.
         var profile = new UserProfile(
@@ -397,6 +387,200 @@ public sealed class UserManagementService(
         }
     }
 
+    public async Task<UserDto> ChangeUserRoleAsync(
+        ClaimsPrincipal actor,
+        string id,
+        ChangeUserRoleRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (actorUserId, actorSecurityStamp) = ReadActor(actor);
+
+        // The request attributes have already validated the role; this yields its canonical name.
+        if (!UserRoles.TryGetRole(request.Role, out var role))
+        {
+            throw new ArgumentException("The role was not validated before the service ran.", nameof(request));
+        }
+
+        var (updated, previousRoles) = await ExecuteWithBusyRetryAsync(
+            "UserRoleChangeTransaction",
+            retryCancellationToken => ChangeRoleOnceAsync(
+                actorUserId,
+                actorSecurityStamp,
+                id,
+                request.ConcurrencyStamp,
+                role,
+                retryCancellationToken),
+            cancellationToken);
+
+        if (previousRoles is not null)
+        {
+            logger.LogInformation(
+                "User {UserId} role changed from {PreviousRoles} to {Role} by administrator {ActorUserId}",
+                updated.Id,
+                previousRoles,
+                role,
+                actorUserId);
+        }
+
+        return updated;
+    }
+
+    /// <returns>The user, and the previous roles when they changed (null for a no-op).</returns>
+    private async Task<(UserDto User, IReadOnlyList<string>? PreviousRoles)> ChangeRoleOnceAsync(
+        string actorUserId,
+        string actorSecurityStamp,
+        string id,
+        string sentConcurrencyStamp,
+        string role,
+        CancellationToken cancellationToken)
+    {
+        // As in CreateOnceAsync: no transaction is open yet, so this only clears the change
+        // tracker, and every read below is fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: acting administrator, target exists, own
+            // account, stale stamp, then state and business rules. A rejection is thrown from
+            // here; the catch below discards (rolls back) the transaction, so it ends no session.
+            var administrator = await RequireActingAdministratorAsync(actorUserId, actorSecurityStamp);
+
+            var user = await userManager.FindByIdAsync(id) ?? throw UserNotFound();
+
+            if (string.Equals(user.Id, administrator.Id, StringComparison.Ordinal))
+            {
+                throw OwnAccountActionForbidden();
+            }
+
+            // The sent stamp is compared, so a stale request that repeats the same role is a
+            // conflict, not a no-op.
+            if (!string.Equals(user.ConcurrencyStamp, sentConcurrencyStamp, StringComparison.Ordinal))
+            {
+                throw UserVersionConflict();
+            }
+
+            if (!user.IsActive)
+            {
+                throw new BadRequestException(
+                    "ACCOUNT_INACTIVE",
+                    "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.");
+            }
+
+            var previousRoles = (await userManager.GetRolesAsync(user)).Order(StringComparer.Ordinal).ToList();
+
+            if (previousRoles is [var only] && only == role)
+            {
+                // The same single role with a current stamp: nothing is written, nothing audited,
+                // and no session ends.
+                var unchanged = ToUserDto(user, role);
+                await unitOfWork.CommitAsync(cancellationToken);
+                return (unchanged, null);
+            }
+
+            // Evaluated on data read inside this transaction, so two administrators demoting each
+            // other at the same time cannot both succeed.
+            var otherActiveAdministrators = 0;
+            foreach (var candidate in await userManager.GetUsersInRoleAsync(UserRoles.Administrator))
+            {
+                if (!string.Equals(candidate.Id, user.Id, StringComparison.Ordinal)
+                    && ActiveAdministrators.Counts(candidate.IsActive, await userManager.GetRolesAsync(candidate)))
+                {
+                    otherActiveAdministrators++;
+                }
+            }
+
+            if (ActiveAdministrators.WouldLeaveNone(
+                    ActiveAdministrators.Counts(user.IsActive, previousRoles),
+                    role,
+                    otherActiveAdministrators))
+            {
+                throw new BadRequestException(
+                    "LAST_ACTIVE_ADMINISTRATOR",
+                    "Mora ostati bar jedan aktivan administrator.");
+            }
+
+            // Every role is replaced by exactly one, which also corrects an account with no role
+            // or several roles. Each manager call saves with the loaded stamp as the original
+            // value, so a write that slipped in after the read above still fails as a conflict.
+            if (previousRoles.Count > 0)
+            {
+                ThrowIfFailed("Role removal", await userManager.RemoveFromRolesAsync(user, previousRoles));
+            }
+
+            ThrowIfFailed("Role assignment", await userManager.AddToRoleAsync(user, role));
+
+            // Role membership changes do not rotate the security stamp themselves; rotating it ends
+            // every session of the user on its next request.
+            ThrowIfFailed("Security stamp rotation", await userManager.UpdateSecurityStampAsync(user));
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = administrator.Id,
+                ActorName = administrator.UserName,
+                Operation = AuditOperations.UserRoleChanged,
+                EntityType = AuditEntityTypes.User,
+                EntityId = user.Id,
+                EntityKey = user.UserName,
+                Changes = JsonSerializer.Serialize(new
+                {
+                    Roles = new { Old = previousRoles, New = new[] { role } },
+                    SecurityStampRotated = true
+                })
+            });
+
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var updated = ToUserDto(user, role);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (updated, previousRoles);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The acting administrator's id and the security stamp of their session; a principal
+    /// without them is not a valid session.
+    /// </summary>
+    private (string UserId, string SecurityStamp) ReadActor(ClaimsPrincipal actor)
+    {
+        var actorUserId = userManager.GetUserId(actor);
+        var actorSecurityStamp = actor.FindFirst(userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value;
+        if (actorUserId is null || actorSecurityStamp is null)
+        {
+            throw new UnauthorizedException();
+        }
+
+        return (actorUserId, actorSecurityStamp);
+    }
+
+    /// <summary>A concurrency failure is a version conflict; any other failure is unexpected.</summary>
+    private static void ThrowIfFailed(string operation, IdentityResult result)
+    {
+        if (result.Succeeded)
+        {
+            return;
+        }
+
+        if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+        {
+            throw UserVersionConflict();
+        }
+
+        throw IdentityFailure(operation, result);
+    }
+
     /// <summary>Records a field's previous and new value when they differ (ordinal).</summary>
     private static void AddChange(Dictionary<string, object> changes, string field, string? old, string? @new)
     {
@@ -464,6 +648,9 @@ public sealed class UserManagementService(
 
     private static NotFoundException UserNotFound() =>
         new("USER_NOT_FOUND", "Korisnik nije pronađen.");
+
+    private static ForbiddenException OwnAccountActionForbidden() =>
+        new("OWN_ACCOUNT_ACTION_FORBIDDEN", "Ovu radnju nad vašim nalogom može da izvrši drugi administrator.");
 
     private static ConflictException UserVersionConflict() =>
         new("USER_VERSION_CONFLICT", "Nalog je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.");

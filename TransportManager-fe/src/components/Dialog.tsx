@@ -83,14 +83,19 @@ export function Dialog({ title, children, onEscape, className }: DialogProps) {
       if (element.closest("[inert]") !== null || (isTopDialog && !isTopDialog(element))) {
         return;
       }
+      const companionElements = companions?.() ?? [];
       if (event.key === "Escape") {
-        escape.current?.();
+        // Escape in the session warning does nothing: it neither closes this dialog nor the
+        // warning, and it does not continue the session (docs/DESIGN.md, dialog rules).
+        if (!companionElements.some((companion) => companion.contains(document.activeElement))) {
+          escape.current?.();
+        }
         return;
       }
       if (event.key !== "Tab") {
         return;
       }
-      const cycle = [...focusables(element), ...(companions?.() ?? []).flatMap(focusables)];
+      const cycle = [...focusables(element), ...companionElements.flatMap(focusables)];
       event.preventDefault();
       if (cycle.length === 0) {
         element.focus();

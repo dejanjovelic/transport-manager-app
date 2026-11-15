@@ -43,6 +43,8 @@ public static class AuditOperations
     public const string UserCreated = "UserCreated";
 
     public const string UserProfileUpdated = "UserProfileUpdated";
+
+    public const string UserRoleChanged = "UserRoleChanged";
 }
 
 public static class AuditEntityTypes

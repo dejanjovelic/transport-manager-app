@@ -1,15 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
 import { isUnauthorized } from "../api/requestFailure";
-import {
-  getUser,
-  updateUserProfile,
-  userQueryKeys,
-  type User,
-  type UserList,
-  type UserListItem,
-} from "../api/users";
+import { updateUserProfile, userQueryKeys, type User } from "../api/users";
+import { fetchUserFresh, replaceUserRows } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
 import { firstNameMessage, lastNameMessage, notBlank } from "../utils/userForm";
 import { Dialog } from "./Dialog";
@@ -35,13 +29,6 @@ function toForm(user: User): ProfileForm {
   };
 }
 
-function toListItem(user: User): UserListItem {
-  // The list rows have every field of the user except its version.
-  const { concurrencyStamp: _version, ...item } = user;
-  void _version;
-  return item;
-}
-
 type LoadState = "loading" | "loaded" | "failed";
 
 /**
@@ -57,39 +44,21 @@ export function EditUserProfileDialog({ userId, onClose }: { userId: string; onC
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loaded, setLoaded] = useState<User | null>(null);
   const [formMessages, setFormMessages] = useState<string[]>([]);
+  const focusedAfterLoad = useRef(false);
   const {
     register,
     handleSubmit,
     setError,
+    setFocus,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<ProfileForm>({
     defaultValues: { firstName: "", lastName: "", email: "", phoneNumber: "" },
   });
 
-  /** Replaces the account's row in every cached list page, without a refetch. */
-  const updateRows = useCallback(
-    (user: User) => {
-      const item = toListItem(user);
-      queryClient.setQueriesData<UserList>({ queryKey: userQueryKeys.list }, (list) =>
-        list && list.items.some((row) => row.id === user.id)
-          ? { ...list, items: list.items.map((row) => (row.id === user.id ? item : row)) }
-          : list,
-      );
-    },
-    [queryClient],
-  );
+  const updateRows = useCallback((user: User) => replaceUserRows(queryClient, user), [queryClient]);
 
-  /** Reads the account fresh from the server; the cached detail is never used for its version. */
-  const fetchFresh = useCallback(
-    () =>
-      queryClient.fetchQuery({
-        queryKey: userQueryKeys.detail(userId),
-        queryFn: () => getUser(userId),
-        staleTime: 0,
-      }),
-    [queryClient, userId],
-  );
+  const fetchFresh = useCallback(() => fetchUserFresh(queryClient, userId), [queryClient, userId]);
 
   const applyLoaded = useCallback(
     (user: User) => {
@@ -120,6 +89,15 @@ export function EditUserProfileDialog({ userId, onClose }: { userId: string; onC
       active = false;
     };
   }, [fetchFresh, applyLoaded]);
+
+  // The form appears only after the first read, when the dialog already holds focus itself;
+  // focus then moves to the first field, once.
+  useEffect(() => {
+    if (loaded !== null && !focusedAfterLoad.current) {
+      focusedAfterLoad.current = true;
+      setFocus("firstName");
+    }
+  }, [loaded, setFocus]);
 
   const retryRead = () => {
     setLoadState("loading");

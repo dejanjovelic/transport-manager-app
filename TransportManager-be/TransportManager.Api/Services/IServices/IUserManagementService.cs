@@ -35,4 +35,17 @@ public interface IUserManagementService
         string id,
         UpdateUserProfileRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces all roles of another administrator's active account with exactly the requested
+    /// role when the sent <c>ConcurrencyStamp</c> is still current, unless that would leave no
+    /// active administrator. A change rotates the security stamp, so every session of that user
+    /// ends, and adds its audit entry, in one transaction. Saving the same single role is a no-op
+    /// without a write, an audit entry, or an ended session.
+    /// </summary>
+    Task<UserDto> ChangeUserRoleAsync(
+        ClaimsPrincipal actor,
+        string id,
+        ChangeUserRoleRequestDto request,
+        CancellationToken cancellationToken = default);
 }

@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
+import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
 import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
+import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import {
   getUsers,
   userQueryKeys,
@@ -13,9 +15,13 @@ import {
   type UserStatusFilter,
 } from "../api/users";
 import { isConnectivityFailure, isForbidden, isUnauthorized } from "../api/requestFailure";
+import { useAuth } from "../context/AuthContextDefinition";
 
 /** The LAN edition permits at most this many active accounts; the API enforces it. */
 const maxActiveAccounts = 6;
+
+const createLimitExplanation =
+  "Novi nalog nije moguće napraviti jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
 
 const roleLabels: Record<UserRoleFilter, string> = {
   Administrator: "Administrator",
@@ -131,11 +137,25 @@ function RoleCell({ role }: { role: UserListItem["role"] }) {
   return <>{role in roleLabels ? roleLabels[role as UserRoleFilter] : role}</>;
 }
 
-/** Shown beside a disabled edit action; the API rejects the edit with the same text. */
+/** The reason a deactivated account's edit or role action is blocked; the API rejects both with the same text. */
 const inactiveEditExplanation = "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.";
 
-function UserRow({ user, onEdit }: { user: UserListItem; onEdit: (id: string) => void }) {
-  const explanationId = `edit-disabled-${user.id}`;
+/** The reason the role action is blocked on the administrator's own row; the API rejects it as well. */
+const ownRoleExplanation = "Ulogu vašeg naloga može da promeni drugi administrator.";
+
+function UserRow({
+  user,
+  isOwn,
+  onEdit,
+  onChangeRole,
+}: {
+  user: UserListItem;
+  isOwn: boolean;
+  onEdit: (id: string) => void;
+  onChangeRole: (id: string) => void;
+}) {
+  // The own account is checked first: an administrator's own row is always active.
+  const roleExplanation = isOwn ? ownRoleExplanation : user.isActive ? null : inactiveEditExplanation;
   return (
     <tr className={user.isActive ? undefined : "users-table__row--inactive"}>
       <td>{user.username}</td>
@@ -151,18 +171,22 @@ function UserRow({ user, onEdit }: { user: UserListItem; onEdit: (id: string) =>
         {user.mustChangePassword && <span className="user-flag">Čeka promenu lozinke</span>}
       </td>
       <td className="users-table__actions">
-        <button
-          type="button"
+        <RuleBlockedButton
           className="secondary"
-          disabled={!user.isActive}
-          aria-describedby={user.isActive ? undefined : explanationId}
+          blockedReason={user.isActive ? null : inactiveEditExplanation}
+          reasonId={`edit-disabled-${user.id}`}
           onClick={() => onEdit(user.id)}
         >
           Izmeni podatke
-        </button>
-        {!user.isActive && (
-          <p className="field-hint" id={explanationId}>{inactiveEditExplanation}</p>
-        )}
+        </RuleBlockedButton>
+        <RuleBlockedButton
+          className="secondary"
+          blockedReason={roleExplanation}
+          reasonId={`role-disabled-${user.id}`}
+          onClick={() => onChangeRole(user.id)}
+        >
+          Promeni ulogu
+        </RuleBlockedButton>
       </td>
     </tr>
   );
@@ -185,6 +209,9 @@ export function UsersPage() {
   const [filters, setFilters] = useState(defaultFilters);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [changingRoleId, setChangingRoleId] = useState<string | null>(null);
+  // Usernames are immutable, so the own row is recognized by the session's username.
+  const ownUsername = useAuth().session?.username;
   const params = toParams(filters, page);
   const users = useQuery({
     queryKey: [...userQueryKeys.list, params],
@@ -209,23 +236,28 @@ export function UsersPage() {
         <p className="eyebrow">TransportManager</p>
         <h1>Korisnici</h1>
         <div className="user-actions">
-          <button
-            type="button"
-            disabled={!list || limitReached}
-            aria-describedby={list && limitReached ? "create-user-disabled" : undefined}
+          {/* Until the list arrives the count is unknown, so the action waits for the server. */}
+          <RuleBlockedButton
+            disabled={!list}
+            blockedReason={list && limitReached ? createLimitExplanation : null}
+            reasonId="create-user-disabled"
+            tooltipSide="end"
             onClick={() => setCreating(true)}
           >
             Novi korisnik
-          </button>
-          {list && limitReached && (
-            <p className="field-hint" id="create-user-disabled">
-              Novi nalog nije moguće napraviti jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).
-            </p>
-          )}
+          </RuleBlockedButton>
         </div>
         {creating && <CreateUserDialog roleLabels={roleLabels} onClose={() => setCreating(false)} />}
         {editingId !== null && (
           <EditUserProfileDialog key={editingId} userId={editingId} onClose={() => setEditingId(null)} />
+        )}
+        {changingRoleId !== null && (
+          <ChangeUserRoleDialog
+            key={changingRoleId}
+            userId={changingRoleId}
+            roleLabels={roleLabels}
+            onClose={() => setChangingRoleId(null)}
+          />
         )}
         <UserFilters filters={filters} onChange={changeFilters} />
         {users.isPending && <p>Učitavanje korisnika...</p>}
@@ -254,7 +286,15 @@ export function UsersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {list.items.map((user) => <UserRow key={user.id} user={user} onEdit={setEditingId} />)}
+                  {list.items.map((user) => (
+                    <UserRow
+                      key={user.id}
+                      user={user}
+                      isOwn={user.username === ownUsername}
+                      onEdit={setEditingId}
+                      onChangeRole={setChangingRoleId}
+                    />
+                  ))}
                 </tbody>
               </table>
             </div>

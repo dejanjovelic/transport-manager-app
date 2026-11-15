@@ -116,12 +116,19 @@ button {
   cursor: pointer;
   font-weight: 800;
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled):not([aria-disabled="true"]) {
     background: $accent-dark;
   }
 
+  // Disabled only while waiting for the server.
   &:disabled {
     cursor: wait;
+    opacity: 0.65;
+  }
+
+  // Blocked by a rule: still focusable, so its reason can be read (see RuleBlockedButton).
+  &[aria-disabled="true"] {
+    cursor: not-allowed;
     opacity: 0.65;
   }
 }
@@ -136,8 +143,105 @@ button.secondary {
   color: $ink;
   background: white;
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled):not([aria-disabled="true"]) {
     background: #eef3f6;
+  }
+}
+
+// The reason a button is blocked by a rule, shown on hover and on keyboard focus, as a speech
+// bubble centered on the button with an arrow pointing at it. A transparent strip (::before)
+// bridges the gap to the button, so the pointer can move onto the tooltip and keep it.
+$tooltip-gap: 0.6rem;
+$tooltip-arrow: 0.45rem;
+
+.blocked-action {
+  position: relative;
+  display: inline-block;
+  // The button's top margin moves to the wrapper, so the wrapper is exactly the button and
+  // the tooltip can be centered on it.
+  margin-top: 0.8rem;
+
+  > button {
+    margin-top: 0;
+  }
+
+  &__tooltip {
+    position: absolute;
+    z-index: 5;
+    top: 50%;
+    transform: translateY(-50%);
+    width: max-content;
+    max-width: 18rem;
+    padding: 0.55rem 0.8rem;
+    border-radius: 0.85rem;
+    color: white;
+    background-color: $ink;
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: left;
+    white-space: normal;
+    visibility: hidden;
+
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+    }
+
+    // The hover bridge across the gap.
+    &::before {
+      top: 0;
+      bottom: 0;
+      width: $tooltip-gap;
+    }
+
+    // The arrow: a border triangle in the gap, centered vertically.
+    &::after {
+      top: 50%;
+      transform: translateY(-50%);
+      border: $tooltip-arrow solid transparent;
+    }
+  }
+
+  &--start &__tooltip {
+    right: calc(100% + #{$tooltip-gap});
+
+    &::before {
+      left: 100%;
+    }
+
+    &::after {
+      left: 100%;
+      border-right-width: 0;
+      border-left-color: $ink;
+    }
+  }
+
+  &--end &__tooltip {
+    left: calc(100% + #{$tooltip-gap});
+
+    &::before {
+      right: 100%;
+    }
+
+    &::after {
+      right: 100%;
+      border-left-width: 0;
+      border-right-color: $ink;
+    }
+  }
+
+  &:hover &__tooltip,
+  button:focus-visible + &__tooltip {
+    visibility: visible;
+  }
+
+  // Escape hides it until the pointer leaves or focus moves away.
+  &--dismissed &__tooltip,
+  &--dismissed:hover &__tooltip,
+  &--dismissed button:focus-visible + &__tooltip {
+    visibility: hidden;
   }
 }
 
@@ -409,7 +513,8 @@ button.secondary {
 .user-actions {
   margin-top: 1rem;
 
-  button {
+  button,
+  .blocked-action {
     margin-top: 0;
   }
 }
