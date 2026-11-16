@@ -165,6 +165,31 @@ Look for defects and violations in the following areas when relevant:
 - error handling;
 - cancellation and failure paths.
 
+#### Defect hunt beyond the criteria
+
+Acceptance criteria name what must work; defects usually hide where no
+criterion looks. Actively try to break the changed code. Check, when relevant:
+
+- empty, null, missing, very long, or duplicate input, and values at type limits;
+- repeated or concurrent requests: double submit, two users editing the same
+  record, a request arriving after the state it relied on changed;
+- async mistakes: missing `await`, `async void`, blocking calls, unobserved
+  failures, cancellation ignored;
+- data access: queries inside loops, loading more data than needed, tracked
+  entities changed unintentionally, missing filter for soft-deleted or
+  inactive records;
+- frontend state: stale data after a mutation (missing query invalidation),
+  loading and error states, a form submitted twice, a response from an older
+  request overwriting a newer one, private data left after sign-out;
+- callers and consumers of changed code outside the diff that now behave
+  differently.
+
+Report a suspected defect only with a concrete scenario: the input or
+sequence of steps, the expected result, and the actual result. Confirm it
+when possible with a temporary test or probe in an isolated copy, and remove
+it afterwards. A scenario you could not confirm is reported as `NOT VERIFIED`
+with the reason, not as a confirmed `Defect`.
+
 ### Persistence and transactions
 
 - schema alignment with confirmed design;
