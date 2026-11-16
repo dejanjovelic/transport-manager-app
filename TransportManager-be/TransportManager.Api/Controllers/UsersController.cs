@@ -85,4 +85,15 @@ public sealed class UsersController(IUserManagementService userManagementService
         ChangeUserRoleRequestDto request,
         CancellationToken cancellationToken) =>
         await userManagementService.ChangeUserRoleAsync(User, id, request, cancellationToken);
+
+    [HttpPost("{id}/deactivate")]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<UserDto>> DeactivateUser(string id, CancellationToken cancellationToken) =>
+        await userManagementService.DeactivateUserAsync(User, id, cancellationToken);
 }

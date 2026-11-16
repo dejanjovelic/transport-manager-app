@@ -58,6 +58,20 @@ export async function updateUserProfile(id: string, request: UpdateUserProfileRe
 }
 
 /**
+ * Deactivates an account; there is no body and no version. A deactivation ends every session of
+ * that user.
+ */
+export async function deactivateUser(id: string): Promise<User> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<User>(`/users/${encodeURIComponent(id)}/deactivate`, undefined, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
  * Replaces the account's roles with exactly the requested one; the request carries the version
  * the client last read. A change ends every session of that user.
  */

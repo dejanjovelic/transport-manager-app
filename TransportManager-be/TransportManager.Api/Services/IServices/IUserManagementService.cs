@@ -48,4 +48,15 @@ public interface IUserManagementService
         string id,
         ChangeUserRoleRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deactivates another administrator's active account, unless that would leave no active
+    /// administrator. It rotates the security stamp, so every session of that user ends, and adds
+    /// its audit entry without a reason, in one transaction. No version is used: the state is
+    /// checked on data read inside the transaction.
+    /// </summary>
+    Task<UserDto> DeactivateUserAsync(
+        ClaimsPrincipal actor,
+        string id,
+        CancellationToken cancellationToken = default);
 }

@@ -126,11 +126,13 @@ describe("user list page", () => {
       within(screen.getByRole("row", { name: new RegExp(`^${username} `) }))
         .getAllByRole("cell")
         .map((cell) => cell.textContent);
-    // The session's own row (administrator) also explains why its role cannot be changed here.
-    const actions = "Izmeni podatkePromeni ulogu";
+    // The session's own row (administrator) also explains why its role cannot be changed and why
+    // it cannot be deactivated here.
+    const actions = "Izmeni podatkePromeni uloguDeaktiviraj";
     expect(cells("administrator")).toEqual([
       "administrator", "Petar Petrović", "Administrator", "Aktivan", "petar@example.com", "011 123 456", "",
-      `${actions}Ulogu vašeg naloga može da promeni drugi administrator.`,
+      "Izmeni podatkePromeni uloguUlogu vašeg naloga može da promeni drugi administrator."
+        + "DeaktivirajVaš nalog može da deaktivira drugi administrator.",
     ]);
     expect(cells("operater")).toEqual(["operater", "Ana Anić", "Operater", "Aktivan", "", "", "Zaključan", actions]);
     expect(cells("posmatrac")).toEqual([
@@ -577,5 +579,92 @@ describe("role action on the user list", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Promena uloge korisnika" });
     expect(await within(dialog).findByLabelText("Uloga")).toHaveValue("Operator");
+  });
+});
+
+describe("deactivate action on the user list", () => {
+  const originalAdapter = api.defaults.adapter;
+  const ownText = "Vaš nalog može da deaktivira drugi administrator.";
+  const alreadyInactiveText = "Nalog je već neaktivan.";
+  const inactiveEditText = "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.";
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  const rowActions = (username: string) => within(screen.getByRole("row", { name: new RegExp(`^${username} `) }));
+  const deactivateButton = (username: string) => rowActions(username).getByRole("button", { name: "Deaktiviraj" });
+
+  it("is enabled without an explanation for another active account of any role", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([
+          row({ username: "administrator", role: "Administrator" }),
+          row({ username: "drugi", role: "Administrator" }),
+          row({ username: "marko" }),
+          row({ username: "bezuloge", role: null }),
+        ]),
+      }),
+    });
+
+    await screen.findByRole("table");
+    for (const username of ["drugi", "marko", "bezuloge"]) {
+      expect(deactivateButton(username)).toBeEnabled();
+      expect(deactivateButton(username)).not.toHaveAttribute("aria-disabled");
+      expect(deactivateButton(username)).not.toHaveAccessibleDescription();
+    }
+  });
+
+  it("is blocked, not hidden, on the administrator's own row, recognized by the session's username", async () => {
+    const { server } = start("/korisnici", {
+      users: () => ({
+        status: 200,
+        // Another account with the same first and last name is not the own row.
+        data: list([
+          row({ username: "administrator", firstName: "Petar", lastName: "Petrović", role: "Administrator" }),
+          row({ username: "petar2", firstName: "Petar", lastName: "Petrović", role: "Administrator" }),
+        ]),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await expectBlockedByRule(deactivateButton("administrator"), ownText);
+    expect(deactivateButton("petar2")).toBeEnabled();
+    expect(server.calls("post", "/users/id-administrator/deactivate")).toBe(0);
+  });
+
+  it("blocks every action of a deactivated account, not hidden, each with its reason as a tooltip", async () => {
+    const { server } = start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([row({ username: "administrator" }), row({ username: "bivsi", isActive: false })], {
+          activeAccountCount: 1,
+        }),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await expectBlockedByRule(deactivateButton("bivsi"), alreadyInactiveText);
+    await expectBlockedByRule(rowActions("bivsi").getByRole("button", { name: "Izmeni podatke" }), inactiveEditText);
+    await expectBlockedByRule(rowActions("bivsi").getByRole("button", { name: "Promeni ulogu" }), inactiveEditText);
+    expect(server.calls("post", "/users/id-bivsi/deactivate")).toBe(0);
+    expect(server.calls("get", "/users/id-bivsi")).toBe(0);
+  });
+
+  it("opens the confirmation for the row's account", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([row({ username: "administrator" }), row({ username: "marko", firstName: "Marko", lastName: "Marković" })]),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await userEvent.click(deactivateButton("marko"));
+
+    const dialog = screen.getByRole("dialog", { name: "Deaktivacija korisnika" });
+    expect(within(dialog).getByText("marko", { selector: "strong" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("(Marko Marković)");
   });
 });

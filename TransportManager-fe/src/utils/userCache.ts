@@ -18,6 +18,18 @@ export function replaceUserRows(queryClient: QueryClient, user: User) {
   );
 }
 
+/**
+ * Applies a successful deactivation without a refetch: the row is replaced in place, so it stays
+ * in the current filtered view until the list is read again, and the active-account count of
+ * every cached page (the count ignores the filters) no longer includes the account.
+ */
+export function applyDeactivation(queryClient: QueryClient, user: User) {
+  replaceUserRows(queryClient, user);
+  queryClient.setQueriesData<UserList>({ queryKey: userQueryKeys.list }, (list) =>
+    list ? { ...list, activeAccountCount: Math.max(0, Number(list.activeAccountCount) - 1) } : list,
+  );
+}
+
 /** Reads the account fresh from the server; a cached detail is never used for its version. */
 export function fetchUserFresh(queryClient: QueryClient, userId: string): Promise<User> {
   return queryClient.fetchQuery({

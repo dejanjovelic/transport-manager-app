@@ -484,24 +484,12 @@ public sealed class UserManagementService(
 
             // Evaluated on data read inside this transaction, so two administrators demoting each
             // other at the same time cannot both succeed.
-            var otherActiveAdministrators = 0;
-            foreach (var candidate in await userManager.GetUsersInRoleAsync(UserRoles.Administrator))
-            {
-                if (!string.Equals(candidate.Id, user.Id, StringComparison.Ordinal)
-                    && ActiveAdministrators.Counts(candidate.IsActive, await userManager.GetRolesAsync(candidate)))
-                {
-                    otherActiveAdministrators++;
-                }
-            }
-
             if (ActiveAdministrators.WouldLeaveNone(
                     ActiveAdministrators.Counts(user.IsActive, previousRoles),
                     role,
-                    otherActiveAdministrators))
+                    await CountOtherActiveAdministratorsAsync(user.Id)))
             {
-                throw new BadRequestException(
-                    "LAST_ACTIVE_ADMINISTRATOR",
-                    "Mora ostati bar jedan aktivan administrator.");
+                throw LastActiveAdministrator();
             }
 
             // Every role is replaced by exactly one, which also corrects an account with no role
@@ -547,6 +535,127 @@ public sealed class UserManagementService(
             unitOfWork.DiscardFailedAttempt();
             throw;
         }
+    }
+
+    public async Task<UserDto> DeactivateUserAsync(
+        ClaimsPrincipal actor,
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(id);
+
+        var (actorUserId, actorSecurityStamp) = ReadActor(actor);
+
+        var deactivated = await ExecuteWithBusyRetryAsync(
+            "UserDeactivationTransaction",
+            retryCancellationToken => DeactivateOnceAsync(actorUserId, actorSecurityStamp, id, retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "User {UserId} deactivated by administrator {ActorUserId}",
+            deactivated.Id,
+            actorUserId);
+        return deactivated;
+    }
+
+    private async Task<UserDto> DeactivateOnceAsync(
+        string actorUserId,
+        string actorSecurityStamp,
+        string id,
+        CancellationToken cancellationToken)
+    {
+        // As in CreateOnceAsync: no transaction is open yet, so this only clears the change
+        // tracker, and every read below is fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: acting administrator, target exists, own
+            // account, then state and business rules; there is no version. A rejection is thrown
+            // from here; the catch below discards (rolls back) the transaction, so it ends no session.
+            var administrator = await RequireActingAdministratorAsync(actorUserId, actorSecurityStamp);
+
+            var user = await userManager.FindByIdAsync(id) ?? throw UserNotFound();
+
+            if (string.Equals(user.Id, administrator.Id, StringComparison.Ordinal))
+            {
+                throw OwnAccountActionForbidden();
+            }
+
+            if (!user.IsActive)
+            {
+                throw new BadRequestException("ACCOUNT_ALREADY_INACTIVE", "Nalog je već neaktivan.");
+            }
+
+            var roles = await userManager.GetRolesAsync(user);
+
+            // Evaluated on data read inside this transaction, so two administrators deactivating
+            // each other at the same time cannot both succeed.
+            if (ActiveAdministrators.WouldDeactivationLeaveNone(
+                    ActiveAdministrators.Counts(user.IsActive, roles),
+                    await CountOtherActiveAdministratorsAsync(user.Id)))
+            {
+                throw LastActiveAdministrator();
+            }
+
+            user.IsActive = false;
+
+            // Saves IsActive together with the new stamp; rotating it ends every session of the
+            // user on its next request. The save uses the loaded ConcurrencyStamp as the original
+            // value, so a write that slipped in after the read above fails instead of being lost.
+            var result = await userManager.UpdateSecurityStampAsync(user);
+            if (!result.Succeeded)
+            {
+                throw IdentityFailure("Deactivation", result);
+            }
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = administrator.Id,
+                ActorName = administrator.UserName,
+                Operation = AuditOperations.UserDeactivated,
+                EntityType = AuditEntityTypes.User,
+                EntityId = user.Id,
+                EntityKey = user.UserName,
+                Changes = JsonSerializer.Serialize(new
+                {
+                    IsActive = new { Old = true, New = false },
+                    SecurityStampRotated = true
+                })
+            });
+
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var deactivated = ToUserDto(user, UserRoles.TryGetSingleRole(roles, out var role) ? role : null);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return deactivated;
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    /// <summary>Active administrators other than the given account, read in the current transaction.</summary>
+    private async Task<int> CountOtherActiveAdministratorsAsync(string userId)
+    {
+        var count = 0;
+        foreach (var candidate in await userManager.GetUsersInRoleAsync(UserRoles.Administrator))
+        {
+            if (!string.Equals(candidate.Id, userId, StringComparison.Ordinal)
+                && ActiveAdministrators.Counts(candidate.IsActive, await userManager.GetRolesAsync(candidate)))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     /// <summary>
@@ -651,6 +760,9 @@ public sealed class UserManagementService(
 
     private static ForbiddenException OwnAccountActionForbidden() =>
         new("OWN_ACCOUNT_ACTION_FORBIDDEN", "Ovu radnju nad vašim nalogom može da izvrši drugi administrator.");
+
+    private static BadRequestException LastActiveAdministrator() =>
+        new("LAST_ACTIVE_ADMINISTRATOR", "Mora ostati bar jedan aktivan administrator.");
 
     private static ConflictException UserVersionConflict() =>
         new("USER_VERSION_CONFLICT", "Nalog je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.");

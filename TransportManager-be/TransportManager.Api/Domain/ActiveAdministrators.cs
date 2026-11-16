@@ -26,4 +26,14 @@ public static class ActiveAdministrators
         targetCounts
         && newRole != UserRoles.Administrator
         && otherActiveAdministrators == 0;
+
+    /// <summary>
+    /// Whether deactivating the target would leave no active administrator. Only a target that
+    /// counts now can trigger it, so deactivating an operator or an account without exactly one
+    /// role never does.
+    /// </summary>
+    /// <param name="targetCounts">Whether the target counts as an active administrator now.</param>
+    /// <param name="otherActiveAdministrators">Active administrators other than the target.</param>
+    public static bool WouldDeactivationLeaveNone(bool targetCounts, int otherActiveAdministrators) =>
+        targetCounts && otherActiveAdministrators == 0;
 }

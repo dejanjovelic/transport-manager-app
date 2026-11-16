@@ -55,6 +55,26 @@ public sealed class ActiveAdministratorsTests
         Assert.False(ActiveAdministrators.WouldLeaveNone(targetCounts: false, newRole, otherActiveAdministrators: 0));
     }
 
+    [Fact]
+    public void Deactivating_the_only_active_administrator_would_leave_none() =>
+        Assert.True(ActiveAdministrators.WouldDeactivationLeaveNone(targetCounts: true, otherActiveAdministrators: 0));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Deactivating_one_of_several_active_administrators_is_allowed(int others) =>
+        Assert.False(ActiveAdministrators.WouldDeactivationLeaveNone(targetCounts: true, others));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Administrator,Viewer")]
+    [InlineData("Operator")]
+    [InlineData("Viewer")]
+    public void Deactivating_an_operator_or_an_invalid_role_account_never_triggers_the_rule(string roleList) =>
+        Assert.False(ActiveAdministrators.WouldDeactivationLeaveNone(
+            ActiveAdministrators.Counts(isActive: true, roleList.Split(',', StringSplitOptions.RemoveEmptyEntries)),
+            otherActiveAdministrators: 0));
+
     [Theory]
     [InlineData("")]
     [InlineData("Administrator,Viewer")]

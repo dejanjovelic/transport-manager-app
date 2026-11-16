@@ -3,6 +3,7 @@ import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
+import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
 import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import {
@@ -143,19 +144,30 @@ const inactiveEditExplanation = "Nalog je neaktivan. Da biste ga izmenili, ponov
 /** The reason the role action is blocked on the administrator's own row; the API rejects it as well. */
 const ownRoleExplanation = "Ulogu vašeg naloga može da promeni drugi administrator.";
 
+/** The reason the deactivate action is blocked on the administrator's own row; the API rejects it as well. */
+const ownDeactivateExplanation = "Vaš nalog može da deaktivira drugi administrator.";
+
+/** The reason the deactivate action is blocked on a deactivated account; the API rejects it with the same text. */
+const alreadyInactiveExplanation = "Nalog je već neaktivan.";
+
 function UserRow({
   user,
   isOwn,
   onEdit,
   onChangeRole,
+  onDeactivate,
 }: {
   user: UserListItem;
   isOwn: boolean;
   onEdit: (id: string) => void;
   onChangeRole: (id: string) => void;
+  onDeactivate: (user: UserListItem) => void;
 }) {
   // The own account is checked first: an administrator's own row is always active.
   const roleExplanation = isOwn ? ownRoleExplanation : user.isActive ? null : inactiveEditExplanation;
+  const deactivateExplanation = isOwn
+    ? ownDeactivateExplanation
+    : user.isActive ? null : alreadyInactiveExplanation;
   return (
     <tr className={user.isActive ? undefined : "users-table__row--inactive"}>
       <td>{user.username}</td>
@@ -187,6 +199,14 @@ function UserRow({
         >
           Promeni ulogu
         </RuleBlockedButton>
+        <RuleBlockedButton
+          className="secondary"
+          blockedReason={deactivateExplanation}
+          reasonId={`deactivate-disabled-${user.id}`}
+          onClick={() => onDeactivate(user)}
+        >
+          Deaktiviraj
+        </RuleBlockedButton>
       </td>
     </tr>
   );
@@ -210,6 +230,7 @@ export function UsersPage() {
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [changingRoleId, setChangingRoleId] = useState<string | null>(null);
+  const [deactivating, setDeactivating] = useState<UserListItem | null>(null);
   // Usernames are immutable, so the own row is recognized by the session's username.
   const ownUsername = useAuth().session?.username;
   const params = toParams(filters, page);
@@ -259,6 +280,9 @@ export function UsersPage() {
             onClose={() => setChangingRoleId(null)}
           />
         )}
+        {deactivating !== null && (
+          <DeactivateUserDialog key={deactivating.id} user={deactivating} onClose={() => setDeactivating(null)} />
+        )}
         <UserFilters filters={filters} onChange={changeFilters} />
         {users.isPending && <p>Učitavanje korisnika...</p>}
         {users.isError && <ListFailure error={users.error} />}
@@ -293,6 +317,7 @@ export function UsersPage() {
                       isOwn={user.username === ownUsername}
                       onEdit={setEditingId}
                       onChangeRole={setChangingRoleId}
+                      onDeactivate={setDeactivating}
                     />
                   ))}
                 </tbody>
