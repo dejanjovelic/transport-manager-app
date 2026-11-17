@@ -290,9 +290,9 @@ example holding a database lock) and say whether the application must run
 without a debugger.
 
 When the script changes data, start it by backing up the database and end it
-by restoring that backup, instead of a SQL cleanup. Say that the application
-must be stopped for both, and which files to copy (for SQLite, also any
-`-wal` and `-shm` files).
+by restoring that backup, instead of deleting the created data afterwards.
+Give the exact backup and restore steps for this project's database, and say
+when the application must be stopped.
 
 Write one action per step, with its expected result on its own line below it.
 Derive each expected result from the design and the code by walking through
