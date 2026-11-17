@@ -105,3 +105,17 @@ export async function changeUserRole(id: string, request: ChangeUserRoleRequest)
   });
   return response.data;
 }
+
+export async function resetUserPassword(id: string): Promise<UserWithTemporaryPassword> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<UserWithTemporaryPassword>(
+    `/users/${encodeURIComponent(id)}/password-reset`,
+    undefined,
+    {
+      headers: {
+        "X-CSRF-TOKEN": antiforgery.data.requestToken,
+      },
+    },
+  );
+  return response.data;
+}

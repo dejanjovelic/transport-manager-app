@@ -126,12 +126,14 @@ describe("user list page", () => {
       within(screen.getByRole("row", { name: new RegExp(`^${username} `) }))
         .getAllByRole("cell")
         .map((cell) => cell.textContent);
-    // The session's own row (administrator) also explains why its role cannot be changed and why
-    // it cannot be deactivated here.
-    const actions = "Izmeni podatkePromeni uloguDeaktiviraj";
+    // The session's own row (administrator) also explains why its role cannot be changed, why its
+    // password cannot be reset, and why it cannot be deactivated here.
+    const actions = "Izmeni podatkePromeni uloguResetuj lozinkuDeaktiviraj";
     expect(cells("administrator")).toEqual([
       "administrator", "Petar Petrović", "Administrator", "Aktivan", "petar@example.com", "011 123 456", "",
       "Izmeni podatkePromeni uloguUlogu vašeg naloga može da promeni drugi administrator."
+        + "Resetuj lozinkuLozinku vašeg naloga može da resetuje drugi administrator. "
+        + "Svoju lozinku menjate preko veze Promeni lozinku."
         + "DeaktivirajVaš nalog može da deaktivira drugi administrator.",
     ]);
     expect(cells("operater")).toEqual(["operater", "Ana Anić", "Operater", "Aktivan", "", "", "Zaključan", actions]);
@@ -743,5 +745,91 @@ describe("reactivate action on the user list", () => {
     const dialog = screen.getByRole("dialog", { name: "Ponovna aktivacija korisnika" });
     expect(within(dialog).getByText("bivsi", { selector: "strong" })).toBeInTheDocument();
     expect(dialog).toHaveTextContent("(Jovan Jovanović)");
+  });
+});
+
+describe("password reset action on the user list", () => {
+  const originalAdapter = api.defaults.adapter;
+  const ownText =
+    "Lozinku vašeg naloga može da resetuje drugi administrator. Svoju lozinku menjate preko veze Promeni lozinku.";
+  const inactiveText = "Nalog je neaktivan. Da biste izdali novu lozinku, ponovo ga aktivirajte.";
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  const rowActions = (username: string) => within(screen.getByRole("row", { name: new RegExp(`^${username} `) }));
+  const resetButton = (username: string) => rowActions(username).getByRole("button", { name: "Resetuj lozinku" });
+
+  it("is enabled without an explanation for another active account of any role, locked or not", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([
+          row({ username: "administrator", role: "Administrator" }),
+          row({ username: "drugi", role: "Administrator" }),
+          row({ username: "marko", isLockedOut: true }),
+          row({ username: "bezuloge", role: null }),
+        ]),
+      }),
+    });
+
+    await screen.findByRole("table");
+    for (const username of ["drugi", "marko", "bezuloge"]) {
+      expect(resetButton(username)).toBeEnabled();
+      expect(resetButton(username)).not.toHaveAttribute("aria-disabled");
+      expect(resetButton(username)).not.toHaveAccessibleDescription();
+    }
+  });
+
+  it("is blocked, not hidden, on the administrator's own row with the pointer to Promeni lozinku", async () => {
+    const { server } = start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([
+          row({ username: "administrator", firstName: "Petar", lastName: "Petrović", role: "Administrator" }),
+          row({ username: "petar2", firstName: "Petar", lastName: "Petrović", role: "Administrator" }),
+        ]),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await expectBlockedByRule(resetButton("administrator"), ownText);
+    expect(resetButton("petar2")).toBeEnabled();
+    expect(server.calls("post", "/users/id-administrator/password-reset")).toBe(0);
+  });
+
+  it("is blocked, not hidden, on a deactivated account with the pointer to reactivation", async () => {
+    const { server } = start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([row({ username: "administrator" }), row({ username: "bivsi", isActive: false })], {
+          activeAccountCount: 1,
+        }),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await expectBlockedByRule(resetButton("bivsi"), inactiveText);
+    expect(server.calls("post", "/users/id-bivsi/password-reset")).toBe(0);
+  });
+
+  it("opens the confirmation for the row's account", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([
+          row({ username: "administrator" }),
+          row({ username: "marko", firstName: "Marko", lastName: "Marković" }),
+        ]),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await userEvent.click(resetButton("marko"));
+
+    const dialog = screen.getByRole("dialog", { name: "Resetovanje lozinke" });
+    expect(within(dialog).getByText("marko", { selector: "strong" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("(Marko Marković)");
   });
 });

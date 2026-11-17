@@ -71,4 +71,16 @@ public interface IUserManagementService
         ClaimsPrincipal actor,
         string id,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resets the password of another active account. It replaces the password with a
+    /// server-generated temporary password that must be changed at the next sign-in, clears the
+    /// lockout and the failed-access count, rotates the security stamp so that every session of
+    /// the user ends, and adds its audit entry, in one transaction. No version is used: the state
+    /// is checked on data read inside the transaction, and a repeated reset runs again.
+    /// </summary>
+    Task<CreateUserResponseDto> ResetUserPasswordAsync(
+        ClaimsPrincipal actor,
+        string id,
+        CancellationToken cancellationToken = default);
 }

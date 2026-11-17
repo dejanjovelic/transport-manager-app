@@ -78,6 +78,36 @@ public sealed class UserManagementServiceTests
             previousMustChangePassword: false);
     }
 
+    // The same exact lockout boundary for a password reset, with the injected clock.
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task Password_reset_records_a_cleared_lockout_only_while_it_is_still_running(int secondsBeforeEnd, bool lockoutCleared)
+    {
+        var clock = new MutableTimeProvider(Now);
+        await using var environment = await TestEnvironment.CreateAsync(
+            configureServices: services => services.AddSingleton<TimeProvider>(clock));
+        var administrator = await RecoveryTestData.SeedUserAsync(environment.Services, "admin", [UserRoles.Administrator]);
+        // Locked for 15 minutes; the clock then moves to the given distance before the lockout end.
+        var lockoutEnd = Now.AddMinutes(15);
+        var target = await RecoveryTestData.SeedUserAsync(
+            environment.Services, "zaboravni", [UserRoles.Operator], lockoutEnd: lockoutEnd, accessFailedCount: 5);
+        clock.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(secondsBeforeEnd));
+
+        await using var scope = environment.Services.CreateAsyncScope();
+        var actor = await scope.ServiceProvider
+            .GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>()
+            .CreateAsync(administrator);
+        var result = await scope.ServiceProvider.GetRequiredService<IUserManagementService>()
+            .ResetUserPasswordAsync(actor, target.Id);
+
+        Assert.False(result.User.IsLockedOut);
+        var entry = Assert.Single(await RecoveryTestData.AuditEntriesAsync(environment.Services));
+        Assert.Equal(lockoutEnd.AddSeconds(-secondsBeforeEnd).UtcDateTime, entry.OccurredAtUtc);
+        UserPasswordResetTests.AssertResetChanges(entry.Changes, lockoutCleared);
+    }
+
     [Fact]
     public async Task Exhausted_busy_retries_become_database_busy()
     {

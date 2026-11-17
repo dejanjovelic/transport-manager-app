@@ -1,0 +1,282 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { InternalAxiosRequestConfig } from "axios";
+import { afterEach, describe, expect, it } from "vitest";
+import { api } from "../api/api";
+import type { User, UserList, UserListItem } from "../api/users";
+import { renderApp } from "../test/renderApp";
+import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
+import {
+  rememberedOutcomeHint,
+  rememberedOutcomePasswordNote,
+  unknownOutcomeMessage,
+  unknownOutcomePasswordNote,
+} from "../utils/userWriteFailure";
+
+const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
+const inactiveMessage = "Nalog je neaktivan. Da biste izdali novu lozinku, ponovo ga aktivirajte.";
+const ownAccountMessage = "Ovu radnju nad vašim nalogom može da izvrši drugi administrator.";
+const genericFailure = "Lozinka nije resetovana. Pokušajte ponovo.";
+const dialogName = "Resetovanje lozinke";
+const temporaryPassword = "Ab3#kmnpQrst";
+
+function row(username: string, overrides: Partial<UserListItem> = {}): UserListItem {
+  return {
+    id: `id-${username}`,
+    username,
+    firstName: "Ime",
+    lastName: "Prezime",
+    role: "Operator",
+    isActive: true,
+    email: null,
+    phoneNumber: null,
+    isLockedOut: false,
+    mustChangePassword: false,
+    ...overrides,
+  };
+}
+
+function userList(): UserList {
+  return {
+    items: [
+      row("administrator", { role: "Administrator" }),
+      // Locked out; a reset clears the lockout.
+      row("jovan", { firstName: "Jovan", lastName: "Jovanović", isLockedOut: true }),
+    ],
+    page: 1,
+    pageSize: 25,
+    totalCount: 2,
+    totalPages: 1,
+    activeAccountCount: 2,
+  };
+}
+
+function resetAccount(): User {
+  return {
+    ...row("jovan", { firstName: "Jovan", lastName: "Jovanović", mustChangePassword: true }),
+    concurrencyStamp: "stamp-2",
+  };
+}
+
+const success: Reply = { status: 200, data: { user: resetAccount(), temporaryPassword } };
+
+const rejection = (status: number, code: string, message: string): Reply => ({
+  status,
+  data: { code, message },
+});
+
+/** Answers each reset with the next reply in order; the last one repeats. */
+async function start({ saves = [] }: { saves?: Reply[] }) {
+  const server = createSessionServer();
+  server.on("get /users", (config) => reply(config, { status: 200, data: userList() }));
+  const saveReplies = [...saves];
+  const bodies: unknown[] = [];
+  const headers: unknown[] = [];
+  server.on("post /users/id-jovan/password-reset", (config: InternalAxiosRequestConfig) => {
+    bodies.push(config.data);
+    headers.push(config.headers["X-CSRF-TOKEN"]);
+    return reply(config, saveReplies.length > 1 ? saveReplies.shift()! : saveReplies[0]);
+  });
+  api.defaults.adapter = server.adapter;
+  const rendered = renderApp("/korisnici");
+  // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
+  await screen.findByText("Aktivnih naloga: 2", {}, { timeout: 10_000 });
+  return { server, bodies, headers, ...rendered };
+}
+
+const jovanRow = () => screen.getByRole("row", { name: /^jovan / });
+
+async function openDialog() {
+  await userEvent.click(within(jovanRow()).getByRole("button", { name: "Resetuj lozinku" }));
+  return screen.getByRole("dialog", { name: dialogName });
+}
+
+async function confirm(dialog: HTMLElement) {
+  await userEvent.click(within(dialog).getByRole("button", { name: "Resetuj lozinku" }));
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Resetuj lozinku" })).toBeEnabled());
+}
+
+describe("reset user password dialog", { timeout: 20_000 }, () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  it("names the account, explains the new password and the sign-out, has no input, and focuses Otkaži", async () => {
+    await start({});
+
+    const dialog = await openDialog();
+
+    expect(within(dialog).getByText("jovan", { selector: "strong" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("(Jovan Jovanović)");
+    expect(dialog).toHaveTextContent(
+      "Korisnik dobija novu privremenu lozinku, koju mora da promeni pri sledećoj prijavi. Prethodna lozinka više ne važi, a korisnik će odmah biti odjavljen sa svih uređaja.",
+    );
+    expect(dialog.querySelectorAll("input, textarea, select")).toHaveLength(0);
+    expect(within(dialog).getByRole("button", { name: "Otkaži" })).toHaveFocus();
+  });
+
+  it("sends no request until confirmed, and Otkaži closes without one", async () => {
+    const { server } = await start({ saves: [success] });
+
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Otkaži" }));
+
+    expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument();
+    expect(server.calls("post", "/users/id-jovan/password-reset")).toBe(0);
+  });
+
+  it("sends no body with the anti-forgery header, opens the one-time dialog, and caches only the user", async () => {
+    const { server, bodies, headers, queryClient } = await start({ saves: [success] });
+    const listReads = server.calls("get", "/users");
+    const dialog = await openDialog();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Resetuj lozinku" }));
+
+    const passwordDialog = await screen.findByRole("dialog", { name: "Privremena lozinka" });
+    expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument();
+    expect(within(passwordDialog).getByText("jovan")).toBeInTheDocument();
+    expect(within(passwordDialog).getByText(temporaryPassword)).toBeInTheDocument();
+    expect(bodies).toEqual([undefined]);
+    expect(headers[0]).toEqual(expect.any(String));
+    expect(headers[0]).not.toBe("");
+    expect(queryClient.getQueryData(["users", "detail", "id-jovan"])).toEqual(resetAccount());
+    // The password reaches the one-time dialog only, never the query cache.
+    expect(JSON.stringify(queryClient.getQueryCache().getAll().map((query) => query.state.data))).not.toContain(
+      temporaryPassword,
+    );
+
+    // The page behind the one-time dialog is inert, so the row is inspected after it closes.
+    await userEvent.click(within(passwordDialog).getByRole("button", { name: "Lozinka je kopirana, zatvori" }));
+    // The row is updated in place without a list read; the active-account count does not change.
+    expect(within(jovanRow()).getByText("Čeka promenu lozinke")).toBeInTheDocument();
+    expect(within(jovanRow()).queryByText("Zaključan")).not.toBeInTheDocument();
+    expect(screen.getByText("Aktivnih naloga: 2")).toBeInTheDocument();
+    expect(server.calls("get", "/users")).toBe(listReads);
+  });
+
+  it("runs again on a second confirmation from the list and shows the second password", async () => {
+    const second = "Zx9$hjkmNprt";
+    const { server } = await start({
+      saves: [success, { status: 200, data: { user: resetAccount(), temporaryPassword: second } }],
+    });
+
+    await userEvent.click(within(await openDialog()).getByRole("button", { name: "Resetuj lozinku" }));
+    const first = await screen.findByRole("dialog", { name: "Privremena lozinka" });
+    await userEvent.click(within(first).getByRole("button", { name: "Lozinka je kopirana, zatvori" }));
+    await userEvent.click(within(await openDialog()).getByRole("button", { name: "Resetuj lozinku" }));
+
+    const again = await screen.findByRole("dialog", { name: "Privremena lozinka" });
+    expect(within(again).getByText(second)).toBeInTheDocument();
+    expect(server.calls("post", "/users/id-jovan/password-reset")).toBe(2);
+  });
+
+  it.each([
+    [400, "ACCOUNT_INACTIVE", inactiveMessage],
+    [403, "OWN_ACCOUNT_ACTION_FORBIDDEN", ownAccountMessage],
+    [404, "USER_NOT_FOUND", "Korisnik nije pronađen."],
+  ])("shows the %i %s rejection as a form error and keeps the dialog open", async (status, code, message) => {
+    await start({ saves: [rejection(status, code, message)] });
+    const dialog = await openDialog();
+
+    await confirm(dialog);
+
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).not.toHaveTextContent(rememberedOutcomeHint);
+    expect(screen.getByRole("dialog", { name: dialogName })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Privremena lozinka" })).not.toBeInTheDocument();
+  });
+
+  it("shows the generic failure for an empty 403 or a server error", async () => {
+    await start({ saves: [{ status: 403 }, { status: 500 }] });
+    const dialog = await openDialog();
+
+    await confirm(dialog);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(genericFailure);
+
+    await confirm(dialog);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(genericFailure);
+  });
+
+  it("keeps the dialog open on DATABASE_BUSY and confirms again only by hand", async () => {
+    const { server } = await start({ saves: [rejection(503, "DATABASE_BUSY", busyMessage), success] });
+    const dialog = await openDialog();
+
+    await confirm(dialog);
+
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(busyMessage);
+    expect(server.calls("post", "/users/id-jovan/password-reset")).toBe(1);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Resetuj lozinku" }));
+    await screen.findByRole("dialog", { name: "Privremena lozinka" });
+    expect(server.calls("post", "/users/id-jovan/password-reset")).toBe(2);
+  });
+
+  it.each<[string, Reply]>([
+    ["no response", "network-error"],
+    ["the timeout", "timeout"],
+    ["502", { status: 502 }],
+    ["504", { status: 504 }],
+    ["503 without DATABASE_BUSY", { status: 503 }],
+  ])("treats %s as an unknown outcome with the password note, marks the list stale, and resends nothing", async (_name, outcome) => {
+    const { server, queryClient } = await start({ saves: [outcome] });
+    const listReads = server.calls("get", "/users");
+    const dialog = await openDialog();
+
+    await confirm(dialog);
+
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveTextContent(unknownOutcomeMessage);
+    expect(alert).toHaveTextContent(unknownOutcomePasswordNote);
+    const lists = queryClient.getQueryCache().findAll({ queryKey: ["users", "list"] });
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
+    expect(server.calls("post", "/users/id-jovan/password-reset")).toBe(1);
+    expect(server.calls("get", "/users")).toBe(listReads);
+  });
+
+  it("after an unknown outcome, a manual retry that succeeds opens the one-time dialog with the new password", async () => {
+    const { server } = await start({ saves: ["network-error", success] });
+    const dialog = await openDialog();
+
+    await confirm(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Resetuj lozinku" }));
+
+    const passwordDialog = await screen.findByRole("dialog", { name: "Privremena lozinka" });
+    expect(within(passwordDialog).getByText(temporaryPassword)).toBeInTheDocument();
+    expect(server.calls("post", "/users/id-jovan/password-reset")).toBe(2);
+  });
+
+  it("adds no remembered-outcome hint to ACCOUNT_INACTIVE after an unknown outcome", async () => {
+    await start({ saves: ["network-error", rejection(400, "ACCOUNT_INACTIVE", inactiveMessage)] });
+    const dialog = await openDialog();
+
+    await confirm(dialog);
+    await confirm(dialog);
+
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveTextContent(inactiveMessage);
+    expect(alert).not.toHaveTextContent(rememberedOutcomeHint);
+    expect(alert).not.toHaveTextContent(rememberedOutcomePasswordNote);
+    expect(alert).not.toHaveTextContent(unknownOutcomeMessage);
+  });
+
+  it("cannot be closed while the request is in flight, and closes on Escape otherwise", async () => {
+    const { server } = await start({ saves: [success] });
+    await openDialog();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument();
+
+    const dialog = await openDialog();
+    server.state.latencyMs = 200;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Resetuj lozinku" }));
+
+    expect(within(dialog).getByRole("button", { name: "Otkaži" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Resetovanje…" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: dialogName })).toBeInTheDocument();
+    await screen.findByRole("dialog", { name: "Privremena lozinka" });
+  });
+});

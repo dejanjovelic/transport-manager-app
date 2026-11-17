@@ -712,31 +712,8 @@ public sealed class UserManagementService(
             var previousAccessFailedCount = user.AccessFailedCount;
             var previousMustChangePassword = user.MustChangePassword;
 
-            // The previous password never works again. Both password operations rotate the
-            // security stamp, which ends every session of the user on its next request.
-            var removeResult = await userManager.RemovePasswordAsync(user);
-            if (!removeResult.Succeeded)
-            {
-                throw IdentityFailure("Password removal", removeResult);
-            }
-
-            var addResult = await userManager.AddPasswordAsync(user, temporaryPassword);
-            if (!addResult.Succeeded)
-            {
-                throw IdentityFailure("Password assignment", addResult);
-            }
-
-            // Assigned directly, as in the recovery: SetLockoutEndDateAsync refuses accounts whose
-            // lockout is disabled, and LockoutEnabled stays unchanged.
             user.IsActive = true;
-            user.MustChangePassword = true;
-            user.LockoutEnd = null;
-            user.AccessFailedCount = 0;
-            var updateResult = await userManager.UpdateAsync(user);
-            if (!updateResult.Succeeded)
-            {
-                throw IdentityFailure("Reactivation", updateResult);
-            }
+            await IssueTemporaryPasswordAsync(user, temporaryPassword, "Reactivation");
 
             // The same fields as the administrator recovery entry (confirmed by the user in Slice 08).
             // LockedOut records whether a running lockout was cleared.
@@ -775,6 +752,148 @@ public sealed class UserManagementService(
         {
             unitOfWork.DiscardFailedAttempt();
             throw;
+        }
+    }
+
+    public async Task<CreateUserResponseDto> ResetUserPasswordAsync(
+        ClaimsPrincipal actor,
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(id);
+
+        var (actorUserId, actorSecurityStamp) = ReadActor(actor);
+
+        // Generated once: a retried attempt stores the same password that the response returns.
+        var temporaryPassword = temporaryPasswordGenerator.Generate();
+
+        var reset = await ExecuteWithBusyRetryAsync(
+            "UserPasswordResetTransaction",
+            retryCancellationToken => ResetPasswordOnceAsync(
+                actorUserId,
+                actorSecurityStamp,
+                id,
+                temporaryPassword,
+                retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "Password of user {UserId} reset by administrator {ActorUserId}",
+            reset.Id,
+            actorUserId);
+        return new CreateUserResponseDto(reset, temporaryPassword);
+    }
+
+    private async Task<UserDto> ResetPasswordOnceAsync(
+        string actorUserId,
+        string actorSecurityStamp,
+        string id,
+        string temporaryPassword,
+        CancellationToken cancellationToken)
+    {
+        // As in CreateOnceAsync: no transaction is open yet, so this only clears the change
+        // tracker, and every read below is fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: acting administrator, target exists, own
+            // account, then state; there is no version, and a repeated reset runs again. A rejection
+            // is thrown from here; the catch below discards (rolls back) the transaction, so it ends
+            // no session.
+            var administrator = await RequireActingAdministratorAsync(actorUserId, actorSecurityStamp);
+
+            var user = await userManager.FindByIdAsync(id) ?? throw UserNotFound();
+
+            if (string.Equals(user.Id, administrator.Id, StringComparison.Ordinal))
+            {
+                throw OwnAccountActionForbidden();
+            }
+
+            if (!user.IsActive)
+            {
+                throw new BadRequestException(
+                    "ACCOUNT_INACTIVE",
+                    "Nalog je neaktivan. Da biste izdali novu lozinku, ponovo ga aktivirajte.");
+            }
+
+            var now = timeProvider.GetUtcNow();
+            var lockoutWasRunning = user.LockoutEnd > now;
+
+            await IssueTemporaryPasswordAsync(user, temporaryPassword, "Password reset");
+
+            // Facts only (confirmed by the user in Slice 09): LockoutCleared appears only when a
+            // running lockout was cleared.
+            var changes = new Dictionary<string, object>
+            {
+                ["PasswordReplaced"] = true,
+                ["SecurityStampRotated"] = true
+            };
+            if (lockoutWasRunning)
+            {
+                changes["LockoutCleared"] = true;
+            }
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = now.UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = administrator.Id,
+                ActorName = administrator.UserName,
+                Operation = AuditOperations.UserPasswordReset,
+                EntityType = AuditEntityTypes.User,
+                EntityId = user.Id,
+                EntityKey = user.UserName,
+                Changes = JsonSerializer.Serialize(changes)
+            });
+
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            var roles = await userManager.GetRolesAsync(user);
+
+            // Built before commit: no database operation follows a successful commit.
+            var reset = ToUserDto(user, UserRoles.TryGetSingleRole(roles, out var role) ? role : null);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return reset;
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Replaces the password with the temporary password, requires a change at the next sign-in,
+    /// and clears the lockout and the failed-access count, saving any other pending change of
+    /// the user with it. The previous password never works again. Both password operations
+    /// rotate the security stamp, which ends every session of the user on its next request.
+    /// </summary>
+    private async Task IssueTemporaryPasswordAsync(ApplicationUser user, string temporaryPassword, string operation)
+    {
+        var removeResult = await userManager.RemovePasswordAsync(user);
+        if (!removeResult.Succeeded)
+        {
+            throw IdentityFailure("Password removal", removeResult);
+        }
+
+        var addResult = await userManager.AddPasswordAsync(user, temporaryPassword);
+        if (!addResult.Succeeded)
+        {
+            throw IdentityFailure("Password assignment", addResult);
+        }
+
+        // Assigned directly, as in the recovery: SetLockoutEndDateAsync refuses accounts whose
+        // lockout is disabled, and LockoutEnabled stays unchanged.
+        user.MustChangePassword = true;
+        user.LockoutEnd = null;
+        user.AccessFailedCount = 0;
+        var updateResult = await userManager.UpdateAsync(user);
+        if (!updateResult.Succeeded)
+        {
+            throw IdentityFailure(operation, updateResult);
         }
     }
 
