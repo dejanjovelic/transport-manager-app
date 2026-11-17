@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -8,6 +9,7 @@ using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.Exceptions;
 using TransportManager.Api.Services.IServices;
 using TransportManager.Api.Services.Models;
+using TransportManager.Api.Tests.Controllers;
 using TransportManager.Api.Tests.Infrastructure;
 
 namespace TransportManager.Api.Tests.Services;
@@ -38,6 +40,42 @@ public sealed class UserManagementServiceTests
         var after = await ReadLockoutFlagsAsync(environment);
 
         Assert.False(after["sekunda"]);
+    }
+
+    // The web host's service clock is the system clock, so the exact lockout boundary of a
+    // reactivation is tested here with the injected clock.
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task Reactivation_records_a_cleared_lockout_only_while_it_is_still_running(int secondsBeforeEnd, bool wasLockedOut)
+    {
+        var clock = new MutableTimeProvider(Now);
+        await using var environment = await TestEnvironment.CreateAsync(
+            configureServices: services => services.AddSingleton<TimeProvider>(clock));
+        var administrator = await RecoveryTestData.SeedUserAsync(environment.Services, "admin", [UserRoles.Administrator]);
+        // Locked for 15 minutes; the clock then moves to the given distance before the lockout end.
+        var lockoutEnd = Now.AddMinutes(15);
+        var target = await RecoveryTestData.SeedUserAsync(
+            environment.Services, "povratnik", [UserRoles.Operator], isActive: false, lockoutEnd: lockoutEnd, accessFailedCount: 5);
+        clock.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(secondsBeforeEnd));
+
+        await using var scope = environment.Services.CreateAsyncScope();
+        var actor = await scope.ServiceProvider
+            .GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>()
+            .CreateAsync(administrator);
+        var result = await scope.ServiceProvider.GetRequiredService<IUserManagementService>()
+            .ReactivateUserAsync(actor, target.Id);
+
+        Assert.False(result.User.IsLockedOut);
+        var entry = Assert.Single(await RecoveryTestData.AuditEntriesAsync(environment.Services));
+        Assert.Equal(lockoutEnd.AddSeconds(-secondsBeforeEnd).UtcDateTime, entry.OccurredAtUtc);
+        UserReactivationTests.AssertReactivationChanges(
+            entry.Changes,
+            wasLockedOut: wasLockedOut,
+            previousLockoutEnd: lockoutEnd,
+            previousAccessFailedCount: 5,
+            previousMustChangePassword: false);
     }
 
     [Fact]

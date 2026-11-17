@@ -10,6 +10,8 @@ export type UserListParams = NonNullable<paths["/api/users"]["get"]["parameters"
 export type User = components["schemas"]["UserDto"];
 export type CreateUserRequest = components["schemas"]["CreateUserRequestDto"];
 export type CreateUserResponse = components["schemas"]["CreateUserResponseDto"];
+/** `{ user, temporaryPassword }`: the shape of every response that issues a temporary password. */
+export type UserWithTemporaryPassword = CreateUserResponse;
 export type UpdateUserProfileRequest = components["schemas"]["UpdateUserProfileRequestDto"];
 export type ChangeUserRoleRequest = components["schemas"]["ChangeUserRoleRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
@@ -68,6 +70,25 @@ export async function deactivateUser(id: string): Promise<User> {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },
   });
+  return response.data;
+}
+
+/**
+ * Reactivates a deactivated account; there is no body and no version. The response carries a new
+ * server-generated temporary password exactly once; callers must keep it out of every cache and
+ * storage.
+ */
+export async function reactivateUser(id: string): Promise<UserWithTemporaryPassword> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<UserWithTemporaryPassword>(
+    `/users/${encodeURIComponent(id)}/reactivate`,
+    undefined,
+    {
+      headers: {
+        "X-CSRF-TOKEN": antiforgery.data.requestToken,
+      },
+    },
+  );
   return response.data;
 }
 

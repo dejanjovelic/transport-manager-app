@@ -24,9 +24,22 @@ export function replaceUserRows(queryClient: QueryClient, user: User) {
  * every cached page (the count ignores the filters) no longer includes the account.
  */
 export function applyDeactivation(queryClient: QueryClient, user: User) {
+  applyActiveChange(queryClient, user, -1);
+}
+
+/**
+ * Applies a successful reactivation the same way: the row is replaced in place, and the
+ * active-account count of every cached page includes the account again, so the actions blocked
+ * at the limit block at once.
+ */
+export function applyReactivation(queryClient: QueryClient, user: User) {
+  applyActiveChange(queryClient, user, 1);
+}
+
+function applyActiveChange(queryClient: QueryClient, user: User, countChange: number) {
   replaceUserRows(queryClient, user);
   queryClient.setQueriesData<UserList>({ queryKey: userQueryKeys.list }, (list) =>
-    list ? { ...list, activeAccountCount: Math.max(0, Number(list.activeAccountCount) - 1) } : list,
+    list ? { ...list, activeAccountCount: Math.max(0, Number(list.activeAccountCount) + countChange) } : list,
   );
 }
 

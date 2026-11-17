@@ -59,4 +59,16 @@ public interface IUserManagementService
         ClaimsPrincipal actor,
         string id,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reactivates a deactivated account while fewer than six accounts are active. It replaces the
+    /// password with a server-generated temporary password that must be changed at the next
+    /// sign-in, clears the lockout and the failed-access count, rotates the security stamp, and
+    /// adds its audit entry, in one transaction. No version is used: the state is checked on data
+    /// read inside the transaction.
+    /// </summary>
+    Task<CreateUserResponseDto> ReactivateUserAsync(
+        ClaimsPrincipal actor,
+        string id,
+        CancellationToken cancellationToken = default);
 }

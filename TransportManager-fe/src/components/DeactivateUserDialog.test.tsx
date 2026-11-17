@@ -137,8 +137,9 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
     expect(screen.getByText("Aktivnih naloga: 1")).toBeInTheDocument();
     expect(server.calls("get", "/users")).toBe(listReads);
     expect(queryClient.getQueryData(["users", "detail", "id-marko"])).toEqual(deactivatedAccount());
-    // The row's other actions are blocked at once.
-    expect(within(markoRow()).getByRole("button", { name: "Deaktiviraj" })).toHaveAttribute("aria-disabled", "true");
+    // The row's edit action is blocked at once, and the status action becomes the reactivation.
+    expect(within(markoRow()).queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
+    expect(within(markoRow()).getByRole("button", { name: "Ponovo aktiviraj" })).not.toHaveAttribute("aria-disabled");
     expect(within(markoRow()).getByRole("button", { name: "Izmeni podatke" })).toHaveAttribute("aria-disabled", "true");
   });
 

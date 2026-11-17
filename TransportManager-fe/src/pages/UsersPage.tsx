@@ -5,6 +5,7 @@ import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
 import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
 import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
+import { ReactivateUserDialog } from "../components/ReactivateUserDialog";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import {
   getUsers,
@@ -147,27 +148,29 @@ const ownRoleExplanation = "Ulogu vašeg naloga može da promeni drugi administr
 /** The reason the deactivate action is blocked on the administrator's own row; the API rejects it as well. */
 const ownDeactivateExplanation = "Vaš nalog može da deaktivira drugi administrator.";
 
-/** The reason the deactivate action is blocked on a deactivated account; the API rejects it with the same text. */
-const alreadyInactiveExplanation = "Nalog je već neaktivan.";
+/** The reason the reactivate action is blocked at the active-account limit; the API rejects it as well. */
+const reactivateLimitExplanation =
+  "Nalog nije moguće ponovo aktivirati jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
 
 function UserRow({
   user,
   isOwn,
+  limitReached,
   onEdit,
   onChangeRole,
   onDeactivate,
+  onReactivate,
 }: {
   user: UserListItem;
   isOwn: boolean;
+  limitReached: boolean;
   onEdit: (id: string) => void;
   onChangeRole: (id: string) => void;
   onDeactivate: (user: UserListItem) => void;
+  onReactivate: (user: UserListItem) => void;
 }) {
   // The own account is checked first: an administrator's own row is always active.
   const roleExplanation = isOwn ? ownRoleExplanation : user.isActive ? null : inactiveEditExplanation;
-  const deactivateExplanation = isOwn
-    ? ownDeactivateExplanation
-    : user.isActive ? null : alreadyInactiveExplanation;
   return (
     <tr className={user.isActive ? undefined : "users-table__row--inactive"}>
       <td>{user.username}</td>
@@ -199,14 +202,26 @@ function UserRow({
         >
           Promeni ulogu
         </RuleBlockedButton>
-        <RuleBlockedButton
-          className="secondary"
-          blockedReason={deactivateExplanation}
-          reasonId={`deactivate-disabled-${user.id}`}
-          onClick={() => onDeactivate(user)}
-        >
-          Deaktiviraj
-        </RuleBlockedButton>
+        {/* One place for the status action: an active account can be deactivated, a deactivated one reactivated. */}
+        {user.isActive ? (
+          <RuleBlockedButton
+            className="secondary"
+            blockedReason={isOwn ? ownDeactivateExplanation : null}
+            reasonId={`deactivate-disabled-${user.id}`}
+            onClick={() => onDeactivate(user)}
+          >
+            Deaktiviraj
+          </RuleBlockedButton>
+        ) : (
+          <RuleBlockedButton
+            className="secondary"
+            blockedReason={limitReached ? reactivateLimitExplanation : null}
+            reasonId={`reactivate-disabled-${user.id}`}
+            onClick={() => onReactivate(user)}
+          >
+            Ponovo aktiviraj
+          </RuleBlockedButton>
+        )}
       </td>
     </tr>
   );
@@ -231,6 +246,7 @@ export function UsersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [changingRoleId, setChangingRoleId] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState<UserListItem | null>(null);
+  const [reactivating, setReactivating] = useState<UserListItem | null>(null);
   // Usernames are immutable, so the own row is recognized by the session's username.
   const ownUsername = useAuth().session?.username;
   const params = toParams(filters, page);
@@ -283,6 +299,9 @@ export function UsersPage() {
         {deactivating !== null && (
           <DeactivateUserDialog key={deactivating.id} user={deactivating} onClose={() => setDeactivating(null)} />
         )}
+        {reactivating !== null && (
+          <ReactivateUserDialog key={reactivating.id} user={reactivating} onClose={() => setReactivating(null)} />
+        )}
         <UserFilters filters={filters} onChange={changeFilters} />
         {users.isPending && <p>Učitavanje korisnika...</p>}
         {users.isError && <ListFailure error={users.error} />}
@@ -315,9 +334,11 @@ export function UsersPage() {
                       key={user.id}
                       user={user}
                       isOwn={user.username === ownUsername}
+                      limitReached={limitReached}
                       onEdit={setEditingId}
                       onChangeRole={setChangingRoleId}
                       onDeactivate={setDeactivating}
+                      onReactivate={setReactivating}
                     />
                   ))}
                 </tbody>

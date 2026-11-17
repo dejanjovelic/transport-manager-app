@@ -585,7 +585,6 @@ describe("role action on the user list", () => {
 describe("deactivate action on the user list", () => {
   const originalAdapter = api.defaults.adapter;
   const ownText = "Vaš nalog može da deaktivira drugi administrator.";
-  const alreadyInactiveText = "Nalog je već neaktivan.";
   const inactiveEditText = "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.";
 
   afterEach(() => {
@@ -634,7 +633,7 @@ describe("deactivate action on the user list", () => {
     expect(server.calls("post", "/users/id-administrator/deactivate")).toBe(0);
   });
 
-  it("blocks every action of a deactivated account, not hidden, each with its reason as a tooltip", async () => {
+  it("is not shown on a deactivated account, whose edit and role actions are blocked with their reasons", async () => {
     const { server } = start("/korisnici", {
       users: () => ({
         status: 200,
@@ -645,7 +644,9 @@ describe("deactivate action on the user list", () => {
     });
 
     await screen.findByRole("table");
-    await expectBlockedByRule(deactivateButton("bivsi"), alreadyInactiveText);
+    // The reactivation takes the deactivation's place on a deactivated row (user decision, Slice 08).
+    expect(rowActions("bivsi").queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
+    expect(rowActions("bivsi").getByRole("button", { name: "Ponovo aktiviraj" })).toBeInTheDocument();
     await expectBlockedByRule(rowActions("bivsi").getByRole("button", { name: "Izmeni podatke" }), inactiveEditText);
     await expectBlockedByRule(rowActions("bivsi").getByRole("button", { name: "Promeni ulogu" }), inactiveEditText);
     expect(server.calls("post", "/users/id-bivsi/deactivate")).toBe(0);
@@ -666,5 +667,81 @@ describe("deactivate action on the user list", () => {
     const dialog = screen.getByRole("dialog", { name: "Deaktivacija korisnika" });
     expect(within(dialog).getByText("marko", { selector: "strong" })).toBeInTheDocument();
     expect(dialog).toHaveTextContent("(Marko Marković)");
+  });
+});
+
+describe("reactivate action on the user list", () => {
+  const originalAdapter = api.defaults.adapter;
+  const limitText =
+    "Nalog nije moguće ponovo aktivirati jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  const rowActions = (username: string) => within(screen.getByRole("row", { name: new RegExp(`^${username} `) }));
+  const reactivateButton = (username: string) => rowActions(username).getByRole("button", { name: "Ponovo aktiviraj" });
+
+  function startWithCount(activeAccountCount: number) {
+    return start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list(
+          [
+            row({ username: "administrator", role: "Administrator" }),
+            row({ username: "aktivan" }),
+            row({ username: "bivsi", isActive: false, role: "Viewer" }),
+          ],
+          { activeAccountCount },
+        ),
+      }),
+    });
+  }
+
+  it("is shown only on deactivated accounts, where active accounts have the deactivate action", async () => {
+    startWithCount(2);
+
+    await screen.findByRole("table");
+    for (const username of ["administrator", "aktivan"]) {
+      expect(rowActions(username).queryByRole("button", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
+      expect(rowActions(username).getByRole("button", { name: "Deaktiviraj" })).toBeInTheDocument();
+    }
+    expect(rowActions("bivsi").queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
+  });
+
+  it.each([0, 1, 5])("is enabled without an explanation at %i active accounts", async (count) => {
+    startWithCount(count);
+
+    await screen.findByRole("table");
+    expect(reactivateButton("bivsi")).toBeEnabled();
+    expect(reactivateButton("bivsi")).not.toHaveAttribute("aria-disabled");
+    expect(reactivateButton("bivsi")).not.toHaveAccessibleDescription();
+  });
+
+  it.each([6, 7])("is blocked, not hidden, with the limit explanation at %i active accounts", async (count) => {
+    const { server } = startWithCount(count);
+
+    await screen.findByRole("table");
+    await expectBlockedByRule(reactivateButton("bivsi"), limitText);
+    expect(server.calls("post", "/users/id-bivsi/reactivate")).toBe(0);
+  });
+
+  it("opens the confirmation for the row's account", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([
+          row({ username: "administrator" }),
+          row({ username: "bivsi", firstName: "Jovan", lastName: "Jovanović", isActive: false }),
+        ], { activeAccountCount: 1 }),
+      }),
+    });
+
+    await screen.findByRole("table");
+    await userEvent.click(reactivateButton("bivsi"));
+
+    const dialog = screen.getByRole("dialog", { name: "Ponovna aktivacija korisnika" });
+    expect(within(dialog).getByText("bivsi", { selector: "strong" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("(Jovan Jovanović)");
   });
 });

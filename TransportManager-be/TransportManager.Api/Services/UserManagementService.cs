@@ -166,9 +166,7 @@ public sealed class UserManagementService(
                 cancellationToken);
             if (ActiveAccountLimit.IsReached(activeAccountCount))
             {
-                throw new BadRequestException(
-                    "ACTIVE_ACCOUNT_LIMIT_REACHED",
-                    "Dostignut je najveći dozvoljeni broj aktivnih naloga.");
+                throw ActiveAccountLimitReached();
             }
 
             var user = new ApplicationUser
@@ -642,6 +640,144 @@ public sealed class UserManagementService(
         }
     }
 
+    public async Task<CreateUserResponseDto> ReactivateUserAsync(
+        ClaimsPrincipal actor,
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(id);
+
+        var (actorUserId, actorSecurityStamp) = ReadActor(actor);
+
+        // Generated once: a retried attempt stores the same password that the response returns.
+        var temporaryPassword = temporaryPasswordGenerator.Generate();
+
+        var reactivated = await ExecuteWithBusyRetryAsync(
+            "UserReactivationTransaction",
+            retryCancellationToken => ReactivateOnceAsync(
+                actorUserId,
+                actorSecurityStamp,
+                id,
+                temporaryPassword,
+                retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "User {UserId} reactivated by administrator {ActorUserId}",
+            reactivated.Id,
+            actorUserId);
+        return new CreateUserResponseDto(reactivated, temporaryPassword);
+    }
+
+    private async Task<UserDto> ReactivateOnceAsync(
+        string actorUserId,
+        string actorSecurityStamp,
+        string id,
+        string temporaryPassword,
+        CancellationToken cancellationToken)
+    {
+        // As in CreateOnceAsync: no transaction is open yet, so this only clears the change
+        // tracker, and every read below is fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: acting administrator, target exists, then
+            // state and business rules; there is no version. The own account needs no check: the
+            // acting administrator is active, so their own account is rejected as already active.
+            // A rejection is thrown from here; the catch below discards (rolls back) the transaction.
+            var administrator = await RequireActingAdministratorAsync(actorUserId, actorSecurityStamp);
+
+            var user = await userManager.FindByIdAsync(id) ?? throw UserNotFound();
+
+            if (user.IsActive)
+            {
+                throw new BadRequestException("ACCOUNT_ALREADY_ACTIVE", "Nalog je već aktivan.");
+            }
+
+            // Counted inside this transaction, so two reactivations at five active accounts cannot
+            // both succeed.
+            var activeAccountCount = await userManager.Users.CountAsync(
+                account => account.IsActive,
+                cancellationToken);
+            if (ActiveAccountLimit.IsReached(activeAccountCount))
+            {
+                throw ActiveAccountLimitReached();
+            }
+
+            var now = timeProvider.GetUtcNow();
+            var previousLockoutEnd = user.LockoutEnd;
+            var previousAccessFailedCount = user.AccessFailedCount;
+            var previousMustChangePassword = user.MustChangePassword;
+
+            // The previous password never works again. Both password operations rotate the
+            // security stamp, which ends every session of the user on its next request.
+            var removeResult = await userManager.RemovePasswordAsync(user);
+            if (!removeResult.Succeeded)
+            {
+                throw IdentityFailure("Password removal", removeResult);
+            }
+
+            var addResult = await userManager.AddPasswordAsync(user, temporaryPassword);
+            if (!addResult.Succeeded)
+            {
+                throw IdentityFailure("Password assignment", addResult);
+            }
+
+            // Assigned directly, as in the recovery: SetLockoutEndDateAsync refuses accounts whose
+            // lockout is disabled, and LockoutEnabled stays unchanged.
+            user.IsActive = true;
+            user.MustChangePassword = true;
+            user.LockoutEnd = null;
+            user.AccessFailedCount = 0;
+            var updateResult = await userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                throw IdentityFailure("Reactivation", updateResult);
+            }
+
+            // The same fields as the administrator recovery entry (confirmed by the user in Slice 08).
+            // LockedOut records whether a running lockout was cleared.
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = now.UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = administrator.Id,
+                ActorName = administrator.UserName,
+                Operation = AuditOperations.UserReactivated,
+                EntityType = AuditEntityTypes.User,
+                EntityId = user.Id,
+                EntityKey = user.UserName,
+                Changes = JsonSerializer.Serialize(new
+                {
+                    IsActive = new { Old = false, New = true },
+                    LockedOut = new { Old = previousLockoutEnd > now, New = false },
+                    LockoutEnd = new { Old = previousLockoutEnd, New = (DateTimeOffset?)null },
+                    AccessFailedCount = new { Old = previousAccessFailedCount, New = 0 },
+                    MustChangePassword = new { Old = previousMustChangePassword, New = true },
+                    PasswordReplaced = true,
+                    SecurityStampRotated = true
+                })
+            });
+
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            var roles = await userManager.GetRolesAsync(user);
+
+            // Built before commit: no database operation follows a successful commit.
+            var reactivated = ToUserDto(user, UserRoles.TryGetSingleRole(roles, out var role) ? role : null);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return reactivated;
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
     /// <summary>Active administrators other than the given account, read in the current transaction.</summary>
     private async Task<int> CountOtherActiveAdministratorsAsync(string userId)
     {
@@ -754,6 +890,9 @@ public sealed class UserManagementService(
 
     private static BadRequestException UsernameTaken() =>
         new("USERNAME_TAKEN", "Korisničko ime je već zauzeto.");
+
+    private static BadRequestException ActiveAccountLimitReached() =>
+        new("ACTIVE_ACCOUNT_LIMIT_REACHED", "Dostignut je najveći dozvoljeni broj aktivnih naloga.");
 
     private static NotFoundException UserNotFound() =>
         new("USER_NOT_FOUND", "Korisnik nije pronađen.");
