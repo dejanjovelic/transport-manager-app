@@ -275,8 +275,7 @@ Every precondition in the manual script must be reachable by the user. When a
 step needs data or state that the application cannot yet produce (for example
 accounts with a role or status that no UI or command creates yet), give the
 exact way to create it outside the application, such as a SQL block or command
-checked against the current schema on a copy, together with a cleanup step
-that removes exactly what it created. If no safe way exists, mark the step as
+checked against the current schema on a copy. If no safe way exists, mark the step as
 not executable and say why.
 
 Each manual step must name the exact screen or dialog by its visible title or
@@ -289,6 +288,20 @@ change and closes the tool, and say what fails if it is left open. When a step
 must provoke a server failure, prefer a way that needs no code change (for
 example holding a database lock) and say whether the application must run
 without a debugger.
+
+When the script changes data, start it by backing up the database and end it
+by restoring that backup, instead of a SQL cleanup. Say that the application
+must be stopped for both, and which files to copy (for SQLite, also any
+`-wal` and `-shm` files).
+
+Write one action per step, with its expected result on its own line below it.
+Derive each expected result from the design and the code by walking through
+the steps in order, with the state the earlier steps leave behind (session,
+focus, counters, limits) and anything the application does on its own between
+steps (for example a check when the window regains focus). Before a step that
+depends on a limit or a count, add a step that checks it. When the script can
+take longer than a session lasts, say which session profile to use and start
+each part with a fresh sign-in.
 
 Run final checks after the last code change. Any later change, including
 restoring files, means rerunning the affected checks.
