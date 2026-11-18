@@ -362,6 +362,9 @@ describe("sign-out", () => {
 });
 
 describe("login page", () => {
+  const lockoutGuidance =
+    "Nakon 5 neuspešnih pokušaja nalog se privremeno zaključava na 15 minuta. Ako ne možete da se prijavite, sačekajte 15 minuta i pokušajte ponovo ili se obratite administratoru.";
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getCurrentSession).mockRejectedValue(unauthorizedError);
@@ -371,7 +374,7 @@ describe("login page", () => {
     renderApp("/login");
 
     expect(await screen.findByText(/Nakon 5 neuspešnih pokušaja/)).toHaveTextContent(
-      "Nakon 5 neuspešnih pokušaja nalog se privremeno zaključava na 15 minuta. Ako ne možete da se prijavite, sačekajte 15 minuta i pokušajte ponovo.",
+      lockoutGuidance,
     );
     expect(screen.queryByText(/Remember me/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/registr/i)).not.toBeInTheDocument();
@@ -395,6 +398,7 @@ describe("login page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Prijava nije uspela. Proverite korisničko ime i lozinku.",
     );
+    expect(screen.getByText(/Nakon 5 neuspešnih pokušaja/)).toHaveTextContent(lockoutGuidance);
   });
 
   it("ignores a stale bootstrap 401 after a successful sign-in", async () => {

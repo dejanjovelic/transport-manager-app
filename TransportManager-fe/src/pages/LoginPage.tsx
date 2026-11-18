@@ -79,7 +79,8 @@ export function LoginPage() {
 
         <p className="lockout-guidance">
           Nakon 5 neuspešnih pokušaja nalog se privremeno zaključava na 15 minuta.
-          Ako ne možete da se prijavite, sačekajte 15 minuta i pokušajte ponovo.
+          Ako ne možete da se prijavite, sačekajte 15 minuta i pokušajte ponovo ili se
+          obratite administratoru.
         </p>
       </section>
     </main>
