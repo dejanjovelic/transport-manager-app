@@ -118,4 +118,15 @@ public sealed class UsersController(IUserManagementService userManagementService
     [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<CreateUserResponseDto>> ResetUserPassword(string id, CancellationToken cancellationToken) =>
         await userManagementService.ResetUserPasswordAsync(User, id, cancellationToken);
+
+    [HttpPost("{id}/unlock")]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<UserDto>> UnlockUser(string id, CancellationToken cancellationToken) =>
+        await userManagementService.UnlockUserAsync(User, id, cancellationToken);
 }

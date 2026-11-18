@@ -108,6 +108,49 @@ public sealed class UserManagementServiceTests
         UserPasswordResetTests.AssertResetChanges(entry.Changes, lockoutCleared);
     }
 
+    // The exact lockout boundary for an unlock, with the injected clock: a lockout that ends now or
+    // earlier is not running, so the unlock is a no-op without a write or an audit entry.
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task Unlock_writes_and_audits_only_while_the_lockout_is_still_running(int secondsBeforeEnd, bool unlocks)
+    {
+        var clock = new MutableTimeProvider(Now);
+        await using var environment = await TestEnvironment.CreateAsync(
+            configureServices: services => services.AddSingleton<TimeProvider>(clock));
+        var administrator = await RecoveryTestData.SeedUserAsync(environment.Services, "admin", [UserRoles.Administrator]);
+        // Locked for 15 minutes; the clock then moves to the given distance before the lockout end.
+        var lockoutEnd = Now.AddMinutes(15);
+        var target = await RecoveryTestData.SeedUserAsync(
+            environment.Services, "zakljucani", [UserRoles.Operator], lockoutEnd: lockoutEnd, accessFailedCount: 2);
+        var snapshot = await RecoveryTestData.SnapshotAsync(environment.Services, "zakljucani");
+        clock.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(secondsBeforeEnd));
+
+        await using var scope = environment.Services.CreateAsyncScope();
+        var actor = await scope.ServiceProvider
+            .GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>()
+            .CreateAsync(administrator);
+        var result = await scope.ServiceProvider.GetRequiredService<IUserManagementService>()
+            .UnlockUserAsync(actor, target.Id);
+
+        Assert.False(result.IsLockedOut);
+        var stored = await RecoveryTestData.SnapshotAsync(environment.Services, "zakljucani");
+        var entries = await RecoveryTestData.AuditEntriesAsync(environment.Services);
+        if (unlocks)
+        {
+            Assert.Equal(snapshot with { LockoutEnd = null, AccessFailedCount = 0 }, stored);
+            var entry = Assert.Single(entries);
+            Assert.Equal(AuditOperations.UserUnlocked, entry.Operation);
+            Assert.Equal(lockoutEnd.AddSeconds(-secondsBeforeEnd).UtcDateTime, entry.OccurredAtUtc);
+        }
+        else
+        {
+            Assert.Equal(snapshot, stored);
+            Assert.Empty(entries);
+        }
+    }
+
     [Fact]
     public async Task Exhausted_busy_retries_become_database_busy()
     {

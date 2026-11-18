@@ -865,6 +865,125 @@ public sealed class UserManagementService(
         }
     }
 
+    public async Task<UserDto> UnlockUserAsync(
+        ClaimsPrincipal actor,
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(id);
+
+        var (actorUserId, actorSecurityStamp) = ReadActor(actor);
+
+        var (unlocked, changed) = await ExecuteWithBusyRetryAsync(
+            "UserUnlockTransaction",
+            retryCancellationToken => UnlockOnceAsync(actorUserId, actorSecurityStamp, id, retryCancellationToken),
+            cancellationToken);
+
+        if (changed)
+        {
+            logger.LogInformation(
+                "User {UserId} unlocked by administrator {ActorUserId}",
+                unlocked.Id,
+                actorUserId);
+        }
+
+        return unlocked;
+    }
+
+    private async Task<(UserDto User, bool Changed)> UnlockOnceAsync(
+        string actorUserId,
+        string actorSecurityStamp,
+        string id,
+        CancellationToken cancellationToken)
+    {
+        // As in CreateOnceAsync: no transaction is open yet, so this only clears the change
+        // tracker, and every read below is fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: acting administrator, target exists, own
+            // account, then state; there is no version. A rejection is thrown from here; the catch
+            // below discards (rolls back) the transaction.
+            var administrator = await RequireActingAdministratorAsync(actorUserId, actorSecurityStamp);
+
+            var user = await userManager.FindByIdAsync(id) ?? throw UserNotFound();
+
+            if (string.Equals(user.Id, administrator.Id, StringComparison.Ordinal))
+            {
+                throw OwnAccountActionForbidden();
+            }
+
+            if (!user.IsActive)
+            {
+                throw new BadRequestException("ACCOUNT_INACTIVE", "Nalog je neaktivan i ne može se otključati.");
+            }
+
+            var role = UserRoles.TryGetSingleRole(await userManager.GetRolesAsync(user), out var singleRole)
+                ? singleRole
+                : null;
+
+            var now = timeProvider.GetUtcNow();
+            if (!(user.LockoutEnd > now))
+            {
+                // Not locked (no lockout, or one that has already ended): nothing is written and
+                // nothing audited, so a repeated unlock is harmless.
+                var unchanged = ToUserDto(user, role);
+                await unitOfWork.CommitAsync(cancellationToken);
+                return (unchanged, false);
+            }
+
+            // Only the fields that change (confirmed by the user in Slice 10): Identity usually
+            // resets the failed-access count when it locks an account, so it is often already 0.
+            var changes = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                [nameof(ApplicationUser.LockoutEnd)] = new { Old = user.LockoutEnd, New = (DateTimeOffset?)null }
+            };
+            if (user.AccessFailedCount != 0)
+            {
+                changes[nameof(ApplicationUser.AccessFailedCount)] = new { Old = user.AccessFailedCount, New = 0 };
+            }
+
+            // Assigned directly, as in IssueTemporaryPasswordAsync: SetLockoutEndDateAsync refuses
+            // accounts whose lockout is disabled. UpdateAsync keeps the password and the security
+            // stamp, so no session ends.
+            user.LockoutEnd = null;
+            user.AccessFailedCount = 0;
+            var updateResult = await userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                throw IdentityFailure("Unlock", updateResult);
+            }
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = now.UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = administrator.Id,
+                ActorName = administrator.UserName,
+                Operation = AuditOperations.UserUnlocked,
+                EntityType = AuditEntityTypes.User,
+                EntityId = user.Id,
+                EntityKey = user.UserName,
+                Changes = JsonSerializer.Serialize(changes)
+            });
+
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var unlocked = ToUserDto(user, role);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (unlocked, true);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
     /// <summary>
     /// Replaces the password with the temporary password, requires a change at the next sign-in,
     /// and clears the lockout and the failed-access count, saving any other pending change of
