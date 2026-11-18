@@ -549,6 +549,39 @@ public sealed class UserReactivationTests
         Assert.True(await RecoveryTestData.CheckPasswordAsync(factory.Services, TargetUsername, Password));
     }
 
+    [Fact]
+    public async Task Failed_audit_write_after_the_password_replacement_rolls_the_whole_reactivation_back()
+    {
+        await using var factory = await CreateFactoryAsync();
+        // Every field the reactivation writes starts with a different value.
+        await SeedTargetAsync(factory, lockoutEnd: DateTimeOffset.UtcNow.AddHours(1), accessFailedCount: 3);
+        var target = await FindUserAsync(factory, TargetUsername);
+        Assert.False(target.IsActive);
+        Assert.False(target.MustChangePassword);
+        var snapshot = await RecoveryTestData.SnapshotAsync(factory.Services, TargetUsername);
+        await AuditWriteFailure.InstallAfterPasswordReplacementAsync(factory.DatabasePath, target.Id, target.PasswordHash!);
+        using var client = await SignInAdministratorAsync(factory);
+
+        var response = await PostReactivateAsync(client, target.Id);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        using (var body = await ReadJsonAsync(response))
+        {
+            Assert.Equal("UNEXPECTED_ERROR", body.RootElement.GetProperty("code").GetString());
+            Assert.False(body.RootElement.TryGetProperty("temporaryPassword", out _));
+        }
+
+        Assert.True(AuditWriteFailure.WasLogged(factory.LoggerProvider), "The injected audit failure did not fire.");
+        Assert.DoesNotContain(
+            factory.LoggerProvider.Entries,
+            entry => entry.Contains($"User {target.Id} reactivated by administrator", StringComparison.Ordinal));
+        await AssertNothingWrittenAsync(factory, TargetUsername, snapshot, target.ConcurrencyStamp!);
+        var stored = await FindUserAsync(factory, TargetUsername);
+        Assert.False(stored.IsActive);
+        Assert.True(stored.LockoutEnd > DateTimeOffset.UtcNow);
+        Assert.True(await RecoveryTestData.CheckPasswordAsync(factory.Services, TargetUsername, Password));
+    }
+
     internal static void AssertReactivationChanges(
         string changes,
         bool wasLockedOut,

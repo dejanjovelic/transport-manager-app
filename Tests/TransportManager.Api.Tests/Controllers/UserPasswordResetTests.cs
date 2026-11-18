@@ -435,6 +435,58 @@ public sealed class UserPasswordResetTests
         Assert.Equal(HttpStatusCode.OK, (await userClient.GetAsync("/api/auth/session")).StatusCode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_audit_write_after_the_password_replacement_rolls_the_whole_reset_back(bool lockoutRunning)
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedTargetAsync(factory);
+        // The session starts before the failures are recorded: a successful sign-in clears them.
+        using var userClient = factory.CreateHttpsClient();
+        await SignInAsync(userClient, TargetUsername);
+        // Every field the reset writes starts with a different value (MustChangePassword is false).
+        var lockoutEnd = lockoutRunning ? DateTimeOffset.UtcNow.AddHours(1) : (DateTimeOffset?)null;
+        await UpdateStoredUserAsync(factory, TargetUsername, user =>
+        {
+            user.AccessFailedCount = 3;
+            user.LockoutEnd = lockoutEnd;
+        });
+        var target = await FindUserAsync(factory, TargetUsername);
+        Assert.False(target.MustChangePassword);
+        var snapshot = await RecoveryTestData.SnapshotAsync(factory.Services, TargetUsername);
+        await AuditWriteFailure.InstallAfterPasswordReplacementAsync(factory.DatabasePath, target.Id, target.PasswordHash!);
+        using var client = await SignInAdministratorAsync(factory);
+
+        var response = await PostResetAsync(client, target.Id);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        using (var body = await ReadJsonAsync(response))
+        {
+            Assert.Equal("UNEXPECTED_ERROR", body.RootElement.GetProperty("code").GetString());
+            Assert.False(body.RootElement.TryGetProperty("temporaryPassword", out _));
+        }
+
+        Assert.True(AuditWriteFailure.WasLogged(factory.LoggerProvider), "The injected audit failure did not fire.");
+        Assert.DoesNotContain(
+            factory.LoggerProvider.Entries,
+            entry => entry.Contains($"Password of user {target.Id} reset by administrator", StringComparison.Ordinal));
+        await AssertNothingWrittenAsync(factory, TargetUsername, snapshot, target.ConcurrencyStamp!);
+        if (lockoutRunning)
+        {
+            Assert.True((await FindUserAsync(factory, TargetUsername)).LockoutEnd > DateTimeOffset.UtcNow);
+        }
+
+        Assert.True(await RecoveryTestData.CheckPasswordAsync(factory.Services, TargetUsername, Password));
+        Assert.Equal(HttpStatusCode.OK, (await userClient.GetAsync("/api/auth/session")).StatusCode);
+        if (!lockoutRunning)
+        {
+            // Last, because a successful sign-in clears the failed attempts checked above.
+            using var other = factory.CreateHttpsClient();
+            Assert.Equal(HttpStatusCode.OK, (await TrySignInAsync(other, TargetUsername, Password)).StatusCode);
+        }
+    }
+
     /// <summary>
     /// Facts only (confirmed by the user in Slice 09): <c>PasswordReplaced</c> and
     /// <c>SecurityStampRotated</c>, plus <c>LockoutCleared</c> only when a running lockout was cleared.
