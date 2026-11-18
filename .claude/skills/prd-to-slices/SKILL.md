@@ -115,6 +115,8 @@ Do not hide an unresolved design decision inside an implementation slice.
 
 Unaffected parts of the feature may still be analyzed when doing so does not depend on the unresolved decision.
 
+Repeated details. Before slicing, list the details that several slices will each need to settle in the same way: for example the shape of an audit or history entry, whether a write action asks for confirmation or runs on click, how an action that a rule blocks is shown, and the wording pattern of generic failure messages. For each one, check whether the confirmed design settles it for the whole feature. If it does not, treat it as an unresolved material decision under the rules above, so it is settled once, not again in every slice. When a slice then uses such a detail, its acceptance criteria name the settled rule instead of describing the detail loosely.
+
 ## 4. Identify the feature boundary
 
 Determine exactly what behavior belongs to the feature being planned.

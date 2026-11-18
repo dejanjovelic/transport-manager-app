@@ -282,8 +282,19 @@ timing, run the full suite repeatedly in an isolated copy (at least 10 runs)
 and capture every failure message. A nondeterministic failure in a test the
 slice adds or changes is a required finding.
 
+In any run you make, for any reason, capture the names and messages of
+failing tests before rerunning.
+
 Treat test setup or cleanup that resets process-wide shared state while tests
 run in parallel as a verification gap, even when the suite currently passes.
+
+When a rule that the slice's criteria or the confirmed design require for
+this behavior (for example "a failed audit write rolls the change back") has
+no permanent test that would fail if the rule were broken, report it as a
+required finding, even when your own temporary probe shows that the current
+code is correct. When the project's test setup cannot express such a test
+(for example real browser navigation or layout), report it instead as a
+verification gap with the manual steps that cover it.
 
 Do not demand arbitrary coverage percentages or tests for behavior outside the slice.
 

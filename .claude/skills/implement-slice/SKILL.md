@@ -15,7 +15,7 @@ Do not load these preemptively. Each one is needed only in the situation named.
 | File | Read when |
 |---|---|
 | `references/authority-and-materiality.md` | sources seem to conflict, you are unsure whether a choice is material, or you must STOP for a decision, a conflict, or out-of-slice work |
-| `references/testing-rigor.md` | the slice touches security or authorization, limits, deadlines, rounding, time, concurrency, non-trivial lifecycle rules, test infrastructure or shared fixtures, or behavior that depends on culture or locale or on an order the environment decides; or a test fails intermittently |
+| `references/testing-rigor.md` | the slice touches security or authorization, limits, deadlines, rounding, time, concurrency, non-trivial lifecycle rules, an order of steps, an all-or-nothing write or rollback, test infrastructure or shared fixtures, or behavior that depends on culture or locale or on an order the environment decides; or a test fails intermittently |
 | `references/correction-pass.md` | the latest review of the slice says `CHANGES REQUIRED`, the user reports a defect found in manual verification, or the user asks for further changes before the slice is committed (for example approved optional review findings) |
 | `references/completion-report.md` | implementation is finished, or work stops after code or repository state has changed |
 

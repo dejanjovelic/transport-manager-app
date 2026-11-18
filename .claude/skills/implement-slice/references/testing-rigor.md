@@ -1,9 +1,10 @@
 # Testing rigor
 
 Read this when the slice touches security or authorization, limits,
-deadlines, rounding, time, concurrency, non-trivial lifecycle rules, test
-infrastructure or shared fixtures, behavior that depends on culture or locale
-or on an order the environment decides, or when a test fails intermittently.
+deadlines, rounding, time, concurrency, non-trivial lifecycle rules, an order
+of steps, an all-or-nothing write or rollback, test infrastructure or shared
+fixtures, behavior that depends on culture or locale or on an order the
+environment decides, or when a test fails intermittently.
 Apply only the sections whose trigger matches the slice.
 
 General rule for all sections: use non-interactive commands, redirect output
@@ -28,6 +29,24 @@ Include cases where a plausible wrong implementation gives a different result
 (for example names whose order differs between the project culture and an
 invariant or ordinal comparison, or the same data supplied in both orders),
 and show by mutation that the test fails for that wrong implementation.
+
+## Tests that can tell right from wrong
+
+Trigger: a criterion requires an order of steps (something happens before or
+after a step), an all-or-nothing write or rollback, that nothing else changes,
+or behavior that applies only under a condition.
+
+A test is evidence only if a plausible wrong implementation fails it:
+
+- Order of steps: observe the step itself (for example, record the call that
+  reads the data), not only its visible result.
+- Rollback: make the failure happen after the earlier writes succeeded, inside
+  the same transaction, and check that every one of them was undone. A
+  failure before the first write proves nothing about rollback. Keep this as
+  a permanent test, not only a temporary probe.
+- Nothing else changes: start every checked field at a value different from
+  the one the operation would write, so a wrong write is visible.
+- A condition: test both branches, and mutate the condition itself.
 
 ## Mutation evidence
 
