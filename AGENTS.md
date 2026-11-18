@@ -502,6 +502,8 @@ SQLite contention follows `docs/DESIGN.md` (WAL, five-second busy timeout, at mo
 - Do not wrap database migrations in the retry policy.
 - Follow the existing pattern in `AdministratorBootstrapService` and `AuthenticationService`.
 
+Database backup for manual tests: stop the application, then copy the SQLite database file together with any -wal and -shm files next to it. Restore the same way, and delete any -wal or -shm file that was not part of the backup.
+
 Database schema changes are material decisions.
 
 Do not silently introduce:
