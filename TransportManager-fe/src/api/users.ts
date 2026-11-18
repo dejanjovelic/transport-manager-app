@@ -119,3 +119,17 @@ export async function resetUserPassword(id: string): Promise<UserWithTemporaryPa
   );
   return response.data;
 }
+
+/**
+ * Ends the account's running lockout; there is no body and no version. The password and the
+ * sessions stay unchanged, and an account that is not locked is returned unchanged.
+ */
+export async function unlockUser(id: string): Promise<User> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<User>(`/users/${encodeURIComponent(id)}/unlock`, undefined, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}

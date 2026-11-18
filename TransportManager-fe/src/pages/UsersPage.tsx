@@ -8,6 +8,7 @@ import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
 import { ReactivateUserDialog } from "../components/ReactivateUserDialog";
 import { ResetUserPasswordDialog } from "../components/ResetUserPasswordDialog";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
+import { UnlockUserDialog } from "../components/UnlockUserDialog";
 import {
   getUsers,
   userQueryKeys,
@@ -156,6 +157,15 @@ const ownResetExplanation =
 /** The reason the password reset is blocked on a deactivated account; the API rejects it with the same text. */
 const inactiveResetExplanation = "Nalog je neaktivan. Da biste izdali novu lozinku, ponovo ga aktivirajte.";
 
+/** The reason the unlock is blocked on the administrator's own row; the API rejects it as well. */
+const ownUnlockExplanation = "Vaš nalog može da otključa drugi administrator.";
+
+/** The reason the unlock is blocked on a deactivated account; the API rejects it with the same text. */
+const inactiveUnlockExplanation = "Nalog je neaktivan i ne može se otključati.";
+
+/** The reason the unlock is blocked on an account without a running lockout; the API would change nothing. */
+const notLockedUnlockExplanation = "Nalog nije zaključan.";
+
 /** The reason the reactivate action is blocked at the active-account limit; the API rejects it as well. */
 const reactivateLimitExplanation =
   "Nalog nije moguće ponovo aktivirati jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
@@ -169,6 +179,7 @@ function UserRow({
   onDeactivate,
   onReactivate,
   onResetPassword,
+  onUnlock,
 }: {
   user: UserListItem;
   isOwn: boolean;
@@ -178,10 +189,18 @@ function UserRow({
   onDeactivate: (user: UserListItem) => void;
   onReactivate: (user: UserListItem) => void;
   onResetPassword: (user: UserListItem) => void;
+  onUnlock: (user: UserListItem) => void;
 }) {
   // The own account is checked first: an administrator's own row is always active.
   const roleExplanation = isOwn ? ownRoleExplanation : user.isActive ? null : inactiveEditExplanation;
   const resetExplanation = isOwn ? ownResetExplanation : user.isActive ? null : inactiveResetExplanation;
+  const unlockExplanation = isOwn
+    ? ownUnlockExplanation
+    : !user.isActive
+      ? inactiveUnlockExplanation
+      : user.isLockedOut
+        ? null
+        : notLockedUnlockExplanation;
   return (
     <tr className={user.isActive ? undefined : "users-table__row--inactive"}>
       <td>{user.username}</td>
@@ -220,6 +239,14 @@ function UserRow({
           onClick={() => onResetPassword(user)}
         >
           Resetuj lozinku
+        </RuleBlockedButton>
+        <RuleBlockedButton
+          className="secondary"
+          blockedReason={unlockExplanation}
+          reasonId={`unlock-disabled-${user.id}`}
+          onClick={() => onUnlock(user)}
+        >
+          Otključaj
         </RuleBlockedButton>
         {/* One place for the status action: an active account can be deactivated, a deactivated one reactivated. */}
         {user.isActive ? (
@@ -267,6 +294,7 @@ export function UsersPage() {
   const [deactivating, setDeactivating] = useState<UserListItem | null>(null);
   const [reactivating, setReactivating] = useState<UserListItem | null>(null);
   const [resettingPassword, setResettingPassword] = useState<UserListItem | null>(null);
+  const [unlocking, setUnlocking] = useState<UserListItem | null>(null);
   // Usernames are immutable, so the own row is recognized by the session's username.
   const ownUsername = useAuth().session?.username;
   const params = toParams(filters, page);
@@ -329,6 +357,9 @@ export function UsersPage() {
             onClose={() => setResettingPassword(null)}
           />
         )}
+        {unlocking !== null && (
+          <UnlockUserDialog key={unlocking.id} user={unlocking} onClose={() => setUnlocking(null)} />
+        )}
         <UserFilters filters={filters} onChange={changeFilters} />
         {users.isPending && <p>Učitavanje korisnika...</p>}
         {users.isError && <ListFailure error={users.error} />}
@@ -367,6 +398,7 @@ export function UsersPage() {
                       onDeactivate={setDeactivating}
                       onReactivate={setReactivating}
                       onResetPassword={setResettingPassword}
+                      onUnlock={setUnlocking}
                     />
                   ))}
                 </tbody>

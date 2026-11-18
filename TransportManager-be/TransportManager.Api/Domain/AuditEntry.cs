@@ -51,6 +51,8 @@ public static class AuditOperations
     public const string UserReactivated = "UserReactivated";
 
     public const string UserPasswordReset = "UserPasswordReset";
+
+    public const string UserUnlocked = "UserUnlocked";
 }
 
 public static class AuditEntityTypes

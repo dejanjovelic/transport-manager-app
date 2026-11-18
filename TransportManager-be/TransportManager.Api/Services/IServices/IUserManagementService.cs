@@ -83,4 +83,16 @@ public interface IUserManagementService
         ClaimsPrincipal actor,
         string id,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends the running lockout of another active account: it clears the lockout and the
+    /// failed-access count and adds its audit entry, in one transaction. The password and the
+    /// security stamp stay unchanged, so no session ends. An account that is not locked is
+    /// returned unchanged, without a write or an audit entry. No version is used: the state is
+    /// checked on data read inside the transaction.
+    /// </summary>
+    Task<UserDto> UnlockUserAsync(
+        ClaimsPrincipal actor,
+        string id,
+        CancellationToken cancellationToken = default);
 }
