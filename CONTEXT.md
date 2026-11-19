@@ -36,13 +36,13 @@ This document contains the project's stable terminology. Material decisions and 
 
 - **Vehicle** — a truck or other transport vehicle whose operational and financial data is tracked.
 - **Vehicle operational status** — the manually selected current state of the vehicle, represented internally by the stable codes `AVAILABLE`, `IN_SERVICE`, or `ON_TRIP` and displayed in the Serbian UI as `Slobodno`, `Na servisu`, or `Na turi`; it is separate from the `Active`/`Inactive` lifecycle, displayed in the Serbian UI as `Aktivan`/`Neaktivan`.
-- **Driver** — a separate business entity; a driver may currently be assigned to a vehicle, while each trip retains the driver who completed it.
+- **Driver** — a separate business entity; a driver may currently be assigned to at most one vehicle, while each trip retains the driver who completed it.
 - **Trip** — exclusively a completed transport trip; it has no active/inactive operational status, and planning and cancellation are not part of the first version.
 - **Trip Expense** — an expense directly associated with one completed trip.
 - **Vehicle Expense** — an expense associated with a vehicle, but not with one specific trip.
 - **General Expense** — a company expense that is not associated with a specific vehicle or trip; the model supports it even though regular use is not initially expected.
 - **Estimated Mileage** — the vehicle's initial mileage plus the sum of the mileage of its trips that have not been soft-deleted; it is not guaranteed to represent the actual odometer reading.
-- **Average Consumption** — informational data expressed in liters per 100 km; in the first version, it does not determine fuel expense or the operating result.
+- **Consumption Norm** — the expected fuel consumption of a vehicle in liters per 100 km, entered by the user and displayed in the Serbian UI as `Normativ potrošnje`; it is never calculated from fuel expenses, and in the first version it does not determine fuel expense or the operating result. Example: `BG 253-KL` has a consumption norm of 32 l/100 km.
 - **Vehicle Operating Result** — the revenue from the vehicle's completed trips excluding VAT, less its trip expenses, vehicle expenses, per diems, and overnight stays in the selected period; it is not accounting profit.
 - **Company Operating Result** — the sum of vehicle operating results less general expenses in the selected period; it is not accounting profit.
 - **Reporting Period** — an inclusive calendar range from `DateFrom` to `DateTo`, displayed in the Serbian UI as `Datum od` and `Datum do`; trips use the completion date, while expenses use the business date of the expense or invoice.
