@@ -5,6 +5,7 @@ import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
 import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
 import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
+import { Pagination } from "../components/Pagination";
 import { ReactivateUserDialog } from "../components/ReactivateUserDialog";
 import { ResetUserPasswordDialog } from "../components/ResetUserPasswordDialog";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
@@ -404,27 +405,7 @@ export function UsersPage() {
                 </tbody>
               </table>
             </div>
-            {totalPages > 1 && (
-              <nav className="pagination" aria-label="Stranice">
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={page <= 1}
-                  onClick={() => setPage((current) => current - 1)}
-                >
-                  Prethodna
-                </button>
-                <span>Strana {page} od {totalPages}</span>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((current) => current + 1)}
-                >
-                  Sledeća
-                </button>
-              </nav>
-            )}
+            <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
           </>
         )}
       </section>

@@ -56,6 +56,12 @@ One backend application and one separate frontend project in the same solution s
 - All backend projects and backend test projects use .NET 10 unless a future
   explicitly approved project decision changes the target framework.
 
+### Object mapping and the AutoMapper license key
+
+- Ordinary Domain → DTO mapping uses AutoMapper, as `AGENTS.md` requires; profiles live under `Services/Mappings/`. AutoMapper `17.0.0` was added with the drivers feature (confirmed by the user on 2026-11-20). Existing hand-written mappings are converted only in a separate refactor.
+- AutoMapper is used under its Community license. The license key is read from the configuration setting `AutoMapper:LicenseKey` and is never stored in Git: in development through `dotnet user-secrets` in the API project; on the server in the configuration kept outside the publish files, or as the environment variable `AutoMapper__LicenseKey`. (Confirmed by the user on 2026-11-20.)
+- Without a key, AutoMapper still maps and logs one warning (category `LuckyPennySoftware.AutoMapper.License`) on the first mapping; tests run without a key.
+
 ### API error handling
 
 - New endpoints, starting with user management, report expected rejections through custom exceptions under `Services/Exceptions/` (`BadRequestException`, `UnauthorizedException`, `ForbiddenException`, `NotFoundException`, `ConflictException`), each carrying a stable code and a Serbian message. `UnauthorizedException`, and a `ForbiddenException` created without a code, instead produce an empty body, like the authorization policies' own `401` and `403`. A rejection inside a transaction must leave nothing committed.
@@ -481,6 +487,7 @@ The context of the data-retention decision is described in [ADR-0003](adr/0003-a
   - One data shape per record is used for both list rows and single records, so each row carries its `version` and the `Promeni status` and `Dodeli vozača` dialogs open directly from the row.
     - Vehicle: `id`, `plate`, `make`, `model`, `startingMileage`, `estimatedMileage`, `registrationExpiresOn` with `registrationExpiryWarning`, `nextInspectionOn` with `nextInspectionWarning` (each warning `none`, `expiringSoon`, or `expired`, calculated by the server), `consumptionNorm`, `status`, `currentDriver` (`{ id, firstName, lastName }` or `null`), `isActive`, `deactivation` (`{ reason, deactivatedAt, deactivatedByName }` or `null`), and `version`.
     - Driver: `id`, `firstName`, `lastName`, `phoneNumber`, `note`, `currentVehicle` (`{ id, plate }` or `null`), `isActive`, `deactivation` (the same shape as for the vehicle), and `version`.
+    - `deactivatedAt` is the moment of the deactivation as a UTC instant in ISO 8601 form, for example `2026-11-15T13:30:00Z`; the database stores it in UTC. The frontend converts it to the local date for display (`15.11.2026.`). (Confirmed by the user on 2026-11-20.)
     - The registration plate's API field is named `plate` everywhere: on the vehicle, in a driver's `currentVehicle`, and in request bodies. (The audit `Changes` uses the entity property name `RegistrationPlate`, under the audit field-name rule.)
 - Vehicle and driver audit entries (confirmed by the user on 2026-11-19). Every successful vehicle or driver action adds rows to the append-only `AuditEntries` table in the same transaction as the change, following the user-management shape: actor type `SignedInUser`, the acting user in `ActorUserId` and `ActorName`, `EntityType` `Vehicle` or `Driver`, `EntityId` (the record's identifier), `EntityKey`, the operation, and `Changes` with each changed field as `{ Old, New }`. Rejections and no-ops (including re-assigning the same driver or removing a driver from a vehicle without one) are not audited.
   - Field names in `Changes` are always the entity's property names (for example `RegistrationPlate`), never the API field names (for example `plate`). This applies to every vehicle and driver field. (Confirmed by the user on 2026-11-19.)

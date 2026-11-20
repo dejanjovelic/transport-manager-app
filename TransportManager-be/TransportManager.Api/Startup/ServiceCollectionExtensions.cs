@@ -13,12 +13,15 @@ using TransportManager.Api.Infrastructure.Repositories;
 using TransportManager.Api.LocalCommands;
 using TransportManager.Api.Services;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Mappings;
 using TransportManager.Api.Services.Models;
 
 namespace TransportManager.Api.Startup;
 
 public static class ServiceCollectionExtensions
 {
+    public const string AutoMapperLicenseKeySetting = "AutoMapper:LicenseKey";
+
     public static IServiceCollection AddTransportManager(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -184,6 +187,14 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IUserClaimsPrincipalFactory<ApplicationUser>, AuthenticationClaimsPrincipalFactory>();
         services.AddScoped<IAuditEntryRepository, AuditEntryRepository>();
+        services.AddScoped<IDriverRepository, DriverRepository>();
+        services.AddScoped<IDriverService, DriverService>();
+        // The license key comes from configuration (user secrets in development, server
+        // configuration outside the publish files in production), never from Git. Without a key
+        // AutoMapper still maps and only logs a license warning.
+        services.AddAutoMapper(
+            options => options.LicenseKey = configuration[AutoMapperLicenseKeySetting],
+            typeof(DriverMappingProfile));
         services.AddScoped<IAdministratorRecoveryService, AdministratorRecoveryService>();
         services.AddScoped<BootstrapAdminCommand>();
         services.AddScoped<RecoverAdminCommand>();

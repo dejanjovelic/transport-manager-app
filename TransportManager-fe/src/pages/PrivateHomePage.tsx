@@ -26,6 +26,7 @@ export function PrivateHomePage() {
         {/* A 401 is a confirmed session loss, handled centrally, not an access problem. */}
         {access.isError && !isUnauthorized(access.error) && <p role="alert">Privatni sadržaj trenutno nije dostupan.</p>}
         <Link className="page-link" to="/lozinka">Promeni lozinku</Link>
+        <Link className="page-link" to="/vozaci">Vozači</Link>
         {session?.role === "Administrator" && <Link className="page-link" to="/korisnici">Korisnici</Link>}
         <SignOutButton />
       </section>

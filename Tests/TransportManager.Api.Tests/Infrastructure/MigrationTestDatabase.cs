@@ -17,10 +17,11 @@ internal static class MigrationTestDatabase
 {
     public const string InitialMigration = "20260930195404_InitialIdentitySchema";
     public const string AuditMigration = "20261019191007_AddAuditEntries";
+    public const string DriversMigration = "20261120115904_AddDrivers";
     public const string MarkerRoleName = "PreMigrationMarker";
 
     /// <summary>
-    /// Creates a database at the first migration, one migration behind the current model,
+    /// Creates a database at the first migration, behind the current model,
     /// with one marker row that a backup must carry.
     /// </summary>
     public static async Task CreateAtInitialSchemaAsync(string databasePath)

@@ -25,7 +25,7 @@ public sealed class DatabaseMigrationTests
 
         var applied = await MigrateAsync(services);
 
-        Assert.Equal([MigrationTestDatabase.AuditMigration], applied);
+        Assert.Equal([MigrationTestDatabase.AuditMigration, MigrationTestDatabase.DriversMigration], applied);
         var backup = Assert.Single(folder.BackupFiles());
         Assert.Equal(
             Path.Combine(
@@ -38,7 +38,7 @@ public sealed class DatabaseMigrationTests
         Assert.Equal(1, await MigrationTestDatabase.MarkerRoleCountAsync(backup));
         // The database itself is migrated and keeps its data.
         Assert.Equal(
-            [MigrationTestDatabase.InitialMigration, MigrationTestDatabase.AuditMigration],
+            [MigrationTestDatabase.InitialMigration, MigrationTestDatabase.AuditMigration, MigrationTestDatabase.DriversMigration],
             await MigrationTestDatabase.AppliedMigrationsAsync(folder.DatabasePath));
         Assert.Equal(1, await MigrationTestDatabase.MarkerRoleCountAsync(folder.DatabasePath));
 
@@ -55,7 +55,7 @@ public sealed class DatabaseMigrationTests
         await MigrationTestDatabase.CreateAtInitialSchemaAsync(folder.DatabasePath);
         await MigrationTestDatabase.MigrateToAsync(
             MigrationTestDatabase.UnpooledConnectionString(folder.DatabasePath),
-            MigrationTestDatabase.AuditMigration);
+            MigrationTestDatabase.DriversMigration);
         var logs = new LevelLoggerProvider();
         await using var services = CreateServices(MigrationTestDatabase.UnpooledConnectionString(folder.DatabasePath), logs);
 
@@ -81,8 +81,9 @@ public sealed class DatabaseMigrationTests
 
         var applied = await MigrateAsync(services);
 
-        Assert.Equal([MigrationTestDatabase.InitialMigration, MigrationTestDatabase.AuditMigration], applied);
+        Assert.Equal([MigrationTestDatabase.InitialMigration, MigrationTestDatabase.AuditMigration, MigrationTestDatabase.DriversMigration], applied);
         Assert.Equal(1, await MigrationTestDatabase.TableCountAsync(folder.DatabasePath, "AuditEntries"));
+        Assert.Equal(1, await MigrationTestDatabase.TableCountAsync(folder.DatabasePath, "Drivers"));
         Assert.False(Directory.Exists(folder.BackupFolderPath));
         Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Warning);
     }
@@ -113,7 +114,7 @@ public sealed class DatabaseMigrationTests
 
         var applied = await MigrateAsync(services);
 
-        Assert.Equal([MigrationTestDatabase.AuditMigration], applied);
+        Assert.Equal([MigrationTestDatabase.AuditMigration, MigrationTestDatabase.DriversMigration], applied);
         await using var command = keepAlive.CreateCommand();
         command.CommandText = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'AuditEntries';";
         Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));
