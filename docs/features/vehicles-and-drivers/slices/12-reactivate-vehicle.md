@@ -1,0 +1,51 @@
+# Slice 12 — Reactivate a vehicle
+
+## Goal
+
+An administrator can bring a deactivated vehicle back into use. It returns as `Slobodno`, without a driver, and can be changed again.
+
+## What to build
+
+**API.** `POST /api/vehicles/{id}/reactivate`, no body, protected by the `Administrator` policy and the anti-forgery header. No version is used. Inside one transaction on freshly read data: vehicle exists (`404`), not already active (`400` `VEHICLE_ALREADY_ACTIVE` — `Vozilo je već aktivno.`). On success: `IsActive` true; the stored reason, time, and administrator are cleared; the operational status becomes `AVAILABLE`; the vehicle stays without a driver; the version rises by 1; one `VehicleReactivated` entry records `IsActive: { Old: false, New: true }`, `DeactivationReason: { Old: reason, New: null }`, and `Status: { Old, New: "AVAILABLE" }` only when the status changed. The reply is `200` with the vehicle (`deactivation` null). The write runs inside the busy retry policy.
+
+**Frontend.** For an `Administrator`, the status-action slot of an inactive vehicle shows `Ponovo aktiviraj` instead of `Deaktiviraj`; it is hidden for an `Operator` and a `Viewer`. It opens a confirmation dialog, for example `Vozilo BG 253-KL biće ponovo aktivirano sa statusom Slobodno, bez vozača.`, and sends the request only on confirmation. After success the row updates in place: `Aktivan`, `Slobodno`, no driver, and `Izmeni`, `Promeni status`, and `Dodeli vozača` enabled again. The shared handling applies, with the remembered-outcome hint on `VEHICLE_ALREADY_ACTIVE`.
+
+## Acceptance criteria
+
+- An `Administrator` gets `200`; an `Operator` and a `Viewer` get an empty `403`; anonymous `401`.
+- An unknown vehicle returns `404`; an active vehicle returns `VEHICLE_ALREADY_ACTIVE` and changes nothing.
+- After reactivation the vehicle is `Aktivan`, `AVAILABLE`, without a driver, with `deactivation` null and the version raised by 1; the previous status and driver are not restored.
+- The audit entry includes `Status` only when the status was not already `AVAILABLE`; earlier deactivation entries are unchanged.
+- Of two concurrent reactivations, one succeeds and the other gets `VEHICLE_ALREADY_ACTIVE`.
+- Edit, status change, and driver assignment succeed again on the reactivated vehicle (with its new version); a dialog opened before the reactivation gets `409`.
+- `Ponovo aktiviraj` appears only on an inactive row for an `Administrator`, asks for confirmation, and after success the row shows the enabled actions.
+
+## Affected boundaries
+
+- API (reactivate endpoint, generated types)
+- Application services (reactivation, audit)
+- Persistence (vehicle, audit entry)
+- Frontend (status-action slot, confirmation dialog)
+
+This is not an implementation checklist.
+
+## Blocked by
+
+- Slice 11 — Filter, search, and sort the vehicle list (the `Neaktivna` filter to find the vehicle)
+
+## Out of scope
+
+- Restoring the previous status or driver (never automatic)
+
+## Verification
+
+- Integration tests for authorization, each rejection, the resulting state, the audit entry with and without a status change, the race, and the actions working again.
+- Frontend tests for the slot by role and state, the confirmation dialog, and the enabled actions after success.
+- Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
+
+## Source decisions
+
+- `docs/DESIGN.md` — "Lifecycle, audit, and concurrent changes": administrator only; reactivated vehicle is `AVAILABLE` without a driver; reactivation clears the stored data; no version
+- `docs/DESIGN.md` — "Vehicle and driver pages and permissions" (status-action slot)
+- `docs/DESIGN.md` — "Vehicle and driver error codes"; "Vehicle and driver audit entries" (`VehicleReactivated`)
+- `docs/DESIGN.md` — "Vehicle and driver planning decisions" (reactivation confirmation)
