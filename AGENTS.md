@@ -1278,7 +1278,7 @@ Frontend tests use Vitest, React Testing Library, and jsdom, with the shared `sr
 - Implementation and review records (`*.implementation.md`, `*.review.md`) are append-only history, not requirements.
 - Use one branch per slice.
 - Name a slice branch `claude/<feature>-<behavior>` (for example `claude/auth-recover-admin`) and base it on `master`.
-- Do not commit, push, merge, or rewrite history unless the user explicitly asks.
+- Do not commit, push, merge, or rewrite history unless the user explicitly asks, and do not offer to. When work is ready, propose a commit message only; Dejan commits himself.
 
 ## Changes made by Dejan
 
@@ -1287,8 +1287,6 @@ Dejan sometimes makes small code changes himself, for example extracting code in
 - Treat committed code as the starting point, including Dejan's changes. Do not undo or rewrite them unless the slice requires it.
 - If one of Dejan's changes conflicts with the slice, stop and ask before changing it.
 - In a slice review, judge only the changes made for that slice. Do not report Dejan's separate commits as out of scope.
-
-- Never create branches or commits, and never offer to. When work is ready, propose a commit message only. Dejan commits himself.
 
 ### Reviewing Dejan's changes
 
