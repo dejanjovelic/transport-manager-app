@@ -1279,3 +1279,22 @@ Frontend tests use Vitest, React Testing Library, and jsdom, with the shared `sr
 - Use one branch per slice.
 - Name a slice branch `claude/<feature>-<behavior>` (for example `claude/auth-recover-admin`) and base it on `master`.
 - Do not commit, push, merge, or rewrite history unless the user explicitly asks.
+
+## Changes made by Dejan
+
+Dejan sometimes makes small code changes himself, for example extracting code into a separate class. He makes them between slices and commits them separately.
+
+- Treat committed code as the starting point, including Dejan's changes. Do not undo or rewrite them unless the slice requires it.
+- If one of Dejan's changes conflicts with the slice, stop and ask before changing it.
+- In a slice review, judge only the changes made for that slice. Do not report Dejan's separate commits as out of scope.
+
+- Never create branches or commits, and never offer to. When work is ready, propose a commit message only. Dejan commits himself.
+
+### Reviewing Dejan's changes
+
+When Dejan asks for a review of his change:
+
+- Only comment. Do not edit any file.
+- For each finding, say what the problem is, why it matters, and what you suggest. Show the place in the code.
+- Say clearly if you find nothing worth changing.
+- Wait for Dejan's decision on each finding. If he agrees, make only the change he approved. If he disagrees, his decision is final: do not make the change and do not raise the same point again in later slices or reviews.
