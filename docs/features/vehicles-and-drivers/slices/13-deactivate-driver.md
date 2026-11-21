@@ -14,9 +14,10 @@ An administrator can deactivate a driver with a required reason, for example whe
 - `GET /api/drivers/assignable` offers only active drivers, with and without `vehicleId`.
 
 **Frontend.**
-- For an `Administrator`, the driver row's status-action slot shows `Deaktiviraj` on an active driver; hidden for an `Operator` and a `Viewer`. It opens a dialog with the required reason.
-- After success the row updates in place: `Neaktivan` with the tooltip in the agreed form, `Izmeni` disabled with `Neaktivan vozač se ne može menjati.`, and `Deaktiviraj` no longer shown. When the driver had a vehicle, the vehicle list is marked stale.
-- The `Dodeli vozača` dialog and the `Novo vozilo` form show `DRIVER_INACTIVE`, stay open, and reload the picker.
+- For an `Administrator`, the driver row's and card's status-action slot shows `Deaktiviraj` on an active driver, after `Izmeni podatke`; hidden for an `Operator` and a `Viewer`. It opens a centred dialog with the required reason.
+- The driver card's top area gains the `Aktivan`/`Neaktivan` pill.
+- After success the row and card update in place: `Neaktivan`, whose deactivation tooltip in the agreed form opens on hover, keyboard focus, and a tap, with the shared reason bubble's rules; `Izmeni podatke` blocked with `Neaktivan vozač se ne može menjati.` in its tap-opened reason bubble; `Deaktiviraj` no longer shown; the pop-up `Vozač {Prezime Ime} je deaktiviran.` When the driver had a vehicle, the vehicle list is marked stale.
+- The `Dodeli vozača` dialog and the `Novo vozilo` panel show `DRIVER_INACTIVE`, stay open, and reload the picker.
 - The shared handling applies, with the remembered-outcome hint on `DRIVER_ALREADY_INACTIVE`.
 
 ## Acceptance criteria
@@ -28,14 +29,15 @@ An administrator can deactivate a driver with a required reason, for example whe
 - Editing the inactive driver returns `DRIVER_INACTIVE` with the edit message; choosing them for a vehicle (assign or create) returns `DRIVER_INACTIVE` with the assignment message, and nothing is saved.
 - The assignable list never contains an inactive driver.
 - Of two concurrent deactivations, one succeeds and the other gets `DRIVER_ALREADY_INACTIVE`.
-- The row shows the label, tooltip, and disabled `Izmeni`; the vehicle list no longer shows the driver once read again.
+- The row and card show `Neaktivan` with its tooltip, which a tap opens, and the blocked `Izmeni podatke` with its reason in the bubble; active driver cards show the `Aktivan` pill; the vehicle list no longer shows the driver once read again.
+- After success the pop-up `Vozač {Prezime Ime} je deaktiviran.` appears once.
 
 ## Affected boundaries
 
 - API (deactivate endpoint, generated types)
 - Application services (deactivation, removal from the vehicle, inactive-driver rules, audit)
 - Persistence (driver, vehicle, audit entries)
-- Frontend (status-action slot, reason dialog, inactive row, picker reload)
+- Frontend (status-action slot on row and card, reason dialog, inactive row and card, state pill on the card, picker reload, pop-up)
 
 This is not an implementation checklist.
 
@@ -43,6 +45,8 @@ This is not an implementation checklist.
 
 - Slice 03 — Edit a driver
 - Slice 09 — Choose a driver when creating a vehicle
+- UI restyle Slice 05 — Open a blocked button's reason on a tap (also used for the `Neaktivan` label)
+- UI restyle Slice 08 — Confirm successful user-list writes with a pop-up
 
 ## Out of scope
 
@@ -53,7 +57,7 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for authorization, reason rules, each rejection, the stored data, the two audit entries and both versions, the race, the `409` of an earlier-opened vehicle dialog, both `DRIVER_INACTIVE` messages with their check order, and the assignable list.
-- Frontend tests for the slot by role, the reason dialog, the tooltip, the disabled `Izmeni`, and the picker reload on `DRIVER_INACTIVE`.
+- Frontend tests for the slot by role on a row and a card, the reason dialog, the tooltip and its tap opening, the blocked `Izmeni podatke`, the state pill on the card, the picker reload on `DRIVER_INACTIVE`, and the pop-up.
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions
@@ -63,3 +67,4 @@ This is not an implementation checklist.
 - `docs/DESIGN.md` — "Vehicle and driver error codes" (`DRIVER_INACTIVE` messages, assignment check order); "Driver picker"
 - `docs/DESIGN.md` — "Vehicle and driver audit entries" (`DriverDeactivated`, `VehicleDriverRemovedOnDriverDeactivation`)
 - `docs/DESIGN.md` — "Vehicle and driver planning decisions"
+- `docs/DESIGN.md` — "Application look and navigation": "Row actions in lists" (driver rows, tap-opened bubbles, inactive-label tooltip), "Centred dialogs", "Success pop-ups"

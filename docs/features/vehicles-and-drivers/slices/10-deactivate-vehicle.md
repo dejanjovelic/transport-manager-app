@@ -13,8 +13,14 @@ An administrator can deactivate a vehicle with a required reason, for example wh
 - A plate held by an inactive vehicle stays taken for create and edit.
 
 **Frontend.**
-- For an `Administrator`, the row's status-action slot shows `Deaktiviraj` on an active vehicle; it is hidden for an `Operator` and a `Viewer`. It opens a dialog with the required reason field.
-- After success the row updates in place: the `Neaktivan` label with the tooltip `Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato 15.11.2026.`; `Izmeni`, `Promeni status`, and `Dodeli vozača` are disabled, not hidden, with the tooltip `Neaktivno vozilo se ne može menjati.`, following the rule for buttons blocked by a rule; `Deaktiviraj` is no longer shown.
+- For an `Administrator`, the status-action slot on the row and on the card shows `Deaktiviraj` on an active vehicle, between `Izmeni podatke` and `Još ▾`; it is hidden for an `Operator` and a `Viewer`. It opens a centred dialog with the required reason field.
+- The vehicle card's top area gains the `Aktivno`/`Neaktivno` pill.
+- After success the row and card update in place:
+  - the `Neaktivno` label, whose deactivation tooltip `Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato 15.11.2026.` opens on hover, keyboard focus, and a tap, with the shared reason bubble's rules;
+  - `Izmeni podatke` stays on the row, blocked, with `Neaktivno vozilo se ne može menjati.` in its tap-opened reason bubble;
+  - `Promeni status` and `Dodeli vozača` stay in the `Još` menu, greyed out, with `Neaktivno vozilo se ne može menjati.` as visible second-line text;
+  - `Deaktiviraj` is no longer shown;
+  - the pop-up `Vozilo {plate} je deaktivirano.` appears.
 - When a driver was removed, the driver list is marked stale. The shared handling applies, with the remembered-outcome hint on `VEHICLE_ALREADY_INACTIVE`.
 
 ## Acceptance criteria
@@ -24,9 +30,11 @@ An administrator can deactivate a vehicle with a required reason, for example wh
 - The reply contains the stored reason, time, and full name of the administrator; the version rises by 1; the driver is removed; the status is unchanged.
 - The audit entry contains `CurrentDriver: { Old: driver, New: null }` only when a driver was removed.
 - Of two concurrent deactivations, one succeeds and the other gets `VEHICLE_ALREADY_INACTIVE`.
-- An edit, status, or assign dialog opened before the deactivation gets `409` on save; with the current version it gets `VEHICLE_INACTIVE`.
+- An edit form, status dialog, or assign dialog opened before the deactivation gets `409` on save; with the current version it gets `VEHICLE_INACTIVE`.
 - Creating a vehicle or editing another vehicle with the plate of an inactive vehicle returns `VEHICLE_PLATE_TAKEN`.
-- The deactivated row shows the label, the tooltip, and the three disabled buttons with their tooltip; `Deaktiviraj` is hidden for an `Operator`.
+- The deactivated row and card show `Neaktivno` with its tooltip, which a tap opens; `Izmeni podatke` is blocked with its reason in the bubble; the two `Još` items are greyed out with the visible reason; `Deaktiviraj` is hidden for an `Operator`.
+- Active vehicle cards show the `Aktivno` pill.
+- After success the pop-up `Vozilo {plate} je deaktivirano.` appears once.
 - The removed driver no longer shows a vehicle in the driver list once read again.
 
 ## Affected boundaries
@@ -34,7 +42,7 @@ An administrator can deactivate a vehicle with a required reason, for example wh
 - API (deactivate endpoint, generated types)
 - Application services (deactivation, inactive-state rule on three actions, audit)
 - Persistence (vehicle, audit entry)
-- Frontend (status-action slot, reason dialog, inactive row state)
+- Frontend (status-action slot on row and card, reason dialog, inactive row and card state, state pill on the card, pop-up)
 
 This is not an implementation checklist.
 
@@ -43,6 +51,9 @@ This is not an implementation checklist.
 - Slice 06 — Edit a vehicle
 - Slice 07 — Change a vehicle's operational status
 - Slice 08 — Assign or remove a vehicle's driver
+- UI restyle Slice 05 — Open a blocked button's reason on a tap (also used for the `Neaktivno` label)
+- UI restyle Slice 06 — Move the less frequent user actions into the `Još` menu (blocked menu items)
+- UI restyle Slice 08 — Confirm successful user-list writes with a pop-up
 
 ## Out of scope
 
@@ -53,13 +64,14 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for authorization, reason rules, each rejection, the stored data and audit entry with and without a driver, the race, `VEHICLE_INACTIVE` on the three actions with its check order, the `409` of earlier-opened dialogs, and the plate of an inactive vehicle.
-- Frontend tests for the slot by role, the reason dialog, the tooltip text, and the disabled buttons.
+- Frontend tests for the slot by role on a row and a card, the reason dialog, the tooltip text and its tap opening, the blocked `Izmeni podatke`, the greyed `Još` items with their visible reason, the state pill on the card, and the pop-up.
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions
 
-- `docs/DESIGN.md` — "Lifecycle, audit, and concurrent changes": administrator only, required reason, stored deactivation data, no version, read-only inactive record, automatic driver removal
+- `docs/DESIGN.md` — "Lifecycle, audit, and concurrent changes": administrator only, required reason, stored deactivation data, no version, read-only inactive record, automatic driver removal, `Aktivno`/`Neaktivno` wording
 - `docs/DESIGN.md` — "Vehicle and driver pages and permissions" (status-action slot, hidden for Operator)
 - `docs/DESIGN.md` — "Vehicle and driver error codes"; "Vehicle and driver audit entries" (`VehicleDeactivated`)
 - `docs/DESIGN.md` — "Vehicle and driver planning decisions" (button explanation, cross-list staleness)
+- `docs/DESIGN.md` — "Application look and navigation": "Row actions in lists" (vehicle rows, blocked items, tap-opened bubbles, inactive-label tooltip), "Centred dialogs", "Success pop-ups"
 - `CONTEXT.md` — **Deactivation**

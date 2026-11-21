@@ -2,7 +2,7 @@
 
 ## Goal
 
-When creating a vehicle, an operator or administrator can optionally choose its driver in the `Novo vozilo` form.
+When creating a vehicle, an operator or administrator can optionally choose its driver in the `Novo vozilo` panel.
 
 ## What to build
 
@@ -11,7 +11,7 @@ When creating a vehicle, an operator or administrator can optionally choose its 
 - The `VehicleCreated` entry records `CurrentDriver` as `{ Old: null, New: { "Id", "Name": "Prezime Ime" } }`, or `New: null` without a driver. The new vehicle still starts as `AVAILABLE`.
 - `GET /api/drivers/assignable` without `vehicleId` returns only drivers who have no vehicle, in the agreed order.
 
-**Frontend.** `Novo vozilo` gains an optional driver field fed by `GET /api/drivers/assignable` with the picker hint; leaving it empty means no driver. On `DRIVER_ALREADY_ASSIGNED` the form shows the message, stays open, keeps the input, and reloads the picker. Creating a vehicle with a driver marks the driver list stale.
+**Frontend.** The `Novo vozilo` side panel gains an optional driver field fed by `GET /api/drivers/assignable` with the picker hint; leaving it empty means no driver. On `DRIVER_ALREADY_ASSIGNED` the panel shows the message, stays open, keeps the input, and reloads the picker. Creating a vehicle with a driver marks the driver list stale. The pop-up after success stays the one from Slice 05.
 
 **Check order.** An unknown driver returns `404` `DRIVER_NOT_FOUND` before any `400`. When the plate is taken and the chosen driver is on another vehicle, the response is `VEHICLE_PLATE_TAKEN`.
 
@@ -28,13 +28,14 @@ When creating a vehicle, an operator or administrator can optionally choose its 
 
 - API (create request, assignable endpoint without `vehicleId`, generated types)
 - Application services (create checks, audit)
-- Frontend (driver field in the create form)
+- Frontend (driver field in the create panel)
 
 This is not an implementation checklist.
 
 ## Blocked by
 
 - Slice 08 — Assign or remove a vehicle's driver
+- UI restyle Slice 07 — Open the user create and edit forms as a side panel (already required through Slice 05)
 
 ## Out of scope
 
@@ -43,7 +44,7 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for each check, the race, the audit content, the assignable list without `vehicleId`, and the check order (taken plate with an assigned driver; unknown driver with a taken plate).
-- Frontend tests for the optional field, the hint, and the reload after `DRIVER_ALREADY_ASSIGNED`.
+- Frontend tests for the optional field in the panel, the hint, and the reload after `DRIVER_ALREADY_ASSIGNED`.
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions
@@ -52,3 +53,4 @@ This is not an implementation checklist.
 - `docs/DESIGN.md` — "Vehicle and driver API" (`POST /api/vehicles` with optional `driverId`)
 - `docs/DESIGN.md` — "Vehicle and driver audit entries" (`VehicleCreated`, `CurrentDriver`)
 - `docs/DESIGN.md` — "Vehicle and driver planning decisions" (cross-list staleness, vehicle creation check order)
+- `docs/DESIGN.md` — "Application look and navigation": "Side panel for create and edit forms"

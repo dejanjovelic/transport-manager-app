@@ -16,10 +16,10 @@ An operator or administrator can add a new driver through `Novi vozač`; a viewe
 - The write runs inside the SQLite busy retry policy; exhausted retries return `503` `DATABASE_BUSY`.
 
 **Frontend.**
-- `Novi vozač` on `/vozaci`, hidden for a `Viewer`, opens a create dialog that follows the user-management dialog rules and repeats the field limits.
+- `Novi vozač` in the `/vozaci` page head, hidden for a `Viewer`, opens the create form as the side panel (title `Novi vozač`, ✕ `Zatvori`, `Otkaži` and the save button at the bottom). The panel follows the dialog rules and repeats the field limits.
 - Field errors are shown beside their fields.
-- Shared write-failure handling for vehicle and driver dialogs: `DATABASE_BUSY` keeps the input and allows saving again; a connectivity failure shows the agreed unknown-outcome text for drivers and marks the driver queries stale; the remembered-outcome hint applies to the agreed codes. Later vehicle and driver slices reuse this handling with the vehicle wording.
-- After success the dialog closes and the driver list is read again, so the new driver appears in its sorted position.
+- Shared write-failure handling for vehicle and driver dialogs and panels: `DATABASE_BUSY` keeps the input and allows saving again; a connectivity failure shows the agreed unknown-outcome text for drivers and marks the driver queries stale; the remembered-outcome hint applies to the agreed codes. Later vehicle and driver slices reuse this handling with the vehicle wording.
+- After success the panel closes, the pop-up `Vozač {Prezime Ime} je dodat.` appears (for example `Vozač Petrović Marko je dodat.`), and the driver list is read again, so the new driver appears in its sorted position.
 
 ## Acceptance criteria
 
@@ -30,8 +30,9 @@ An operator or administrator can add a new driver through `Novi vozač`; a viewe
 - Exactly one `DriverCreated` audit entry with the agreed fields is written per creation; when the audit write fails, no driver is saved.
 - `GET /api/drivers/{id}` returns `404` `DRIVER_NOT_FOUND` — `Vozač nije pronađen.` for an unknown id.
 - Exhausted busy retries return `503` `DATABASE_BUSY` and save nothing.
-- `Novi vozač` is hidden for a `Viewer` and visible for an `Operator` and an `Administrator`.
-- After a connectivity failure the dialog stays open with the input and shows `Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje vozača u listi pre ponovnog pokušaja.`
+- `Novi vozač` is hidden for a `Viewer` and visible for an `Operator` and an `Administrator`; it opens the side panel.
+- After success the pop-up `Vozač {Prezime Ime} je dodat.` appears once; a failed save shows no pop-up.
+- After a connectivity failure the panel stays open with the input and shows `Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje vozača u listi pre ponovnog pokušaja.`
 
 ## Affected boundaries
 
@@ -39,13 +40,16 @@ An operator or administrator can add a new driver through `Novi vozač`; a viewe
 - API (create and single-driver endpoints, generated frontend types)
 - Application services (validation, creation, audit)
 - Persistence (driver, audit entry)
-- Frontend (create dialog, shared vehicle/driver write-failure handling)
+- Frontend (create side panel, pop-up, shared vehicle/driver write-failure handling)
 
 This is not an implementation checklist.
 
 ## Blocked by
 
 - Slice 01 — View the driver list
+- UI restyle Slice 07 — Open the user create and edit forms as a side panel (the side-panel variant)
+- UI restyle Slice 08 — Confirm successful user-list writes with a pop-up (the shared pop-ups)
+- UI restyle Slice 10 — Show the driver list in the new look
 
 ## Out of scope
 
@@ -57,7 +61,7 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for each authorization case, each field rule with its message and key, normalization, the audit entry content, the audit-failure rollback, `404` on an unknown id, and `503` on exhausted busy retries.
-- Frontend tests for the role-based visibility of `Novi vozač`, field errors, `DATABASE_BUSY`, and the unknown-outcome text.
+- Frontend tests for the role-based visibility of `Novi vozač`, the side panel, field errors, `DATABASE_BUSY`, the unknown-outcome text, and the pop-up text.
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions
@@ -67,4 +71,5 @@ This is not an implementation checklist.
 - `docs/DESIGN.md` — "Vehicle and driver audit entries" (`DriverCreated`, `EntityKey`)
 - `docs/DESIGN.md` — "Vehicle and driver API" (`POST /api/drivers`, `GET /api/drivers/{id}`); "Vehicle and driver error codes"
 - `docs/DESIGN.md` — "Vehicle and driver planning decisions" (dialogs, unknown outcome)
+- `docs/DESIGN.md` — "Application look and navigation": "Side panel for create and edit forms", "Success pop-ups"
 - `docs/DESIGN.md` — "Database" (busy retry and `503`)

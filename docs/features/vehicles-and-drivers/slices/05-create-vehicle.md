@@ -11,11 +11,11 @@ An operator or administrator can add a vehicle through `Novo vozilo`; its plate 
 - Plate: trimmed, repeated spaces collapsed, uppercased with `sr-Latn-RS` casing (`ča 123-ab` becomes `ČA 123-AB`), then validated (only `A`–`Z`, `Č`, `Ć`, `Đ`, `Š`, `Ž`, digits, spaces, hyphens; at least one letter or digit; 2–15 characters). The normalized value is stored and returned.
 - Uniqueness compares the normalized value with all spaces and hyphens removed (`BG253KL`, `bg 253-kl`, and `BG 253-KL` are the same plate), also for Serbian letters. It is enforced by a database unique constraint so a race between two saves is caught; both the check and a constraint violation return `400` `VEHICLE_PLATE_TAKEN` naming the existing vehicle's normalized plate, never `500`.
 - Other fields follow the agreed limits and messages: make and model required, whitespace normalized, at most 50; starting mileage `0`–`9.999.999`; consumption norm optional, `> 0`, `≤ 100`, at most one decimal; dates optional, any valid date.
-- The vehicle starts as `Aktivan`, status `AVAILABLE`, no driver, version `1`. One `VehicleCreated` audit entry lists every agreed field as `{ Old: null, New }`, with `CurrentDriver` `null`, dates as `yyyy-MM-dd`, the norm as a number, and `EntityKey` the normalized plate.
+- The vehicle starts as `Aktivno`, status `AVAILABLE`, no driver, version `1`. One `VehicleCreated` audit entry lists every agreed field as `{ Old: null, New }`, with `CurrentDriver` `null`, dates as `yyyy-MM-dd`, the norm as a number, and `EntityKey` the normalized plate.
 - `201` with the vehicle and `Location` to `GET /api/vehicles/{id}`, which this slice adds (`404` `VEHICLE_NOT_FOUND`).
 - The write runs inside the busy retry policy.
 
-**Frontend.** `Novo vozilo` on `/vozila`, hidden for a `Viewer`, opens a create dialog that repeats the limits and accepts a decimal comma for the norm (`32,5`). `VEHICLE_PLATE_TAKEN` is shown beside the plate field. The shared write-failure handling from Slice 02 applies with the vehicle wording, including the remembered-outcome hint on `VEHICLE_PLATE_TAKEN`. After success the list is read again.
+**Frontend.** `Novo vozilo` in the `/vozila` page head, hidden for a `Viewer`, opens the create form as the side panel (title `Novo vozilo`). The panel repeats the limits and accepts a decimal comma for the norm (`32,5`). `VEHICLE_PLATE_TAKEN` is shown beside the plate field. The shared write-failure handling from Slice 02 applies with the vehicle wording, including the remembered-outcome hint on `VEHICLE_PLATE_TAKEN`. After success the panel closes, the pop-up `Vozilo {plate} je dodato.` appears with the normalized plate from the reply (for example `Vozilo BG 253-KL je dodato.`), and the list is read again.
 
 ## Acceptance criteria
 
@@ -27,14 +27,15 @@ An operator or administrator can add a vehicle through `Novo vozilo`; its plate 
 - Starting mileage `0` and `9.999.999` are accepted, `-5` and `12.345.678` rejected; norm `32.5` accepted, `0`, `32.55`, and `150` rejected; a past date is accepted.
 - Exactly one `VehicleCreated` entry with the agreed content is written; an audit failure saves nothing.
 - `GET /api/vehicles/{id}` returns `404` `VEHICLE_NOT_FOUND` — `Vozilo nije pronađeno.` for an unknown id.
-- `Novo vozilo` is hidden for a `Viewer`.
+- `Novo vozilo` is hidden for a `Viewer` and opens the side panel for an `Operator` and an `Administrator`.
+- After success the pop-up `Vozilo {plate} je dodato.` appears once with the normalized plate; a failed save shows no pop-up.
 
 ## Affected boundaries
 
 - Persistence (plate uniqueness constraint, audit entry)
 - API (create and single-vehicle endpoints, generated frontend types)
 - Application services (normalization, validation, creation, audit)
-- Frontend (create dialog)
+- Frontend (create side panel, pop-up)
 
 This is not an implementation checklist.
 
@@ -42,6 +43,8 @@ This is not an implementation checklist.
 
 - Slice 02 — Create a driver (the `OperatorOrAdministrator` policy and the shared write-failure handling)
 - Slice 04 — View the vehicle list
+- UI restyle Slice 07 — Open the user create and edit forms as a side panel
+- UI restyle Slice 08 — Confirm successful user-list writes with a pop-up
 
 ## Out of scope
 
@@ -52,7 +55,7 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for authorization, normalization, each field rule with its message, the uniqueness variants including Serbian letters, the concurrent-create race, the audit entry and its rollback, and `404`.
-- Frontend tests for the button visibility, the decimal comma, and `VEHICLE_PLATE_TAKEN` at the plate field.
+- Frontend tests for the button visibility, the side panel, the decimal comma, `VEHICLE_PLATE_TAKEN` at the plate field, and the pop-up text.
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions
@@ -62,3 +65,4 @@ This is not an implementation checklist.
 - `docs/DESIGN.md` — "Vehicle and driver error codes" (`VEHICLE_PLATE_TAKEN`, `VEHICLE_NOT_FOUND`)
 - `docs/DESIGN.md` — "Vehicle and driver audit entries" (`VehicleCreated`, value forms)
 - `docs/DESIGN.md` — "Vehicle and driver planning decisions"
+- `docs/DESIGN.md` — "Application look and navigation": "Side panel for create and edit forms", "Success pop-ups"
