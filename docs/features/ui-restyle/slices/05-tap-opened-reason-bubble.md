@@ -31,6 +31,7 @@ This is not an implementation checklist.
 ## Blocked by
 
 - Slice 01 — Show every normal-session page in the shared layout with the side menu
+- Slice 01a — Make the local-zero session tests reliable
 
 ## Out of scope
 
