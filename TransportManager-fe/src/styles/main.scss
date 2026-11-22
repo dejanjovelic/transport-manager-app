@@ -1,9 +1,14 @@
-$ink: #17324a;
-$muted: #627386;
-$accent: #0f6f8f;
-$accent-dark: #0b526b;
-$surface: #ffffff;
-$danger: #a42d35;
+@use "tokens" as *;
+@use "breakpoints" as *;
+@use "layout";
+
+// Names used by the existing rules, now taken from the mockup's look.
+$ink: $c-text;
+$muted: $c-muted;
+$accent: $c-primary;
+$accent-dark: $c-primary-hover;
+$surface: $c-surface;
+$danger: $c-danger;
 
 * {
   box-sizing: border-box;
@@ -13,15 +18,17 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  color: $ink;
-  background:
-    radial-gradient(circle at 15% 10%, rgba(29, 143, 174, 0.18), transparent 34rem),
-    linear-gradient(145deg, #edf5f7 0%, #f8fafb 52%, #e8eff3 100%);
-  font-family: Inter, "Segoe UI", sans-serif;
+  color: $c-text-2;
+  background: $c-bg;
+  font-family: $font-stack;
+  font-size: $body-font-size;
+  -webkit-font-smoothing: antialiased;
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
 }
 
@@ -66,8 +73,14 @@ input {
 
 h1 {
   margin: 0;
-  font-size: clamp(1.85rem, 7vw, 2.5rem);
-  line-height: 1.1;
+  color: $c-text;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+
+  @include narrow {
+    font-size: 19px;
+  }
 }
 
 .intro,
@@ -88,36 +101,77 @@ label {
   font-weight: 700;
 }
 
-input {
+input,
+select,
+textarea {
   width: 100%;
-  padding: 0.8rem 0.9rem;
-  border: 1px solid #b7c5ce;
-  border-radius: 0.7rem;
-  color: $ink;
-  background: white;
+  border: 1px solid $c-border-strong;
+  border-radius: $radius;
+  color: $c-text;
+  background: $c-surface;
+  font-size: $input-font-size;
+  outline: none;
 
   &:focus {
-    border-color: $accent;
-    outline: 3px solid rgba($accent, 0.16);
+    border-color: $c-primary;
+    box-shadow: $focus-ring;
   }
 
   &[aria-invalid="true"] {
-    border-color: $danger;
+    border-color: $c-danger;
+  }
+
+  @include narrow {
+    font-size: $input-font-size-narrow;
   }
 }
 
-button {
-  margin-top: 0.8rem;
-  padding: 0.85rem 1rem;
-  border: 0;
-  border-radius: 0.7rem;
-  color: white;
-  background: $accent;
-  cursor: pointer;
-  font-weight: 800;
+input,
+select {
+  height: $control-height;
+  padding: 0 10px;
+}
 
-  &:hover:not(:disabled):not([aria-disabled="true"]) {
-    background: $accent-dark;
+textarea {
+  padding: 8px 10px;
+}
+
+// Buttons: primary by default; `secondary`, `ghost`, and `danger` variants. State rules use
+// :where() so that a variant or a component's own button style overrides them.
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: $control-height;
+  margin-top: 0.8rem;
+  padding: 0 12px;
+  border: 1px solid $c-primary;
+  border-radius: $radius;
+  color: #fff;
+  background: $c-primary;
+  box-shadow: $shadow-sm;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+
+  svg {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+  }
+
+  &:where(:hover:not(:disabled):not([aria-disabled="true"])) {
+    background: $c-primary-hover;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $c-primary;
+    outline-offset: 2px;
   }
 
   // Disabled only while waiting for the server.
@@ -139,13 +193,42 @@ button {
 }
 
 button.secondary {
-  border: 1px solid #b7c5ce;
-  color: $ink;
-  background: white;
+  border-color: $c-border-strong;
+  color: $c-text-2;
+  background: $c-surface;
+  box-shadow: none;
+  font-weight: 500;
 
-  &:hover:not(:disabled):not([aria-disabled="true"]) {
-    background: #eef3f6;
+  &:where(:hover:not(:disabled):not([aria-disabled="true"])) {
+    background: $c-surface-muted;
   }
+}
+
+button.ghost {
+  border-color: transparent;
+  color: $c-muted;
+  background: transparent;
+  box-shadow: none;
+  font-weight: 500;
+
+  &:where(:hover:not(:disabled):not([aria-disabled="true"])) {
+    color: $c-text;
+    background: $c-surface-muted;
+  }
+}
+
+button.danger {
+  border-color: $c-danger-strong;
+  background: $c-danger-strong;
+
+  &:where(:hover:not(:disabled):not([aria-disabled="true"])) {
+    background: $c-danger;
+  }
+}
+
+button.icon-button {
+  width: $control-height;
+  padding: 0;
 }
 
 // The reason a button is blocked by a rule, shown on hover and on keyboard focus, as a speech
@@ -387,21 +470,6 @@ $tooltip-arrow: 0.45rem;
     margin: 0 0 0.3rem;
   }
 
-  select {
-    width: 100%;
-    padding: 0.7rem 0.8rem;
-    border: 1px solid #b7c5ce;
-    border-radius: 0.7rem;
-    color: $ink;
-    background: white;
-    font: inherit;
-
-    &:focus {
-      border-color: $accent;
-      outline: 3px solid rgba($accent, 0.16);
-    }
-  }
-
   &__field {
     min-width: 0;
   }
@@ -412,7 +480,6 @@ $tooltip-arrow: 0.45rem;
 
     input {
       min-width: 0;
-      padding: 0.7rem 0.8rem;
     }
 
     button {
@@ -552,20 +619,6 @@ $tooltip-arrow: 0.45rem;
 
   form {
     margin-top: 0.5rem;
-  }
-
-  select {
-    width: 100%;
-    padding: 0.8rem 0.9rem;
-    border: 1px solid #b7c5ce;
-    border-radius: 0.7rem;
-    color: $ink;
-    background: white;
-    font: inherit;
-
-    &[aria-invalid="true"] {
-      border-color: $danger;
-    }
   }
 
   .alert p {

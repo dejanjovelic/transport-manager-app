@@ -1,0 +1,321 @@
+@use "tokens" as *;
+@use "breakpoints" as *;
+
+// The shared layout of every normal-session page: side menu, top bar, and content.
+// The window scrolls the page; the side menu and the top bar stay in place.
+.app-layout {
+  display: flex;
+  min-height: 100vh;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  &__logo {
+    display: grid;
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    border-radius: $radius;
+    color: #fff;
+    background: $c-primary;
+
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+  }
+
+  &__name {
+    color: $c-text;
+    font-weight: 700;
+    white-space: nowrap;
+
+    span {
+      color: $c-primary;
+    }
+  }
+}
+
+.side-menu {
+  position: sticky;
+  z-index: 20;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: $sidebar-width;
+  height: 100vh;
+  border-right: 1px solid $c-border;
+  background: $c-surface;
+
+  &__brand {
+    flex-shrink: 0;
+    height: $header-height;
+    padding: 0 16px;
+    border-bottom: 1px solid $c-border;
+  }
+
+  &__nav {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 10px;
+  }
+
+  &__group {
+    margin: 6px 0;
+    padding: 0 10px;
+    color: $c-faint;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  &__list {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__list + &__group {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid $c-border;
+  }
+
+  // A link or a button that looks like a menu entry.
+  &__entry {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 38px;
+    margin: 0;
+    padding: 0 10px;
+    border: 0;
+    border-radius: $radius;
+    color: $c-muted;
+    background: transparent;
+    font-size: $body-font-size;
+    font-weight: 500;
+    text-align: left;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      color: $c-text;
+      background: $c-surface-muted;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $c-primary;
+      outline-offset: -2px;
+    }
+
+    &--active,
+    &--active:hover:not(:disabled) {
+      color: $c-primary;
+      background: $c-primary-soft;
+    }
+
+    svg {
+      flex-shrink: 0;
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  &__user {
+    flex-shrink: 0;
+    padding: 12px 10px;
+    border-top: 1px solid $c-border;
+  }
+
+  &__sign-out .alert {
+    margin-top: 6px;
+    font-size: 12px;
+  }
+}
+
+.user-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px 10px;
+
+  &__initials {
+    display: grid;
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    border-radius: 50%;
+    color: #3730a3;
+    background: #e0e7ff;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  &__text {
+    min-width: 0;
+  }
+
+  &__name,
+  &__role {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__name {
+    color: $c-text;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  &__role {
+    color: $c-muted;
+    font-size: 12px;
+  }
+}
+
+.app-layout__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.top-bar {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  height: $header-height;
+  padding: 0 24px;
+  border-bottom: 1px solid $c-border;
+  background: $c-surface;
+
+  &__menu-button {
+    display: none;
+    margin-top: 0;
+  }
+
+  &__trail {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: $c-muted;
+    font-size: 12px;
+
+    strong {
+      color: $c-text;
+      font-weight: 500;
+    }
+
+    svg {
+      flex-shrink: 0;
+      width: 14px;
+      height: 14px;
+    }
+  }
+}
+
+.app-layout__content {
+  flex: 1;
+  min-width: 0;
+  padding: 24px;
+}
+
+.app-layout__backdrop {
+  display: none;
+}
+
+// The pages keep their own structure; inside the layout they sit in the content area as a panel
+// instead of a card centred on the screen.
+.app-layout .private-page {
+  display: block;
+  min-height: 0;
+  padding: 0;
+
+  > section {
+    width: min(100%, 28rem);
+    padding: 24px;
+    border: 1px solid $c-border;
+    border-radius: $radius-lg;
+    background: $c-surface;
+    box-shadow: $shadow-sm;
+  }
+
+  &.users-page > section {
+    width: min(100%, 72rem);
+  }
+}
+
+@include narrow {
+  // Off the screen and out of the Tab order until the menu button opens it over the page.
+  .side-menu {
+    position: fixed;
+    z-index: 25;
+    left: 0;
+    height: 100%;
+    box-shadow: $shadow-lg;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 0.2s ease,
+      visibility 0.2s;
+  }
+
+  // Visible at once while it slides in, so focus can move into it; it hides only after sliding out.
+  .app-layout--menu-open .side-menu {
+    transform: none;
+    visibility: visible;
+    transition:
+      transform 0.2s ease,
+      visibility 0s;
+  }
+
+  .app-layout__backdrop {
+    position: fixed;
+    z-index: 24;
+    inset: 0;
+    display: block;
+    background: $c-backdrop;
+  }
+
+  .top-bar {
+    padding: 0 14px;
+
+    &__menu-button {
+      display: inline-flex;
+    }
+  }
+
+  .app-layout__content {
+    padding: 16px 14px 24px;
+  }
+
+  .app-layout .private-page > section {
+    padding: 18px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-menu,
+  .app-layout--menu-open .side-menu {
+    transition: none;
+  }
+}

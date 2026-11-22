@@ -87,7 +87,8 @@ describe("authentication routes", () => {
     renderApp("/");
 
     expect(await screen.findByText("Dobro došli, Petar.")).toBeInTheDocument();
-    expect(screen.queryByText("Administrator")).not.toBeInTheDocument();
+    // The role is shown only as the label in the side menu's user box.
+    expect(screen.getByText("Administrator")).toHaveClass("user-box__role");
     await expectAccessCheckedOnce();
   });
 });

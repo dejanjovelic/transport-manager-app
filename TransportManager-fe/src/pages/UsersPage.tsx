@@ -21,18 +21,13 @@ import {
 } from "../api/users";
 import { isConnectivityFailure, isForbidden, isUnauthorized } from "../api/requestFailure";
 import { useAuth } from "../context/AuthContextDefinition";
+import { roleLabels } from "../utils/roleLabels";
 
 /** The LAN edition permits at most this many active accounts; the API enforces it. */
 const maxActiveAccounts = 6;
 
 const createLimitExplanation =
   "Novi nalog nije moguće napraviti jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
-
-const roleLabels: Record<UserRoleFilter, string> = {
-  Administrator: "Administrator",
-  Operator: "Operater",
-  Viewer: "Posmatrač",
-};
 
 const statusOptions: { value: UserStatusFilter; label: string }[] = [
   { value: "active", label: "Aktivni" },

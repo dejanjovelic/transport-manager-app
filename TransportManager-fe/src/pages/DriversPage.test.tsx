@@ -64,7 +64,7 @@ describe("driver list page", () => {
     expect(server.calls("get", "/drivers")).toBe(1);
   });
 
-  it.each(roles)("links to the driver list from the home page for a %s", async (role) => {
+  it.each(roles)("links to the driver list from the side menu for a %s", async (role) => {
     start("/", { role });
 
     const link = await screen.findByRole("link", { name: "Vozači" });

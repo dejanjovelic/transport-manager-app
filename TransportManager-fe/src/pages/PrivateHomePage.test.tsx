@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import {
   AxiosError,
   AxiosHeaders,
@@ -96,12 +96,15 @@ describe("private home access check", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it("links to the voluntary password change", async () => {
+  it("contains no links and no sign-out button; they are in the side menu", async () => {
     api.defaults.adapter = serveAccessCheck({ status: 204 });
 
     renderApp("/");
 
-    expect(await screen.findByRole("link", { name: "Promeni lozinku" })).toHaveAttribute(
+    const page = (await screen.findByText("Dobro došli, Petar.")).closest("main")!;
+    expect(within(page).queryAllByRole("link")).toHaveLength(0);
+    expect(within(page).queryAllByRole("button")).toHaveLength(0);
+    expect(within(screen.getByRole("complementary")).getByRole("link", { name: "Promeni lozinku" })).toHaveAttribute(
       "href",
       "/lozinka",
     );

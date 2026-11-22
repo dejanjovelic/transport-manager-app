@@ -1,7 +1,10 @@
+import { LogOut } from "lucide-react";
 import { useRef, useState } from "react";
 import { useAuth } from "../context/AuthContextDefinition";
 
-export function SignOutButton() {
+/** `menu`: the side menu's entry look, with the sign-out icon. */
+export function SignOutButton({ variant }: { variant?: "menu" }) {
+  const menu = variant === "menu";
   const { signOut } = useAuth();
   const [isPending, setIsPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -26,10 +29,22 @@ export function SignOutButton() {
     }
   };
 
+  const label = isPending ? "Odjavljivanje..." : "Odjavi se";
+
   return (
-    <div className="sign-out">
-      <button type="button" className="secondary" onClick={handleClick} disabled={isPending}>
-        {isPending ? "Odjavljivanje..." : "Odjavi se"}
+    <div className={menu ? "side-menu__sign-out" : "sign-out"}>
+      <button
+        type="button"
+        className={menu ? "side-menu__entry" : "secondary"}
+        onClick={handleClick}
+        disabled={isPending}
+      >
+        {menu ? (
+          <>
+            <LogOut />
+            <span>{label}</span>
+          </>
+        ) : label}
       </button>
       {failed && (
         <div className="alert" role="alert">

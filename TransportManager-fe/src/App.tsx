@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { DialogLayerProvider } from "./components/DialogLayer";
 import { TemporaryPasswordProvider } from "./context/TemporaryPasswordContext";
+import { AppLayout } from "./layouts/AppLayout";
 import { DriversPage } from "./pages/DriversPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PasswordChangePage } from "./pages/PasswordChangePage";
@@ -18,11 +19,13 @@ export function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route element={<NormalSessionRoute />}>
-            <Route path="/" element={<PrivateHomePage />} />
-            <Route path="/lozinka" element={<PasswordChangePage />} />
-            <Route path="/vozaci" element={<DriversPage />} />
-            <Route element={<AdministratorRoute />}>
-              <Route path="/korisnici" element={<UsersPage />} />
+            <Route element={<AppLayout />}>
+              <Route path="/" element={<PrivateHomePage />} />
+              <Route path="/lozinka" element={<PasswordChangePage />} />
+              <Route path="/vozaci" element={<DriversPage />} />
+              <Route element={<AdministratorRoute />}>
+                <Route path="/korisnici" element={<UsersPage />} />
+              </Route>
             </Route>
           </Route>
           <Route element={<RestrictedSessionRoute />}>

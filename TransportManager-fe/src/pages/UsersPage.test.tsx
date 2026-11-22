@@ -374,7 +374,7 @@ describe("user list page", () => {
   });
 });
 
-describe("home page link to the user list", () => {
+describe("side-menu entry for the user list", () => {
   const originalAdapter = api.defaults.adapter;
 
   afterEach(() => {

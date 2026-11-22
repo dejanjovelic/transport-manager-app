@@ -1,0 +1,9 @@
+// The widest screen that uses the narrow layout. Must equal `narrowLayoutMaxWidthPx` in
+// `src/utils/narrowLayout.ts`; a test compares the two.
+$narrow-layout-max: 860px;
+
+@mixin narrow {
+  @media screen and (max-width: $narrow-layout-max) {
+    @content;
+  }
+}

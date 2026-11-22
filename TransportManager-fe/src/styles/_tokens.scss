@@ -1,0 +1,46 @@
+// The look of the UI mockup (docs/ui/maketa-korisnici.html): colours, corner radii, shadows,
+// and sizes shared by the whole application.
+
+$font-stack: "Inter", "Segoe UI", system-ui, sans-serif;
+
+$c-primary: #2563eb;
+$c-primary-hover: #1d4ed8;
+$c-primary-soft: #eff6ff;
+$c-primary-border: #bfdbfe;
+$c-bg: #f8fafc;
+$c-surface: #ffffff;
+$c-surface-muted: #f1f5f9;
+$c-border: #e2e8f0;
+$c-border-strong: #cbd5e1;
+$c-text: #0f172a;
+$c-text-2: #334155;
+$c-muted: #64748b;
+$c-faint: #94a3b8;
+$c-success: #047857;
+$c-success-soft: #ecfdf5;
+$c-success-border: #a7f3d0;
+$c-warn: #b45309;
+$c-warn-soft: #fffbeb;
+$c-warn-border: #fde68a;
+$c-danger: #be123c;
+$c-danger-strong: #e11d48;
+$c-danger-soft: #fff1f2;
+$c-danger-border: #fecdd3;
+$c-backdrop: rgba(15, 23, 42, 0.4);
+
+$radius-sm: 6px;
+$radius: 8px;
+$radius-lg: 12px;
+
+$shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+$shadow-lg: 0 10px 30px rgba(15, 23, 42, 0.15);
+$focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.15);
+
+$body-font-size: 14px;
+$input-font-size: 13px;
+// iOS Safari zooms the page when a field with smaller text is tapped.
+$input-font-size-narrow: 16px;
+
+$control-height: 34px;
+$sidebar-width: 240px;
+$header-height: 60px;
