@@ -8,6 +8,7 @@ import { App } from "../App";
 import { api } from "../api/api";
 import { createQueryClient } from "../api/queryClient";
 import type { CreateUserResponse, UserList } from "../api/users";
+import { expectDialogIcon } from "../test/dialogIcon";
 import { createSessionServer, reply } from "../test/sessionTestServer";
 import { AuthProvider } from "./AuthContext";
 
@@ -104,6 +105,12 @@ describe("one-time password dialog", { timeout: 20_000 }, () => {
 
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
+  });
+
+  it("shows the key-round icon circle above the title, hidden from screen readers", async () => {
+    const { dialog } = await showPassword();
+
+    expectDialogIcon(dialog, "key-round", "success");
   });
 
   it("shows the username and the password and closes only through its explicit button", async () => {

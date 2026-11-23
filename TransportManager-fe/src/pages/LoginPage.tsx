@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import type { ApiError, SignInRequest } from "../api/authentication";
+import { Brand } from "../components/Brand";
 import { useAuth } from "../context/AuthContextDefinition";
 import { readLoginNotice } from "../routes/loginNotices";
 
@@ -43,8 +44,7 @@ export function LoginPage() {
   return (
     <main className="auth-page">
       <section className="auth-card" aria-labelledby="login-title">
-        <div className="brand-mark" aria-hidden="true">TM</div>
-        <p className="eyebrow">TransportManager</p>
+        <Brand className="auth-card__brand" />
         <h1 id="login-title">Prijava</h1>
         <p className="intro">Unesite korisničko ime i lozinku za pristup aplikaciji.</p>
 

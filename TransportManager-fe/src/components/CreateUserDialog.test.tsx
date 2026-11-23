@@ -4,6 +4,7 @@ import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { CreateUserResponse, UserList, UserListItem } from "../api/users";
+import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
@@ -94,6 +95,14 @@ describe("create user dialog", { timeout: 20_000 }, () => {
 
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
+  });
+
+  it("shows the user-plus icon circle above the title, hidden from screen readers", async () => {
+    await start([]);
+
+    const dialog = await openDialog();
+
+    expectDialogIcon(dialog, "user-plus", "info");
   });
 
   it("shows the allowed username characters up front and sends the form with the anti-forgery header", async () => {

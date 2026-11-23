@@ -1,3 +1,4 @@
+import { Shield } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -160,7 +161,7 @@ export function ChangeUserRoleDialog({
         : "Neispravna uloga";
 
   return (
-    <Dialog title="Promena uloge korisnika" onEscape={close} className="user-dialog">
+    <Dialog title="Promena uloge korisnika" icon={Shield} tone="info" onEscape={close} className="user-dialog">
       {loadState === "loading" && loaded === null && <p>Učitavanje podataka korisnika...</p>}
       {loadState === "failed" && loaded === null && (
         <>

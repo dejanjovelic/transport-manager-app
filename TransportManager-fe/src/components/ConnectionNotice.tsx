@@ -1,3 +1,4 @@
+import { WifiOff } from "lucide-react";
 import { useCallback, useSyncExternalStore } from "react";
 import { useQueryClient, type Query } from "@tanstack/react-query";
 import { isConnectivityFailure } from "../api/requestFailure";
@@ -37,7 +38,10 @@ export function ConnectionNotice() {
   };
 
   return (
-    <div className="connection-notice" role="alert">
+    <div className="connection-notice notice-strip" role="alert">
+      <span className="notice-strip__icon" aria-hidden="true">
+        <WifiOff />
+      </span>
       <p>Veza sa serverom nije dostupna. Proverite vezu i pokušajte ponovo.</p>
       <button type="button" className="secondary" onClick={retry}>Pokušaj ponovo</button>
     </div>

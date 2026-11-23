@@ -1,3 +1,4 @@
+import { LockOpen } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { unlockUser, userQueryKeys, type UserListItem } from "../api/users";
@@ -48,7 +49,7 @@ export function UnlockUserDialog({ user, onClose }: { user: UserListItem; onClos
   const close = submitting ? undefined : onClose;
 
   return (
-    <Dialog title="Otključavanje korisnika" onEscape={close} className="user-dialog">
+    <Dialog title="Otključavanje korisnika" icon={LockOpen} tone="info" onEscape={close} className="user-dialog">
       <p>
         Da li želite da otključate nalog <strong>{user.username}</strong> ({user.firstName} {user.lastName})?
       </p>

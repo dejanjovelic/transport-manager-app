@@ -1,19 +1,31 @@
+import { WifiOff } from "lucide-react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { Brand } from "../components/Brand";
 import { SessionLifetimeMonitor } from "../components/SessionLifetimeMonitor";
 import { useAuth } from "../context/AuthContextDefinition";
 
+/** The start-up session screens, in the same centred card as sign-in. */
 function SessionStatus() {
   const { status, retryBootstrap } = useAuth();
 
-  if (status === "unreachable") {
-    return (
-      <div className="route-status connection-notice" role="alert">
-        <p>Veza sa serverom nije dostupna. Proverite vezu i pokušajte ponovo.</p>
-        <button type="button" className="secondary" onClick={retryBootstrap}>Pokušaj ponovo</button>
-      </div>
-    );
-  }
-  return <div className="route-status">Provera sesije...</div>;
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <Brand className="auth-card__brand" />
+        {status === "unreachable" ? (
+          <div className="notice-strip session-status" role="alert">
+            <span className="notice-strip__icon" aria-hidden="true">
+              <WifiOff />
+            </span>
+            <p>Veza sa serverom nije dostupna. Proverite vezu i pokušajte ponovo.</p>
+            <button type="button" className="secondary" onClick={retryBootstrap}>Pokušaj ponovo</button>
+          </div>
+        ) : (
+          <div className="session-status">Provera sesije...</div>
+        )}
+      </section>
+    </main>
+  );
 }
 
 export function NormalSessionRoute() {

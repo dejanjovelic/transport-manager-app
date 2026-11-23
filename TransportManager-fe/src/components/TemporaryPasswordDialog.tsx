@@ -1,3 +1,4 @@
+import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import type { IssuedTemporaryPassword } from "../context/TemporaryPasswordContextDefinition";
 import { Dialog } from "./Dialog";
@@ -27,7 +28,7 @@ export function TemporaryPasswordDialog({
   }
 
   return (
-    <Dialog title="Privremena lozinka" className="temporary-password-dialog">
+    <Dialog title="Privremena lozinka" icon={KeyRound} tone="success" className="temporary-password-dialog">
       <p>
         Lozinka se prikazuje samo jednom. Predajte je korisniku zajedno sa korisničkim imenom;
         pri prvoj prijavi mora je promeniti.

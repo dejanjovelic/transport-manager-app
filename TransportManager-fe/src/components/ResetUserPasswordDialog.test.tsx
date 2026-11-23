@@ -4,6 +4,7 @@ import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
+import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
@@ -101,6 +102,14 @@ describe("reset user password dialog", { timeout: 20_000 }, () => {
 
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
+  });
+
+  it("shows the key-round icon circle above the title, hidden from screen readers", async () => {
+    await start({});
+
+    const dialog = await openDialog();
+
+    expectDialogIcon(dialog, "key-round", "warn");
   });
 
   it("names the account, explains the new password and the sign-out, has no input, and focuses Otkaži", async () => {

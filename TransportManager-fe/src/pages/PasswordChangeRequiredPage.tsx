@@ -7,6 +7,7 @@ import {
   type MandatoryPasswordChangeRequest,
 } from "../api/authentication";
 import { isUnauthorized } from "../api/requestFailure";
+import { Brand } from "../components/Brand";
 import { SignOutButton } from "../components/SignOutButton";
 import { useAuth } from "../context/AuthContextDefinition";
 import {
@@ -64,6 +65,7 @@ export function PasswordChangeRequiredPage() {
   return (
     <main className="auth-page">
       <section className="auth-card" aria-labelledby="password-change-title">
+        <Brand className="auth-card__brand" />
         <p className="eyebrow">{session?.firstName} {session?.lastName}</p>
         <h1 id="password-change-title">Promena lozinke je obavezna</h1>
         <p className="intro">

@@ -1,3 +1,4 @@
+import { UserMinus } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { deactivateUser, userQueryKeys, type UserListItem } from "../api/users";
@@ -48,7 +49,7 @@ export function DeactivateUserDialog({ user, onClose }: { user: UserListItem; on
   const close = submitting ? undefined : onClose;
 
   return (
-    <Dialog title="Deaktivacija korisnika" onEscape={close} className="user-dialog">
+    <Dialog title="Deaktivacija korisnika" icon={UserMinus} tone="warn" onEscape={close} className="user-dialog">
       <p>
         Da li želite da deaktivirate nalog <strong>{user.username}</strong> ({user.firstName} {user.lastName})?
       </p>
@@ -67,7 +68,7 @@ export function DeactivateUserDialog({ user, onClose }: { user: UserListItem; on
         <button type="button" className="secondary" disabled={submitting} onClick={onClose}>
           Otkaži
         </button>
-        <button type="button" disabled={submitting} onClick={() => void confirm()}>
+        <button type="button" className="danger" disabled={submitting} onClick={() => void confirm()}>
           {submitting ? "Deaktivacija…" : "Deaktiviraj"}
         </button>
       </div>

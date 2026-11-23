@@ -1,3 +1,4 @@
+import { UserCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { reactivateUser, userQueryKeys, type UserListItem } from "../api/users";
@@ -57,7 +58,7 @@ export function ReactivateUserDialog({ user, onClose }: { user: UserListItem; on
   const close = submitting ? undefined : onClose;
 
   return (
-    <Dialog title="Ponovna aktivacija korisnika" onEscape={close} className="user-dialog">
+    <Dialog title="Ponovna aktivacija korisnika" icon={UserCheck} tone="success" onEscape={close} className="user-dialog">
       <p>
         Da li želite da ponovo aktivirate nalog <strong>{user.username}</strong> ({user.firstName} {user.lastName})?
       </p>

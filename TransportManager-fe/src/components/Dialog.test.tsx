@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { UserMinus } from "lucide-react";
 import { describe, expect, it } from "vitest";
+import { expectDialogIcon } from "../test/dialogIcon";
 import { Dialog } from "./Dialog";
 import { DialogLayerProvider, DialogUnderlay } from "./DialogLayer";
 
@@ -123,5 +125,55 @@ describe("dialog focus containment", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Zatvori" }));
     expect(underlay()).not.toHaveAttribute("inert");
+  });
+});
+
+describe("dialog icon", () => {
+  function IconHarness({ icon }: { icon: boolean }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <DialogLayerProvider>
+        <DialogUnderlay>
+          <button type="button" onClick={() => setOpen(true)}>Otvori</button>
+          {open && (
+            <Dialog title="Potvrda" icon={icon ? UserMinus : undefined} tone="warn">
+              <p>Tekst</p>
+              <button type="button">U redu</button>
+            </Dialog>
+          )}
+        </DialogUnderlay>
+      </DialogLayerProvider>
+    );
+  }
+
+  async function openWith(icon: boolean) {
+    const rendered = render(<IconHarness icon={icon} />);
+    await userEvent.click(screen.getByRole("button", { name: "Otvori" }));
+    return { ...rendered, dialog: screen.getByRole("dialog") };
+  }
+
+  it("draws the icon circle above the title, hidden from screen readers", async () => {
+    const { dialog } = await openWith(true);
+
+    expectDialogIcon(dialog, "user-minus", "warn");
+  });
+
+  it("leaves the accessible name, description, and first focus as without an icon", async () => {
+    const { dialog: plain, unmount } = await openWith(false);
+    const without = {
+      describedBy: plain.getAttribute("aria-describedby"),
+      focused: document.activeElement?.textContent,
+    };
+    expect(plain).toHaveAccessibleName("Potvrda");
+    expect(plain.querySelector(".dialog__icon")).toBeNull();
+    unmount();
+
+    const { dialog: withIcon } = await openWith(true);
+
+    expect(withIcon).toHaveAccessibleName("Potvrda");
+    expect(withIcon.getAttribute("aria-describedby")).toBe(without.describedBy);
+    expect(withIcon).toHaveAccessibleDescription("");
+    expect(document.activeElement?.textContent).toBe(without.focused);
+    expect(screen.getByRole("button", { name: "U redu" })).toHaveFocus();
   });
 });

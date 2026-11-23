@@ -1,3 +1,4 @@
+import { Clock, Hourglass, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from "react";
 import { useAuth } from "../context/AuthContextDefinition";
 import { sessionClock } from "../utils/sessionClock";
@@ -266,6 +267,9 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
           role="alertdialog"
           aria-labelledby="session-warning-title"
         >
+          <span className="dialog__icon dialog__icon--warn" aria-hidden="true">
+            <Clock />
+          </span>
           <h2 id="session-warning-title">Sesija uskoro ističe zbog neaktivnosti</h2>
           <p>
             Sesija će isteći za {formatCountdown(phase.remainingMs)}. Da biste nastavili rad,
@@ -288,6 +292,9 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
           role="alertdialog"
           aria-labelledby="session-warning-title"
         >
+          <span className="dialog__icon dialog__icon--warn" aria-hidden="true">
+            <Hourglass />
+          </span>
           <h2 id="session-warning-title">Sesija uskoro ističe</h2>
           <p>
             Najduže dozvoljeno trajanje sesije ističe za {formatCountdown(phase.remainingMs)}.
@@ -303,31 +310,36 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
       </div>
       {hidden && (
         <section className="session-check" role="alertdialog" aria-labelledby="session-check-title">
-          <h2 id="session-check-title">Provera sesije</h2>
-          {/* Until an automatic check fails or they are used up, the screen is "checking",
-              also on the commit before the first check at local zero starts. A loss that
-              waits for a password change stays "checking" until the change settles. */}
-          {sessionLossPending
-            || checkingSession
-            || !(connectionProblem || expiryCheckServerError || expiryChecksUsedUp) ? (
-            <p>Provera sesije...</p>
-          ) : (
-            <>
-              {connectionProblem && (
-                <p>
-                  Veza sa serverom nije dostupna, pa nije moguće proveriti da li je sesija i dalje
-                  važeća. Sadržaj je privremeno skriven, a nesačuvani podaci su zadržani.
-                </p>
-              )}
-              {expiryCheckServerError && (
-                <p>
-                  Server trenutno ne može da potvrdi da li je sesija i dalje važeća. Sadržaj je
-                  privremeno skriven, a nesačuvani podaci su zadržani.
-                </p>
-              )}
-              <button type="button" onClick={recheck}>Pokušaj ponovo</button>
-            </>
-          )}
+          <div className="session-check__card">
+            <span className="dialog__icon dialog__icon--info" aria-hidden="true">
+              <ShieldCheck />
+            </span>
+            <h2 id="session-check-title">Provera sesije</h2>
+            {/* Until an automatic check fails or they are used up, the screen is "checking",
+                also on the commit before the first check at local zero starts. A loss that
+                waits for a password change stays "checking" until the change settles. */}
+            {sessionLossPending
+              || checkingSession
+              || !(connectionProblem || expiryCheckServerError || expiryChecksUsedUp) ? (
+              <p>Provera sesije...</p>
+            ) : (
+              <>
+                {connectionProblem && (
+                  <p>
+                    Veza sa serverom nije dostupna, pa nije moguće proveriti da li je sesija i dalje
+                    važeća. Sadržaj je privremeno skriven, a nesačuvani podaci su zadržani.
+                  </p>
+                )}
+                {expiryCheckServerError && (
+                  <p>
+                    Server trenutno ne može da potvrdi da li je sesija i dalje važeća. Sadržaj je
+                    privremeno skriven, a nesačuvani podaci su zadržani.
+                  </p>
+                )}
+                <button type="button" onClick={recheck}>Pokušaj ponovo</button>
+              </>
+            )}
+          </div>
         </section>
       )}
     </>

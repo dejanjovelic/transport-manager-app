@@ -1,3 +1,4 @@
+import { UserPen } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
@@ -161,7 +162,7 @@ export function EditUserProfileDialog({ userId, onClose }: { userId: string; onC
   const close = isSubmitting ? undefined : onClose;
 
   return (
-    <Dialog title="Izmena podataka korisnika" onEscape={close} className="user-dialog">
+    <Dialog title="Izmena podataka korisnika" icon={UserPen} tone="info" onEscape={close} className="user-dialog">
       {loadState === "loading" && loaded === null && <p>Učitavanje podataka korisnika...</p>}
       {loadState === "failed" && loaded === null && (
         <>

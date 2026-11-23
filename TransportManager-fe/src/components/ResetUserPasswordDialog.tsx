@@ -1,3 +1,4 @@
+import { KeyRound } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { resetUserPassword, userQueryKeys, type UserListItem } from "../api/users";
@@ -57,7 +58,7 @@ export function ResetUserPasswordDialog({ user, onClose }: { user: UserListItem;
   const close = submitting ? undefined : onClose;
 
   return (
-    <Dialog title="Resetovanje lozinke" onEscape={close} className="user-dialog">
+    <Dialog title="Resetovanje lozinke" icon={KeyRound} tone="warn" onEscape={close} className="user-dialog">
       <p>
         Da li želite da resetujete lozinku naloga <strong>{user.username}</strong> ({user.firstName} {user.lastName})?
       </p>

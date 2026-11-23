@@ -44,22 +44,31 @@ textarea {
 .private-page > section {
   width: min(100%, 28rem);
   padding: 2rem;
-  border: 1px solid rgba(23, 50, 74, 0.1);
-  border-radius: 1.25rem;
-  background: rgba($surface, 0.96);
-  box-shadow: 0 1.5rem 4rem rgba(27, 55, 78, 0.14);
+  border: 1px solid $c-border;
+  border-radius: $radius-lg;
+  background: $c-surface;
+  box-shadow: $shadow-lg;
 }
 
-.brand-mark {
-  display: grid;
-  width: 3rem;
-  height: 3rem;
-  place-items: center;
-  border-radius: 0.9rem;
-  color: white;
-  background: $accent;
-  font-weight: 800;
-  letter-spacing: 0.06em;
+// Sign-in, the mandatory password change, and the start-up session screens: one centred card
+// with the brand on top, spanning the width on a narrow screen.
+.auth-card__brand {
+  margin-bottom: 1.5rem;
+}
+
+@include narrow {
+  .auth-page {
+    padding: 14px;
+  }
+
+  .auth-card {
+    width: 100%;
+    padding: 24px 18px;
+  }
+}
+
+.session-status {
+  color: $muted;
 }
 
 .eyebrow {
@@ -367,45 +376,136 @@ $tooltip-arrow: 0.45rem;
   font-size: 0.88rem;
 }
 
-.route-status {
-  padding: 2rem;
-  color: $muted;
-  text-align: center;
+// The mockup's confirmation-dialog look, shared by the centred dialogs, the session warnings,
+// and the session check: a rounded white card with a shadow, an icon circle above the title,
+// muted text, and buttons on the right at the bottom.
+%confirmation-card {
+  padding: 22px;
+  border-radius: $radius-lg;
+  background: $c-surface;
+  box-shadow: $shadow-lg;
+
+  h2 {
+    margin: 0;
+    color: $c-text;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+
+  // Only plain text: field errors, hints, and alerts keep their own look.
+  > p:not([class]) {
+    margin: 6px 0 0;
+    color: $c-muted;
+    font-size: 13px;
+    line-height: 1.5;
+  }
 }
 
-// The session UI stays above user-management dialogs (z-index 30) and usable while one is open.
+// Decorative; hidden from screen readers by the markup.
+.dialog__icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 12px;
+  place-items: center;
+  border-radius: 50%;
+
+  svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  &--info {
+    color: $c-primary-hover;
+    background: #dbeafe;
+  }
+
+  &--warn {
+    color: $c-warn;
+    background: #fef3c7;
+  }
+
+  &--success {
+    color: $c-success;
+    background: #d1fae5;
+  }
+}
+
+// The session UI stays above the dialogs (z-index 30) and usable while one is open. The
+// warnings stay at the top of the screen, so they never cover a centred dialog.
 .session-warning,
 .connection-notice {
   position: fixed;
   z-index: 40;
-  top: 1rem;
-  right: 1rem;
-  left: 1rem;
-  max-width: 32rem;
+  top: 16px;
+  right: 16px;
+  left: 16px;
+  max-width: 400px;
   margin: 0 auto;
-  padding: 1rem 1.25rem;
-  border-left: 4px solid $accent;
-  border-radius: 0.5rem;
-  background: $surface;
-  box-shadow: 0 0.75rem 2rem rgba(23, 50, 74, 0.18);
+}
 
-  h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1.05rem;
+.session-warning {
+  @extend %confirmation-card;
+
+  display: flex;
+  flex-direction: column;
+
+  .field-error {
+    margin-top: 8px;
+    color: $danger;
+  }
+
+  > button {
+    align-self: flex-end;
+    margin-top: 20px;
+  }
+}
+
+// The mockup's notice strip: a pale tinted strip with an icon, the text, and its action.
+.notice-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid $c-danger-border;
+  border-radius: $radius-lg;
+  color: $c-danger;
+  background: $c-danger-soft;
+
+  &__icon {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+
+    svg {
+      width: 18px;
+      height: 18px;
+    }
   }
 
   p {
-    margin: 0 0 0.75rem;
+    flex: 1 1 12rem;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.45;
+  }
+
+  button {
+    margin-top: 0;
+    margin-left: auto;
   }
 }
 
 .connection-notice {
-  border-left-color: $danger;
+  max-width: 480px;
+  box-shadow: $shadow-lg;
 }
 
 .session-warning + .connection-notice {
   top: auto;
-  bottom: 1rem;
+  bottom: 16px;
 }
 
 // Opaque and above every dialog, which it hides together with the content.
@@ -414,27 +514,24 @@ $tooltip-arrow: 0.45rem;
   z-index: 50;
   inset: 0;
   display: grid;
-  place-content: center;
-  gap: 0.75rem;
-  padding: 1.5rem;
-  text-align: center;
-  background: #f8fafb;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: $c-bg;
 
-  h2,
-  p {
-    max-width: 32rem;
-    margin: 0 auto;
+  &__card {
+    @extend %confirmation-card;
+
+    display: flex;
+    flex-direction: column;
+    width: min(100%, 400px);
+    border: 1px solid $c-border;
+
+    > button {
+      align-self: flex-end;
+      margin-top: 20px;
+    }
   }
-
-  button {
-    justify-self: center;
-  }
-}
-
-.route-status.connection-notice {
-  position: static;
-  margin: 2rem auto;
-  text-align: left;
 }
 
 @media (min-width: 48rem) {
@@ -600,21 +697,18 @@ $tooltip-arrow: 0.45rem;
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 1rem;
+  padding: 16px;
   overflow-y: auto;
-  background: rgba(23, 50, 74, 0.45);
+  background: $c-backdrop;
 }
 
 .dialog {
-  width: min(100%, 32rem);
-  padding: 1.5rem;
-  border-radius: 1rem;
-  background: $surface;
-  box-shadow: 0 1.5rem 4rem rgba(27, 55, 78, 0.3);
+  @extend %confirmation-card;
+
+  width: min(100%, 28rem);
 
   h2 {
-    margin: 0 0 0.75rem;
-    font-size: 1.25rem;
+    margin-bottom: 4px;
   }
 
   form {
@@ -634,8 +728,8 @@ $tooltip-arrow: 0.45rem;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0.75rem;
-  margin-top: 1rem;
+  gap: 8px;
+  margin-top: 20px;
 
   button {
     margin-top: 0;

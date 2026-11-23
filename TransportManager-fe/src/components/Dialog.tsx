@@ -1,10 +1,17 @@
+import type { LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDialogLayer } from "./DialogLayerDefinition";
 
+/** The colour of a dialog's icon circle, as in the mockup's confirmation dialog. */
+export type DialogTone = "info" | "warn" | "success";
+
 interface DialogProps {
   title: string;
   children: ReactNode;
+  /** Shown in a decorative circle above the title, hidden from screen readers. */
+  icon?: LucideIcon;
+  tone?: DialogTone;
   /**
    * Called on Escape. Without it the dialog can be closed only by its own buttons. A click
    * outside never closes a dialog.
@@ -31,7 +38,7 @@ function focusables(container: HTMLElement): HTMLElement[] {
  * the dialog's controls plus those of a visible session warning. While the session check hides
  * the content (and the dialog with it), the dialog handles no keys.
  */
-export function Dialog({ title, children, onEscape, className }: DialogProps) {
+export function Dialog({ title, children, icon: Icon, tone = "info", onEscape, className }: DialogProps) {
   const layer = useDialogLayer();
   const titleId = useId();
   const dialog = useRef<HTMLElement>(null);
@@ -125,6 +132,11 @@ export function Dialog({ title, children, onEscape, className }: DialogProps) {
         aria-labelledby={titleId}
         tabIndex={-1}
       >
+        {Icon && (
+          <span className={`dialog__icon dialog__icon--${tone}`} aria-hidden="true">
+            <Icon />
+          </span>
+        )}
         <h2 id={titleId}>{title}</h2>
         {children}
       </section>

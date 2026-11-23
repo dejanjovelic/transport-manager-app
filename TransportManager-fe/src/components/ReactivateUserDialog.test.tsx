@@ -4,6 +4,7 @@ import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
+import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
@@ -103,6 +104,14 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
 
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
+  });
+
+  it("shows the user-check icon circle above the title, hidden from screen readers", async () => {
+    await start({});
+
+    const dialog = await openDialog();
+
+    expectDialogIcon(dialog, "user-check", "success");
   });
 
   it("names the account, explains the new password, has no input, and focuses Otkaži", async () => {

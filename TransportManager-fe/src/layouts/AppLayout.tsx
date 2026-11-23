@@ -1,6 +1,7 @@
-import { ChevronRight, KeyRound, Menu, Truck } from "lucide-react";
+import { ChevronRight, KeyRound, Menu } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Brand } from "../components/Brand";
 import { SignOutButton } from "../components/SignOutButton";
 import { useAuth } from "../context/AuthContextDefinition";
 import { narrowLayoutMaxWidthPx } from "../utils/narrowLayout";
@@ -98,14 +99,7 @@ export function AppLayout() {
   return (
     <div className={menuOpen ? "app-layout app-layout--menu-open" : "app-layout"}>
       <aside ref={sideMenu} id={sideMenuId} className="side-menu">
-        <div className="brand side-menu__brand">
-          <span className="brand__logo" aria-hidden="true">
-            <Truck />
-          </span>
-          <span className="brand__name">
-            Transport<span>Manager</span>
-          </span>
-        </div>
+        <Brand className="side-menu__brand" />
 
         <nav className="side-menu__nav" aria-label="Meni">
           {groups.map((group, groupIndex) => {
