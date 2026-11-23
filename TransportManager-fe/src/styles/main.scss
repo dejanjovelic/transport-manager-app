@@ -51,7 +51,7 @@ textarea {
 }
 
 // Sign-in, the mandatory password change, and the start-up session screens: one centred card
-// with the brand on top, spanning the width on a narrow screen.
+// with the brand on top; on a narrow screen it keeps its normal width (at most 28rem).
 .auth-card__brand {
   margin-bottom: 1.5rem;
 }

@@ -6,7 +6,7 @@ Sign-in, the mandatory password change, the start-up session screens, the sessio
 
 ## What to build
 
-**Screens without the side menu.** `/login`, `/promena-lozinke`, and the start-up session screens (`Provera sesije...`, and `Veza sa serverom nije dostupna. Proverite vezu i pokušajte ponovo.` with `Pokušaj ponovo`) use one centred card in the mockup's style, with the mockup's brand on top (the blue square with the `truck` icon and `TransportManager`). On a narrow screen the card spans the width. `/promena-lozinke` shows no side menu.
+**Screens without the side menu.** `/login`, `/promena-lozinke`, and the start-up session screens (`Provera sesije...`, and `Veza sa serverom nije dostupna. Proverite vezu i pokušajte ponovo.` with `Pokušaj ponovo`) use one centred card in the mockup's style, with the mockup's brand on top (the blue square with the `truck` icon and `TransportManager`). On a narrow screen the card spans the width. (Superseded on 2026-11-23: the card keeps its normal width, at most 28rem; see `docs/DESIGN.md`.) `/promena-lozinke` shows no side menu.
 
 **Session warnings and notices.** The idle and absolute session warnings and the `Provera sesije` screen that hides the content take the look of the mockup's centred confirmation dialog. The connection notice takes the look of a mockup notice strip.
 
@@ -21,7 +21,7 @@ Only the look changes: every text, field, button, focus rule, Tab order, Escape 
 - The session warnings and the hiding `Provera sesije` screen use the centred-dialog look; their focus, Tab order, and Escape behavior are unchanged, also above an open dialog.
 - The connection notice uses the notice-strip look and keeps its text and `Pokušaj ponovo`.
 - Each listed centred dialog shows its icon circle, title, and right-aligned buttons; `Deaktiviraj`'s confirm button is red; the icons are hidden from screen readers.
-- On a narrow screen the sign-in card spans the width.
+- On a narrow screen the sign-in card spans the width. (Superseded on 2026-11-23: the card keeps its normal width, at most 28rem; see `docs/DESIGN.md`.)
 
 ## Affected boundaries
 
