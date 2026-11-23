@@ -18,6 +18,9 @@ const entryClassName = ({ isActive }: { isActive: boolean }) =>
  * The shared layout of every normal-session page: the side menu, the top bar with the page
  * trail, and the page itself. On a narrow screen the menu opens over the page from the top
  * bar's menu button; the page is inert meanwhile.
+ * Superseded on 2026-11-23: the brand moves to a full-width top bar, the trail moves into the
+ * content above the page title, and the narrow-screen menu opens below the top bar
+ * (docs/DESIGN.md, "Application frame").
  */
 export function AppLayout() {
   const { session } = useAuth();

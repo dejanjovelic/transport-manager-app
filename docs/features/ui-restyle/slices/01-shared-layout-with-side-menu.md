@@ -13,10 +13,10 @@ Every page of a normal session (`/`, `/lozinka`, `/vozaci`, `/korisnici`) appear
 - In the narrow layout (860 px or less), every input, select, and textarea has text of at least 16 px.
 
 **Layout and side menu.**
-- The layout has the mockup's brand (blue square with the `truck` icon and `TransportManager`), the side menu, the top bar with the page trail (for example `Administracija › Korisnici`), and the content area.
+- The layout has the mockup's brand (blue square with the `truck` icon and `TransportManager`), the side menu, the top bar with the page trail (for example `Administracija › Korisnici`), and the content area. (Superseded on 2026-11-23: the brand moves from the side menu to a full-width top bar, and the trail moves into the page content above the title; see `docs/DESIGN.md`, "Application frame".)
 - Menu entries, shown only for pages that exist and that the signed-in user may open: under `Glavni meni`, `Početna` and `Vozači` for every role; under `Administracija`, `Korisnici` for an administrator only (the heading appears only when it has an entry). The entry of the current page is highlighted. No disabled or "uskoro" entries.
 - The user box at the bottom of the menu shows the initials (decorative, hidden from screen readers), the full name, and the role label (`Administrator`, `Operater`, `Posmatrač`), followed by `Promeni lozinku` (to `/lozinka`) and `Odjavi se`, which keeps the existing sign-out behavior.
-- At 860 px or less, the menu is hidden and a menu button in the top bar opens it over the page with a dimmed backdrop. A tap on the backdrop, Escape, or choosing an entry closes it, and focus returns to the menu button.
+- At 860 px or less, the menu is hidden and a menu button in the top bar opens it over the page with a dimmed backdrop. A tap on the backdrop, Escape, or choosing an entry closes it, and focus returns to the menu button. (Superseded on 2026-11-23 in one respect: the menu opens below the top bar, which stays visible above the dimmed page; see `docs/DESIGN.md`, "Application frame".)
 - The `Skupi meni` button of the mockup is not built.
 
 **Home page.** `/` keeps the heading `Dobro došli, {first name}.`, the background access check, and its message `Privatni sadržaj trenutno nije dostupan.`. Its links to `Promeni lozinku`, `Vozači`, and `Korisnici` and its sign-out button are removed; the page shows nothing else.
@@ -30,7 +30,7 @@ The pages' own content keeps its current structure in this slice; only the share
 - The current page's entry is highlighted; every entry navigates to its page.
 - The user box shows the signed-in user's full name and role label; `Promeni lozinku` opens `/lozinka`; `Odjavi se` signs out as today.
 - The home page no longer contains the three links or a sign-out button, and still shows the welcome heading and the access-check message on failure.
-- At 860 px or less the menu opens from the menu button and closes on backdrop tap, Escape, or choosing an entry, with focus returning to the menu button.
+- At 860 px or less the menu opens from the menu button and closes on backdrop tap, Escape, or choosing an entry, with focus returning to the menu button. (Superseded on 2026-11-23 in one respect: the menu opens below the top bar, which stays visible; see `docs/DESIGN.md`, "Application frame".)
 - The production build requests no font, icon, or script from an external host; Serbian letters `č`, `ć`, `š`, `đ`, `ž` render in Inter.
 - The breakpoint test fails when the SCSS variable and the TypeScript constant differ.
 - In the narrow layout every input, select, and textarea has text of at least 16 px.
