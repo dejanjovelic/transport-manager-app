@@ -23,7 +23,9 @@ beforeAll(() => {
 });
 
 describe("centred card styles", () => {
-  it("lets the sign-in card span the width on a narrow screen", () => {
-    expect(narrowStyle(".auth-card")?.getPropertyValue("width")).toBe("100%");
+  it("keeps the sign-in card at its normal width on a narrow screen", () => {
+    const narrowCard = narrowStyle(".auth-card");
+    expect(narrowCard).toBeDefined();
+    expect(narrowCard?.getPropertyValue("width")).toBe("");
   });
 });
