@@ -27,6 +27,7 @@ This is not an implementation checklist.
 ## Blocked by
 
 - Slice 03 — Show the user list in the new look (shared page head, table look, and pager)
+- Slice 03a — Show the application frame: brand in the top bar, breadcrumbs above the title (breadcrumbs above the `/vozaci` page title)
 - Slice 09 — Show the user list as cards on a narrow screen (shared card list, hook, and test helper)
 
 ## Out of scope
