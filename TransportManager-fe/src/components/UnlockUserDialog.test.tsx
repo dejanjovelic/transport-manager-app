@@ -6,6 +6,7 @@ import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
+import { getUserRow } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
   rememberedOutcomeHint,
@@ -78,7 +79,7 @@ async function start({ saves = [] }: { saves?: Reply[] }) {
   return { server, bodies, headers, ...rendered };
 }
 
-const markoRow = () => screen.getByRole("row", { name: /^marko / });
+const markoRow = () => getUserRow("marko");
 
 async function openDialog() {
   await userEvent.click(within(markoRow()).getByRole("button", { name: "Otključaj" }));
@@ -215,7 +216,7 @@ describe("unlock user dialog", { timeout: 20_000 }, () => {
     expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
     // The row is not changed, because the outcome is unknown. The page behind the open dialog is
     // inert, so the row is found outside the accessibility tree.
-    const hiddenRow = screen.getByRole("row", { name: /^marko /, hidden: true });
+    const hiddenRow = getUserRow("marko", { hidden: true });
     expect(within(hiddenRow).getByText("Zaključan")).toBeInTheDocument();
     expect(server.calls("post", "/users/id-marko/unlock")).toBe(1);
     expect(server.calls("get", "/users")).toBe(listReads);

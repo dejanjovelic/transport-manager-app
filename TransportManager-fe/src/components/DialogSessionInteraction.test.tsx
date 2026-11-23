@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { CreateUserResponse, User, UserList, UserListItem } from "../api/users";
 import { renderApp } from "../test/renderApp";
+import { getUserRow } from "../test/userRows";
 import {
   createSessionServer,
   installTestClock,
@@ -97,14 +98,14 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
   /** Opens the dialog of the given kind and returns it, with a field typed where it has one. */
   async function openDialog(kind: DialogKind, user: ReturnType<typeof userEvent.setup>) {
     if (kind === "edit") {
-      const markoRow = screen.getByRole("row", { name: /^marko / });
+      const markoRow = getUserRow("marko");
       await user.click(within(markoRow).getByRole("button", { name: "Izmeni podatke" }));
       const edit = screen.getByRole("dialog", { name: dialogNames.edit });
       await user.type(await within(edit).findByLabelText("Ime"), "ja");
       return edit;
     }
     if (kind === "role") {
-      const markoRow = screen.getByRole("row", { name: /^marko / });
+      const markoRow = getUserRow("marko");
       await user.click(within(markoRow).getByRole("button", { name: "Promeni ulogu" }));
       const role = screen.getByRole("dialog", { name: dialogNames.role });
       await user.selectOptions(await within(role).findByLabelText("Uloga"), "Viewer");

@@ -6,6 +6,7 @@ import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
+import { getUserRow } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
   rememberedOutcomeHint,
@@ -85,7 +86,7 @@ async function start({ saves = [] }: { saves?: Reply[] }) {
   return { server, bodies, headers, ...rendered };
 }
 
-const jovanRow = () => screen.getByRole("row", { name: /^jovan / });
+const jovanRow = () => getUserRow("jovan");
 
 async function openDialog() {
   await userEvent.click(within(jovanRow()).getByRole("button", { name: "Resetuj lozinku" }));

@@ -1,0 +1,418 @@
+@use "tokens" as *;
+@use "breakpoints" as *;
+
+// The shared parts of a list page in the look of the UI mockup (docs/ui/maketa-korisnici.html):
+// the page head, the panel with the filter bar, the table, the empty state, and the pager.
+// Input and select text sizes are not set here, so the global rule (13 px, 16 px on a narrow
+// screen) applies to the filter bar as well.
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+
+  // The blocked button's wrapper is exactly the button, so its reason bubble is centred on it.
+  > .blocked-action,
+  > button {
+    margin-top: 0;
+  }
+}
+
+// The active-account line keeps one line of space while its count is unknown, so the panel
+// below it does not move during a read. Slice 04 replaces it with the card.
+.active-count {
+  min-height: 1lh;
+}
+
+.list-panel {
+  margin-top: 16px;
+  border: 1px solid $c-border;
+  border-radius: $radius-lg;
+  background: $c-surface;
+  box-shadow: $shadow-sm;
+
+  &__body > .alert,
+  &__status {
+    margin: 14px 16px;
+  }
+}
+
+// Side by side on a wide screen, wrapping when there is no room; one filter per row in the
+// narrow layout (see the end).
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid $c-border;
+
+  &__field {
+    flex: 0 1 12rem;
+    min-width: 0;
+  }
+
+  &__status {
+    flex: 0 0 auto;
+  }
+
+  &__search {
+    flex: 1 1 18rem;
+  }
+
+  &__label {
+    display: block;
+    margin: 0 0 4px;
+    color: $c-muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+}
+
+.status-switch {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: $radius;
+  background: $c-surface-muted;
+
+  &__option {
+    flex: 1;
+    height: 28px;
+    margin-top: 0;
+    padding: 0 12px;
+    border: 0;
+    border-radius: $radius-sm;
+    color: $c-muted;
+    background: transparent;
+    box-shadow: none;
+    font-size: 12px;
+    font-weight: 500;
+
+    &:where(:hover:not(:disabled):not([aria-pressed="true"])) {
+      color: $c-text;
+      background: transparent;
+    }
+
+    &[aria-pressed="true"] {
+      color: $c-text;
+      background: $c-surface;
+      box-shadow: $shadow-sm;
+      font-weight: 600;
+    }
+  }
+}
+
+.search-field {
+  display: flex;
+  gap: 6px;
+
+  &__box {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+
+    input {
+      padding-left: 32px;
+    }
+  }
+
+  &__icon {
+    position: absolute;
+    top: 50%;
+    left: 10px;
+    width: 16px;
+    height: 16px;
+    color: $c-faint;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  > button {
+    flex-shrink: 0;
+    margin-top: 0;
+  }
+}
+
+// Narrow screens scroll the table sideways instead of the whole page.
+.list-panel .table-scroll {
+  margin-top: 0;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 12px 16px;
+    border-bottom: 1px solid $c-border;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th {
+    padding-block: 10px;
+    color: $c-muted;
+    background: $c-bg;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  tbody tr:hover {
+    background: #fafcff;
+  }
+
+  &__actions {
+    text-align: right;
+
+    .blocked-action,
+    button {
+      margin: 3px 0 3px 6px;
+    }
+  }
+
+  // Inactive rows are muted.
+  .users-table__row--inactive td,
+  .users-table__row--inactive .person__name {
+    color: $c-muted;
+  }
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  &__initials {
+    display: grid;
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 600;
+
+    &--0 { color: #3730a3; background: #e0e7ff; }
+    &--1 { color: #166534; background: #dcfce7; }
+    &--2 { color: #92400e; background: #fef3c7; }
+    &--3 { color: #075985; background: #e0f2fe; }
+    &--4 { color: #6b21a8; background: #f3e8ff; }
+    &--5 { color: #9f1239; background: #ffe4e6; }
+  }
+
+  &__text {
+    min-width: 0;
+  }
+
+  &__name {
+    color: $c-text;
+    font-weight: 600;
+  }
+
+  &__username {
+    color: $c-muted;
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    font-size: 12px;
+  }
+}
+
+.contact {
+  font-size: 13px;
+  line-height: 1.5;
+
+  &__phone {
+    color: $c-muted;
+    font-size: 12px;
+  }
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid $c-border;
+  border-radius: $radius-sm;
+  color: $c-text-2;
+  background: $c-surface-muted;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  &--administrator {
+    border-color: #ddd6fe;
+    color: #6d28d9;
+    background: #f5f3ff;
+  }
+
+  &--operator {
+    border-color: $c-primary-border;
+    color: $c-primary-hover;
+    background: $c-primary-soft;
+  }
+
+  &--invalid {
+    border-color: $c-danger-border;
+    color: $c-danger;
+    background: $c-danger-soft;
+  }
+}
+
+// Two classes, so the pill wins over the older `user-flag` look that the inactive pill also carries.
+.data-table .status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  margin: 0;
+  padding: 0 9px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+
+  &::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  &--active {
+    border-color: $c-success-border;
+    color: $c-success;
+    background: $c-success-soft;
+  }
+
+  &--inactive {
+    border-color: $c-border;
+    color: $c-muted;
+    background: $c-surface-muted;
+  }
+}
+
+.row-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.row-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: $radius-sm;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+
+  svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  &--locked {
+    color: $c-danger;
+    background: $c-danger-soft;
+  }
+
+  &--password {
+    color: $c-warn;
+    background: $c-warn-soft;
+  }
+}
+
+.empty-state {
+  padding: 48px 16px;
+  text-align: center;
+
+  &__icon {
+    display: grid;
+    width: 46px;
+    height: 46px;
+    margin: 0 auto 10px;
+    place-items: center;
+    border-radius: $radius-lg;
+    color: $c-faint;
+    background: $c-surface-muted;
+
+    svg {
+      width: 22px;
+      height: 22px;
+    }
+  }
+
+  p {
+    margin: 0;
+    color: $c-text;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  color: $c-muted;
+  font-size: 12px;
+
+  strong {
+    color: $c-text;
+  }
+
+  .pagination {
+    gap: 6px;
+    margin-top: 0;
+
+    button {
+      height: 28px;
+      padding: 0 10px;
+      font-size: 12px;
+    }
+  }
+}
+
+@include narrow {
+  .filter-bar {
+    padding: 12px;
+  }
+
+  .filter-bar__field {
+    flex-basis: 100%;
+  }
+
+  // The status switch spans the full width; its three buttons share it equally.
+  .status-switch {
+    width: 100%;
+  }
+
+  .pager {
+    justify-content: center;
+    text-align: center;
+  }
+}

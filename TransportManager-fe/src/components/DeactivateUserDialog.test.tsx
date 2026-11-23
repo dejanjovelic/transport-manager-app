@@ -6,6 +6,7 @@ import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
+import { getUserRow } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
   rememberedOutcomeHint,
@@ -78,7 +79,7 @@ async function start({ saves = [] }: { saves?: Reply[] }) {
   return { server, bodies, headers, ...rendered };
 }
 
-const markoRow = () => screen.getByRole("row", { name: /^marko / });
+const markoRow = () => getUserRow("marko");
 
 async function openDialog() {
   await userEvent.click(within(markoRow()).getByRole("button", { name: "Deaktiviraj" }));

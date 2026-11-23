@@ -4,15 +4,12 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { Brand } from "../components/Brand";
 import { SignOutButton } from "../components/SignOutButton";
 import { useAuth } from "../context/AuthContextDefinition";
+import { initials } from "../utils/initials";
 import { narrowLayoutMaxWidthPx } from "../utils/narrowLayout";
 import { roleLabel } from "../utils/roleLabels";
 import { menuGroupsFor, pageTrail, passwordChangeEntry } from "./menuEntries";
 
 const sideMenuId = "side-menu";
-
-function initials(firstName: string | undefined, lastName: string | undefined): string {
-  return `${firstName?.charAt(0) ?? ""}${lastName?.charAt(0) ?? ""}`.toUpperCase();
-}
 
 const entryClassName = ({ isActive }: { isActive: boolean }) =>
   isActive ? "side-menu__entry side-menu__entry--active" : "side-menu__entry";

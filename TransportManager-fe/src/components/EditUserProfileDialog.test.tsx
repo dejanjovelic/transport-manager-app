@@ -6,6 +6,7 @@ import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
+import { getUserRow } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import { rememberedOutcomeHint, unknownOutcomeMessage, unknownOutcomePasswordNote } from "../utils/userWriteFailure";
 
@@ -75,9 +76,9 @@ async function start({ reads = [{ status: 200, data: account() }], saves = [] }:
   return { server, bodies, headers, ...rendered };
 }
 
-const markoRow = () => screen.getByRole("row", { name: /^marko / });
+const markoRow = () => getUserRow("marko");
 // While a dialog is open, the page underneath is aria-hidden, so role queries must include it.
-const hiddenMarkoRow = () => screen.getByRole("row", { name: /^marko /, hidden: true });
+const hiddenMarkoRow = () => getUserRow("marko", { hidden: true });
 
 /** Opens the dialog and waits until the fresh read has filled the form. */
 async function openDialog() {

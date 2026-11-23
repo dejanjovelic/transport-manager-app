@@ -1,14 +1,18 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
+import { Eye, KeyRound, Lock, PencilLine, Shield, TriangleAlert, UserPlus } from "lucide-react";
 import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
 import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
 import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
-import { Pagination } from "../components/Pagination";
+import { EmptyState } from "../components/EmptyState";
+import { ListPager } from "../components/ListPager";
 import { ReactivateUserDialog } from "../components/ReactivateUserDialog";
 import { ResetUserPasswordDialog } from "../components/ResetUserPasswordDialog";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
+import { SearchField } from "../components/SearchField";
+import { StatusSwitch } from "../components/StatusSwitch";
 import { UnlockUserDialog } from "../components/UnlockUserDialog";
 import {
   getUsers,
@@ -21,6 +25,8 @@ import {
 } from "../api/users";
 import { isConnectivityFailure, isForbidden, isUnauthorized } from "../api/requestFailure";
 import { useAuth } from "../context/AuthContextDefinition";
+import { initials } from "../utils/initials";
+import { useHeldHeight } from "../utils/useHeldHeight";
 import { roleLabels } from "../utils/roleLabels";
 
 /** The LAN edition permits at most this many active accounts; the API enforces it. */
@@ -28,12 +34,6 @@ const maxActiveAccounts = 6;
 
 const createLimitExplanation =
   "Novi nalog nije moguće napraviti jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
-
-const statusOptions: { value: UserStatusFilter; label: string }[] = [
-  { value: "active", label: "Aktivni" },
-  { value: "inactive", label: "Neaktivni" },
-  { value: "all", label: "Svi" },
-];
 
 const sortOptions: { value: UserSort; label: string }[] = [
   { value: "lastName", label: "Prezime" },
@@ -72,24 +72,20 @@ function UserFilters({ filters, onChange }: { filters: Filters; onChange: (filte
 
   return (
     <form
-      className="user-filters"
+      className="filter-bar"
       role="search"
       onSubmit={handleSubmit(() => apply({}))}
     >
-      <div className="user-filters__field">
-        <label htmlFor="user-status">Status</label>
-        <select
-          id="user-status"
+      <div className="filter-bar__field filter-bar__status">
+        <span className="filter-bar__label" id="user-status-label">Status</span>
+        <StatusSwitch
           value={filters.status}
-          onChange={(event) => apply({ status: event.target.value as UserStatusFilter })}
-        >
-          {statusOptions.map((option) => (
-            <option key={option.value} value={option.value}>{option.label}</option>
-          ))}
-        </select>
+          labelId="user-status-label"
+          onChange={(status: UserStatusFilter) => apply({ status })}
+        />
       </div>
-      <div className="user-filters__field">
-        <label htmlFor="user-role">Uloga</label>
+      <div className="filter-bar__field">
+        <label htmlFor="user-role" className="filter-bar__label">Uloga</label>
         <select
           id="user-role"
           value={filters.role}
@@ -101,8 +97,8 @@ function UserFilters({ filters, onChange }: { filters: Filters; onChange: (filte
           ))}
         </select>
       </div>
-      <div className="user-filters__field">
-        <label htmlFor="user-sort">Sortiranje</label>
+      <div className="filter-bar__field">
+        <label htmlFor="user-sort" className="filter-bar__label">Sortiranje</label>
         <select
           id="user-sort"
           value={filters.sort}
@@ -113,28 +109,56 @@ function UserFilters({ filters, onChange }: { filters: Filters; onChange: (filte
           ))}
         </select>
       </div>
-      <div className="user-filters__field user-filters__search">
-        <label htmlFor="user-search">Pretraga</label>
-        <div className="user-filters__search-row">
-          <input
-            id="user-search"
-            type="search"
-            placeholder="Korisničko ime, ime ili prezime"
-            {...register("search")}
-          />
-          <button type="submit">Pretraži</button>
-        </div>
-      </div>
+      <SearchField
+        id="user-search"
+        placeholder="Korisničko ime, ime ili prezime"
+        registration={register("search")}
+      />
     </form>
   );
 }
 
+const roleIcons = { Administrator: Shield, Operator: PencilLine, Viewer: Eye } as const;
+
 function RoleCell({ role }: { role: UserListItem["role"] }) {
   // No role or several roles: the account needs a role change.
   if (role === null) {
-    return <span className="user-flag user-flag--warning">Neispravna uloga</span>;
+    return (
+      <span className="role-badge role-badge--invalid">
+        <TriangleAlert aria-hidden="true" />
+        Neispravna uloga
+      </span>
+    );
   }
-  return <>{role in roleLabels ? roleLabels[role as UserRoleFilter] : role}</>;
+  if (!(role in roleLabels)) {
+    return <span className="role-badge">{role}</span>;
+  }
+  const knownRole = role as UserRoleFilter;
+  const Icon = roleIcons[knownRole];
+  return (
+    <span className={`role-badge role-badge--${knownRole.toLowerCase()}`}>
+      <Icon aria-hidden="true" />
+      {roleLabels[knownRole]}
+    </span>
+  );
+}
+
+/** The decorative initials take one of a few colours, chosen from the name, as in the mockup. */
+const initialsTones = 6;
+
+function PersonCell({ user }: { user: UserListItem }) {
+  const tone = (user.firstName.length + user.lastName.length) % initialsTones;
+  return (
+    <div className="person">
+      <span className={`person__initials person__initials--${tone}`} aria-hidden="true">
+        {initials(user.firstName, user.lastName)}
+      </span>
+      <div className="person__text">
+        <div className="person__name">{user.firstName} {user.lastName}</div>
+        <div className="person__username">{user.username}</div>
+      </div>
+    </div>
+  );
 }
 
 /** The reason a deactivated account's edit or role action is blocked; the API rejects both with the same text. */
@@ -199,19 +223,32 @@ function UserRow({
         : notLockedUnlockExplanation;
   return (
     <tr className={user.isActive ? undefined : "users-table__row--inactive"}>
-      <td>{user.username}</td>
-      <td>{user.firstName} {user.lastName}</td>
+      <td><PersonCell user={user} /></td>
       <td><RoleCell role={user.role} /></td>
       <td>
-        {user.isActive ? "Aktivan" : <span className="user-flag user-flag--inactive">Neaktivan</span>}
+        {user.isActive ? (
+          <span className="status-pill status-pill--active">Aktivan</span>
+        ) : (
+          <span className="status-pill status-pill--inactive user-flag user-flag--inactive">Neaktivan</span>
+        )}
+        {(user.isLockedOut || user.mustChangePassword) && (
+          <div className="row-flags">
+            {user.isLockedOut && (
+              <span className="row-flag row-flag--locked"><Lock aria-hidden="true" />Zaključan</span>
+            )}
+            {user.mustChangePassword && (
+              <span className="row-flag row-flag--password"><KeyRound aria-hidden="true" />Čeka promenu lozinke</span>
+            )}
+          </div>
+        )}
       </td>
-      <td>{user.email}</td>
-      <td>{user.phoneNumber}</td>
       <td>
-        {user.isLockedOut && <span className="user-flag">Zaključan</span>}
-        {user.mustChangePassword && <span className="user-flag">Čeka promenu lozinke</span>}
+        <div className="contact">
+          <div>{user.email}</div>
+          <div className="contact__phone">{user.phoneNumber}</div>
+        </div>
       </td>
-      <td className="users-table__actions">
+      <td className="data-table__actions">
         <RuleBlockedButton
           className="secondary"
           blockedReason={user.isActive ? null : inactiveEditExplanation}
@@ -306,6 +343,9 @@ export function UsersPage() {
     setPage(1);
   }
   const list = users.data;
+  // While a new read has no answer yet, the list area keeps its height, so the panel does not
+  // shrink and grow again; a failure or the new list releases it.
+  const listBody = useHeldHeight<HTMLDivElement>(users.isPending);
   const activeAccountCount = list ? Number(list.activeAccountCount) : 0;
   const totalPages = list ? Number(list.totalPages) : 0;
   // The count can exceed the limit (after --recover-admin), so "reached" means at or above it.
@@ -314,9 +354,8 @@ export function UsersPage() {
   return (
     <main className="private-page users-page">
       <section>
-        <p className="eyebrow">TransportManager</p>
-        <h1>Korisnici</h1>
-        <div className="user-actions">
+        <div className="page-head">
+          <h1>Korisnici</h1>
           {/* Until the list arrives the count is unknown, so the action waits for the server. */}
           <RuleBlockedButton
             disabled={!list}
@@ -325,6 +364,7 @@ export function UsersPage() {
             tooltipSide="end"
             onClick={() => setCreating(true)}
           >
+            <UserPlus aria-hidden="true" />
             Novi korisnik
           </RuleBlockedButton>
         </div>
@@ -356,53 +396,66 @@ export function UsersPage() {
         {unlocking !== null && (
           <UnlockUserDialog key={unlocking.id} user={unlocking} onClose={() => setUnlocking(null)} />
         )}
-        <UserFilters filters={filters} onChange={changeFilters} />
-        {users.isPending && <p>Učitavanje korisnika...</p>}
-        {users.isError && <ListFailure error={users.error} />}
-        {list && (
-          <>
-            <p>Aktivnih naloga: {activeAccountCount}</p>
-            {activeAccountCount > maxActiveAccounts && (
-              <p className="alert" role="alert">
-                Aktivno je {activeAccountCount} naloga, a dozvoljeno je najviše {maxActiveAccounts}. Broj
-                aktivnih naloga može se smanjiti samo deaktivacijom.
-              </p>
-            )}
-            <div className="table-scroll">
-              <table className="users-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Korisničko ime</th>
-                    <th scope="col">Ime i prezime</th>
-                    <th scope="col">Uloga</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">E-pošta</th>
-                    <th scope="col">Telefon</th>
-                    <th scope="col">Oznake</th>
-                    <th scope="col">Radnje</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.items.map((user) => (
-                    <UserRow
-                      key={user.id}
-                      user={user}
-                      isOwn={user.username === ownUsername}
-                      limitReached={limitReached}
-                      onEdit={setEditingId}
-                      onChangeRole={setChangingRoleId}
-                      onDeactivate={setDeactivating}
-                      onReactivate={setReactivating}
-                      onResetPassword={setResettingPassword}
-                      onUnlock={setUnlocking}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
-          </>
+        {/* The line keeps its space while a read loads, so the filter bar below does not move;
+            it stays empty until the server gives the count. */}
+        <p className="active-count">{list && `Aktivnih naloga: ${activeAccountCount}`}</p>
+        {list && activeAccountCount > maxActiveAccounts && (
+          <p className="alert" role="alert">
+            Aktivno je {activeAccountCount} naloga, a dozvoljeno je najviše {maxActiveAccounts}. Broj
+            aktivnih naloga može se smanjiti samo deaktivacijom.
+          </p>
         )}
+        <div className="list-panel">
+          <UserFilters filters={filters} onChange={changeFilters} />
+          <div className="list-panel__body" ref={listBody}>
+            {users.isPending && <p className="list-panel__status">Učitavanje korisnika...</p>}
+            {users.isError && <ListFailure error={users.error} />}
+            {list && (
+              <>
+                {list.items.length === 0 ? (
+                  <EmptyState text="Nema korisnika za prikaz." />
+                ) : (
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Korisnik</th>
+                          <th scope="col">Uloga</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Kontakt</th>
+                          <th scope="col" className="data-table__actions">Radnje</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {list.items.map((user) => (
+                          <UserRow
+                            key={user.id}
+                            user={user}
+                            isOwn={user.username === ownUsername}
+                            limitReached={limitReached}
+                            onEdit={setEditingId}
+                            onChangeRole={setChangingRoleId}
+                            onDeactivate={setDeactivating}
+                            onReactivate={setReactivating}
+                            onResetPassword={setResettingPassword}
+                            onUnlock={setUnlocking}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <ListPager
+                  page={page}
+                  totalPages={totalPages}
+                  shownCount={list.items.length}
+                  totalCount={Number(list.totalCount)}
+                  onPageChange={setPage}
+                />
+              </>
+            )}
+          </div>
+        </div>
       </section>
     </main>
   );

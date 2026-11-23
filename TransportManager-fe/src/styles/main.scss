@@ -1,6 +1,7 @@
 @use "tokens" as *;
 @use "breakpoints" as *;
 @use "layout";
+@use "lists";
 
 // Names used by the existing rules, now taken from the mockup's look.
 $ink: $c-text;
@@ -555,46 +556,6 @@ $tooltip-arrow: 0.45rem;
   min-width: 0;
 }
 
-// Mobile first: one control per row; wider screens put the selects side by side.
-.user-filters {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.75rem;
-  margin-top: 1rem;
-
-  label {
-    display: block;
-    margin: 0 0 0.3rem;
-  }
-
-  &__field {
-    min-width: 0;
-  }
-
-  &__search-row {
-    display: flex;
-    gap: 0.5rem;
-
-    input {
-      min-width: 0;
-    }
-
-    button {
-      margin-top: 0;
-      flex-shrink: 0;
-    }
-  }
-}
-
-@media (min-width: 48rem) {
-  .user-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-
-    &__search {
-      grid-column: 1 / -1;
-    }
-  }
-}
-
 // Narrow screens scroll the table sideways instead of the whole page.
 .table-scroll {
   overflow-x: auto;
@@ -671,15 +632,6 @@ $tooltip-arrow: 0.45rem;
 .dialog-underlay,
 .dialog-layer {
   display: contents;
-}
-
-.user-actions {
-  margin-top: 1rem;
-
-  button,
-  .blocked-action {
-    margin-top: 0;
-  }
 }
 
 .field-hint {

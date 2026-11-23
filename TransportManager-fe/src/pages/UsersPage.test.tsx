@@ -1,17 +1,23 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { UserList, UserListItem } from "../api/users";
 import { loginNotices } from "../routes/loginNotices";
 import { renderApp } from "../test/renderApp";
+import { findUserRow, getUserRow } from "../test/userRows";
 import { defaultLifetime } from "../test/sessionFixtures";
 import { createSessionServer, reply, testUser, type Reply } from "../test/sessionTestServer";
 
 const forbiddenMessage = "Nemate pravo pristupa ovoj stranici.";
 const unavailableMessage = "Lista korisnika trenutno nije dostupna.";
 const warningText = /Aktivno je \d+ naloga, a dozvoljeno je najviše 6\./;
+
+/** A button of the `Status` switch. */
+function statusButton(label: "Aktivni" | "Neaktivni" | "Svi") {
+  return within(screen.getByRole("group", { name: "Status" })).getByRole("button", { name: label });
+}
 
 /**
  * A button blocked by a rule stays focusable (`aria-disabled`, not `disabled`), its reason is
@@ -113,39 +119,65 @@ describe("user list page", () => {
 
     const table = await screen.findByRole("table");
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
-      "Korisničko ime",
-      "Ime i prezime",
+      "Korisnik",
       "Uloga",
       "Status",
-      "E-pošta",
-      "Telefon",
-      "Oznake",
+      "Kontakt",
       "Radnje",
     ]);
+    // Each cell's text as a screen reader gets it: the decorative initials are left out, and the
+    // parts of a grouped cell (name and username; status and flags; email and phone) are listed.
     const cells = (username: string) =>
-      within(screen.getByRole("row", { name: new RegExp(`^${username} `) }))
+      within(getUserRow(username))
         .getAllByRole("cell")
-        .map((cell) => cell.textContent);
-    // The session's own row (administrator) also explains why its role cannot be changed, why its
-    // password cannot be reset, why it cannot be unlocked, and why it cannot be deactivated here.
-    // An account that is not locked explains why the unlock is blocked; a locked one does not.
-    const actions = "Izmeni podatkePromeni uloguResetuj lozinkuOtključajNalog nije zaključan.Deaktiviraj";
-    expect(cells("administrator")).toEqual([
-      "administrator", "Petar Petrović", "Administrator", "Aktivan", "petar@example.com", "011 123 456", "",
+        .map((cell) =>
+          Array.from(cell.querySelectorAll(".person__name, .person__username, .status-pill, .row-flag, .contact > div"))
+            .map((part) => part.textContent)
+            .concat(cell.querySelector(".role-badge")?.textContent ?? []),
+        );
+    expect(cells("administrator").slice(0, 4)).toEqual([
+      ["Petar Petrović", "administrator"],
+      ["Administrator"],
+      ["Aktivan"],
+      ["petar@example.com", "011 123 456"],
+    ]);
+    expect(cells("operater").slice(0, 4)).toEqual([["Ana Anić", "operater"], ["Operater"], ["Aktivan", "Zaključan"], ["", ""]]);
+    expect(cells("posmatrac").slice(0, 4)).toEqual([
+      ["Đorđe Đorđević", "posmatrac"],
+      ["Posmatrač"],
+      ["Aktivan", "Čeka promenu lozinke"],
+      ["", ""],
+    ]);
+    expect(cells("bezuloge").slice(0, 4)).toEqual([
+      ["Nikola Nikolić", "bezuloge"],
+      ["Neispravna uloga"],
+      ["Aktivan"],
+      ["", ""],
+    ]);
+
+    // The decorative initials are shown but hidden from screen readers, so the row's name starts
+    // with the full name.
+    const initials = getUserRow("administrator").querySelector(".person__initials");
+    expect(initials).toHaveTextContent("PP");
+    expect(initials).toHaveAttribute("aria-hidden", "true");
+    expect(getUserRow("administrator")).toHaveAccessibleName(/^Petar Petrović administrator Administrator Aktivan /);
+
+    // The row actions are unchanged. The session's own row (administrator) also explains why its
+    // role cannot be changed, why its password cannot be reset, why it cannot be unlocked, and why
+    // it cannot be deactivated here. An account that is not locked explains why the unlock is
+    // blocked; a locked one does not.
+    const actions = (username: string) => within(getUserRow(username)).getAllByRole("cell")[4].textContent;
+    const otherActions = "Izmeni podatkePromeni uloguResetuj lozinkuOtključajNalog nije zaključan.Deaktiviraj";
+    expect(actions("administrator")).toBe(
       "Izmeni podatkePromeni uloguUlogu vašeg naloga može da promeni drugi administrator."
         + "Resetuj lozinkuLozinku vašeg naloga može da resetuje drugi administrator. "
         + "Svoju lozinku menjate preko veze Promeni lozinku."
         + "OtključajVaš nalog može da otključa drugi administrator."
         + "DeaktivirajVaš nalog može da deaktivira drugi administrator.",
-    ]);
-    expect(cells("operater")).toEqual([
-      "operater", "Ana Anić", "Operater", "Aktivan", "", "", "Zaključan",
-      "Izmeni podatkePromeni uloguResetuj lozinkuOtključajDeaktiviraj",
-    ]);
-    expect(cells("posmatrac")).toEqual([
-      "posmatrac", "Đorđe Đorđević", "Posmatrač", "Aktivan", "", "", "Čeka promenu lozinke", actions,
-    ]);
-    expect(cells("bezuloge")).toEqual(["bezuloge", "Nikola Nikolić", "Neispravna uloga", "Aktivan", "", "", "", actions]);
+    );
+    expect(actions("operater")).toBe("Izmeni podatkePromeni uloguResetuj lozinkuOtključajDeaktiviraj");
+    expect(actions("posmatrac")).toBe(otherActions);
+    expect(actions("bezuloge")).toBe(otherActions);
   });
 
   it("shows the active-account count without a warning at six active accounts", async () => {
@@ -251,8 +283,9 @@ describe("user list page", () => {
     expect(await screen.findByRole("table")).toBeInTheDocument();
     const optionLabels = (label: string) =>
       within(screen.getByLabelText(label)).getAllByRole("option").map((option) => option.textContent);
-    expect(optionLabels("Status")).toEqual(["Aktivni", "Neaktivni", "Svi"]);
-    expect(screen.getByLabelText("Status")).toHaveValue("active");
+    const status = screen.getByRole("group", { name: "Status" });
+    expect(within(status).getAllByRole("button").map((button) => button.textContent)).toEqual(["Aktivni", "Neaktivni", "Svi"]);
+    expect(within(status).getByRole("button", { name: "Aktivni" })).toHaveAttribute("aria-pressed", "true");
     expect(optionLabels("Uloga")).toEqual(["Sve uloge", "Administrator", "Operater", "Posmatrač"]);
     expect(screen.getByLabelText("Uloga")).toHaveValue("");
     expect(optionLabels("Sortiranje")).toEqual(["Prezime", "Ime", "Korisničko ime"]);
@@ -282,7 +315,7 @@ describe("user list page", () => {
     await user.click(screen.getByRole("button", { name: "Sledeća" }));
     await waitFor(() => expect(last()).toEqual({ page: 2, status: "active", sort: "lastName" }));
 
-    await user.selectOptions(screen.getByLabelText("Status"), "Neaktivni");
+    await user.click(statusButton("Neaktivni"));
     await waitFor(() => expect(last()).toEqual({ page: 1, status: "inactive", sort: "lastName" }));
 
     await user.click(await screen.findByRole("button", { name: "Sledeća" }));
@@ -304,7 +337,7 @@ describe("user list page", () => {
 
     await user.click(await screen.findByRole("button", { name: "Sledeća" }));
     await waitFor(() => expect(last()).toMatchObject({ page: 2, search: "šar" }));
-    await user.selectOptions(screen.getByLabelText("Status"), "Svi");
+    await user.click(statusButton("Svi"));
     await waitFor(() =>
       expect(last()).toEqual({ page: 1, status: "all", role: "Operator", sort: "firstName", search: "šar" }),
     );
@@ -332,7 +365,7 @@ describe("user list page", () => {
     await user.type(screen.getByLabelText("Pretraga"), "  šar ");
     expect(requests).toHaveLength(1);
 
-    await user.selectOptions(screen.getByLabelText("Status"), "Svi");
+    await user.click(statusButton("Svi"));
     await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "lastName", search: "šar" }));
 
     await user.clear(screen.getByLabelText("Pretraga"));
@@ -358,8 +391,8 @@ describe("user list page", () => {
       }),
     });
 
-    const inactiveRow = await screen.findByRole("row", { name: /^neaktivan / });
-    const activeRow = screen.getByRole("row", { name: /^aktivan / });
+    const inactiveRow = await findUserRow("neaktivan");
+    const activeRow = getUserRow("aktivan");
     expect(inactiveRow).toHaveClass("users-table__row--inactive");
     expect(within(inactiveRow).getByText("Neaktivan")).toHaveClass("user-flag", "user-flag--inactive");
     expect(activeRow).not.toHaveClass("users-table__row--inactive");
@@ -371,6 +404,257 @@ describe("user list page", () => {
 
     expect(await screen.findByRole("table")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "Stranice" })).not.toBeInTheDocument());
+  });
+});
+
+describe("user list in the new look", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  /** Records the query parameters of every list read and answers each with one row named after it. */
+  function startRecording() {
+    const requests: Record<string, unknown>[] = [];
+    const started = start("/korisnici", {
+      users: (config) => {
+        requests.push({ ...(config.params as Record<string, unknown>) });
+        return {
+          status: 200,
+          data: list([row({ username: `korisnik-${requests.length}` })], { totalCount: 26, totalPages: 2 }),
+        };
+      },
+    });
+    return { ...started, requests };
+  }
+
+  it("shows the title and Novi korisnik with its icon in the page head, without the TransportManager line", async () => {
+    start("/korisnici");
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Korisnici" });
+    const head = heading.closest(".page-head")!;
+    expect(head).not.toBeNull();
+    const create = within(head as HTMLElement).getByRole("button", { name: "Novi korisnik" });
+    expect(create.querySelector("svg.lucide-user-plus")).toHaveAttribute("aria-hidden", "true");
+    expect(document.querySelector(".users-page .eyebrow")).toBeNull();
+  });
+
+  it("offers the status switch as a group of pressed-state buttons that Tab reaches one by one", async () => {
+    startRecording();
+    await screen.findByText("korisnik-1");
+
+    expect(screen.getByRole("group", { name: "Status" })).toBeInTheDocument();
+    expect(statusButton("Aktivni")).toHaveAttribute("aria-pressed", "true");
+    expect(statusButton("Neaktivni")).toHaveAttribute("aria-pressed", "false");
+    expect(statusButton("Svi")).toHaveAttribute("aria-pressed", "false");
+    // The visible label above the switch names the group.
+    expect(screen.getByText("Status", { selector: ".filter-bar__label" })).toBeVisible();
+
+    statusButton("Aktivni").focus();
+    await userEvent.tab();
+    expect(statusButton("Neaktivni")).toHaveFocus();
+    await userEvent.tab();
+    expect(statusButton("Svi")).toHaveFocus();
+  });
+
+  it("applies a newly selected status at once with the current search text and page 1", async () => {
+    const { requests } = startRecording();
+    const user = userEvent.setup();
+    const last = () => requests.at(-1);
+
+    expect(await screen.findByText("korisnik-1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sledeća" }));
+    await waitFor(() => expect(last()).toEqual({ page: 2, status: "active", sort: "lastName" }));
+    // Typed, not submitted: the switch takes it along, trimmed.
+    await user.type(screen.getByLabelText("Pretraga"), " šar ");
+
+    await user.click(statusButton("Neaktivni"));
+
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "inactive", sort: "lastName", search: "šar" }));
+    expect(statusButton("Neaktivni")).toHaveAttribute("aria-pressed", "true");
+    expect(statusButton("Aktivni")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("sends no request when the already selected status button is clicked", async () => {
+    const { requests } = startRecording();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("korisnik-1")).toBeInTheDocument();
+    // On page 2 with typed text, applying the selected value again would read page 1 with the
+    // text, so a wrong request could not hide behind the cache.
+    await user.click(screen.getByRole("button", { name: "Sledeća" }));
+    expect(await screen.findByText("korisnik-2")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Pretraga"), "šar");
+
+    await user.click(statusButton("Aktivni"));
+
+    // The next real change is the next request, so a request from the click above would show
+    // up between the two.
+    await user.click(statusButton("Svi"));
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests).toEqual([
+      { page: 1, status: "active", sort: "lastName" },
+      { page: 2, status: "active", sort: "lastName" },
+      { page: 1, status: "all", sort: "lastName", search: "šar" },
+    ]);
+  });
+
+  it.each([
+    [500, "Lista korisnika trenutno nije dostupna."],
+    [403, "Nemate pravo pristupa ovoj stranici."],
+  ])(
+    "never shows the previous list under a newly selected status whose read fails with %i",
+    async (status, message) => {
+      const { server } = start("/korisnici", {
+        users: () => ({ status: 200, data: list([row({ username: "aktivni-korisnik" })]) }),
+      });
+      expect(await screen.findByText("aktivni-korisnik")).toBeInTheDocument();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.on("get /users", async (config) => {
+        await held;
+        return reply(config, { status });
+      });
+
+      await userEvent.click(statusButton("Neaktivni"));
+
+      // The new value shows at once, and the previous list is gone while the read waits.
+      expect(statusButton("Neaktivni")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("Učitavanje korisnika...")).toBeInTheDocument();
+      expect(screen.queryByText("aktivni-korisnik")).not.toBeInTheDocument();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+      release();
+
+      expect(await screen.findByText(message)).toHaveAttribute("role", "alert");
+      expect(statusButton("Neaktivni")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByText("aktivni-korisnik")).not.toBeInTheDocument();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(screen.queryByText("Učitavanje korisnika...")).not.toBeInTheDocument();
+    },
+  );
+
+  describe("while a new status loads", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      ["a list", { status: 200, data: list([row({ username: "neaktivni-korisnik", isActive: false })]) }, "neaktivni-korisnik"],
+      ["a 500", { status: 500 }, unavailableMessage],
+      ["a 403", { status: 403 }, forbiddenMessage],
+    ] as [string, Reply, string][])(
+      "keeps the count line's place and the list area's height without old rows, then releases the height on %s",
+      async (_answer, answer, shownAfter) => {
+        // jsdom has no layout, so the list area reports a fixed measured height.
+        vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+          return this.classList.contains("list-panel__body") ? 320 : 0;
+        });
+        const { server } = start("/korisnici", {
+          users: () => ({ status: 200, data: list([row({ username: "aktivni-korisnik" })]) }),
+        });
+        expect(await screen.findByText("aktivni-korisnik")).toBeInTheDocument();
+        const countLine = document.querySelector(".active-count")!;
+        const listBody = document.querySelector<HTMLElement>(".list-panel .list-panel__body")!;
+        expect(countLine).toHaveTextContent("Aktivnih naloga: 1");
+        expect(listBody.style.minHeight).toBe("");
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        server.on("get /users", async (config) => {
+          await held;
+          return reply(config, answer);
+        });
+
+        await userEvent.click(statusButton("Neaktivni"));
+
+        // The count line stays in place but shows no old count; the list area keeps its height
+        // and holds only the loading line.
+        expect(document.querySelector(".active-count")).toBe(countLine);
+        expect(countLine).toBeEmptyDOMElement();
+        expect(document.querySelector(".list-panel .list-panel__body")).toBe(listBody);
+        expect(listBody.style.minHeight).toBe("320px");
+        expect(listBody).toHaveTextContent(/^Učitavanje korisnika\.\.\.$/);
+        expect(screen.queryByText("aktivni-korisnik")).not.toBeInTheDocument();
+        expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+        release();
+
+        expect(await within(listBody).findByText(shownAfter)).toBeInTheDocument();
+        expect(listBody.style.minHeight).toBe("");
+        expect(screen.queryByText("Učitavanje korisnika...")).not.toBeInTheDocument();
+      },
+    );
+  });
+
+  it("keeps every filter's visible label and plain sort options without a Sortiraj: prefix", async () => {
+    start("/korisnici");
+    await screen.findByRole("table");
+
+    const labels = Array.from(document.querySelectorAll(".filter-bar .filter-bar__label")).map((label) => label.textContent);
+    expect(labels).toEqual(["Status", "Uloga", "Sortiranje", "Pretraga"]);
+    const sortOptions = within(screen.getByLabelText("Sortiranje")).getAllByRole("option").map((option) => option.textContent);
+    expect(sortOptions).toEqual(["Prezime", "Ime", "Korisničko ime"]);
+    for (const option of sortOptions) {
+      expect(option).not.toMatch(/sortiraj/i);
+    }
+    expect(within(screen.getByLabelText("Uloga")).getAllByRole("option")[0]).toHaveTextContent(/^Sve uloge$/);
+  });
+
+  it("puts the labelled search field with its magnifier and search key inside the search landmark", async () => {
+    start("/korisnici");
+    await screen.findByRole("table");
+
+    const landmark = screen.getByRole("search");
+    const field = within(landmark).getByRole("textbox", { name: "Pretraga" });
+    expect(field).toBe(screen.getByLabelText("Pretraga"));
+    expect(field).toHaveAttribute("enterkeyhint", "search");
+    // A plain text field: browsers show no built-in clear ✕ that could empty it without searching.
+    expect(field).toHaveAttribute("type", "text");
+    const icon = field.parentElement!.querySelector("svg.lucide-search");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(within(landmark).getByRole("button", { name: "Pretraži" })).toHaveAttribute("type", "submit");
+  });
+
+  it("shows the empty-list text in the empty-state look, without a reset button, and the pager line", async () => {
+    start("/korisnici", { users: () => ({ status: 200, data: list([]) }) });
+
+    const text = await screen.findByText("Nema korisnika za prikaz.");
+    const box = text.closest(".empty-state")!;
+    expect(box).not.toBeNull();
+    expect(box.querySelector(".empty-state__icon")).toHaveAttribute("aria-hidden", "true");
+    expect(box.querySelector("svg.lucide-search-x")).not.toBeNull();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Poništi filtere" })).not.toBeInTheDocument();
+    expect(document.querySelector(".pager__summary")).toHaveTextContent(/^Prikazano 0 od 0$/);
+    expect(screen.queryByRole("navigation", { name: "Stranice" })).not.toBeInTheDocument();
+  });
+
+  it("shows how many rows this page has out of all results next to the page buttons", async () => {
+    start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list([row({ username: "prvi" }), row({ username: "drugi" })], { totalCount: 27, totalPages: 2 }),
+      }),
+    });
+
+    await screen.findByText("prvi");
+    const pager = document.querySelector(".pager")!;
+    expect(pager.querySelector(".pager__summary")).toHaveTextContent(/^Prikazano 2 od 27$/);
+    expect(within(pager as HTMLElement).getByRole("navigation", { name: "Stranice" })).toHaveTextContent("Strana 1 od 2");
+  });
+
+  it("shows the pager line without page buttons when everything fits on one page", async () => {
+    start("/korisnici");
+
+    await screen.findByRole("table");
+    expect(document.querySelector(".pager__summary")).toHaveTextContent(/^Prikazano 1 od 1$/);
+    expect(screen.queryByRole("navigation", { name: "Stranice" })).not.toBeInTheDocument();
   });
 });
 
@@ -448,7 +732,7 @@ describe("edit action on the user list", () => {
   });
 
   const editButton = (username: string) =>
-    within(screen.getByRole("row", { name: new RegExp(`^${username} `) })).getByRole("button", {
+    within(getUserRow(username)).getByRole("button", {
       name: "Izmeni podatke",
     });
 
@@ -493,7 +777,7 @@ describe("role action on the user list", () => {
   });
 
   const roleButton = (username: string) =>
-    within(screen.getByRole("row", { name: new RegExp(`^${username} `) })).getByRole("button", {
+    within(getUserRow(username)).getByRole("button", {
       name: "Promeni ulogu",
     });
 
@@ -541,7 +825,7 @@ describe("role action on the user list", () => {
     });
 
     await screen.findByRole("table");
-    const ownRow = within(screen.getByRole("row", { name: /^administrator / }));
+    const ownRow = within(getUserRow("administrator"));
     ownRow.getByRole("button", { name: "Izmeni podatke" }).focus();
     await userEvent.tab();
     const button = roleButton("administrator");
@@ -598,7 +882,7 @@ describe("deactivate action on the user list", () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  const rowActions = (username: string) => within(screen.getByRole("row", { name: new RegExp(`^${username} `) }));
+  const rowActions = (username: string) => within(getUserRow(username));
   const deactivateButton = (username: string) => rowActions(username).getByRole("button", { name: "Deaktiviraj" });
 
   it("is enabled without an explanation for another active account of any role", async () => {
@@ -686,7 +970,7 @@ describe("reactivate action on the user list", () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  const rowActions = (username: string) => within(screen.getByRole("row", { name: new RegExp(`^${username} `) }));
+  const rowActions = (username: string) => within(getUserRow(username));
   const reactivateButton = (username: string) => rowActions(username).getByRole("button", { name: "Ponovo aktiviraj" });
 
   function startWithCount(activeAccountCount: number) {
@@ -763,7 +1047,7 @@ describe("password reset action on the user list", () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  const rowActions = (username: string) => within(screen.getByRole("row", { name: new RegExp(`^${username} `) }));
+  const rowActions = (username: string) => within(getUserRow(username));
   const resetButton = (username: string) => rowActions(username).getByRole("button", { name: "Resetuj lozinku" });
 
   it("is enabled without an explanation for another active account of any role, locked or not", async () => {
@@ -849,7 +1133,7 @@ describe("unlock action on the user list", () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  const rowActions = (username: string) => within(screen.getByRole("row", { name: new RegExp(`^${username} `) }));
+  const rowActions = (username: string) => within(getUserRow(username));
   const unlockButton = (username: string) => rowActions(username).getByRole("button", { name: "Otključaj" });
 
   it("is enabled without an explanation for another active locked account of any role", async () => {
