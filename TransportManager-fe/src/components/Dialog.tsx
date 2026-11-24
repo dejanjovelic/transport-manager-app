@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { focusables, nextInCycle } from "../utils/focusables";
 import { useDialogLayer } from "./DialogLayerDefinition";
 
 /** The colour of a dialog's icon circle, as in the mockup's confirmation dialog. */
@@ -18,18 +19,6 @@ interface DialogProps {
    */
   onEscape?: () => void;
   className?: string;
-}
-
-const focusableSelector = "a[href], button, input, select, textarea, [tabindex]";
-
-/** The controls inside `container` that Tab can reach, in document order. */
-function focusables(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(focusableSelector)).filter(
-    (element) =>
-      element.tabIndex >= 0
-      && !(element as HTMLButtonElement).disabled
-      && !(element instanceof HTMLInputElement && element.type === "hidden"),
-  );
 }
 
 /**
@@ -108,11 +97,7 @@ export function Dialog({ title, children, icon: Icon, tone = "info", onEscape, c
         element.focus();
         return;
       }
-      const index = cycle.indexOf(document.activeElement as HTMLElement);
-      const next = event.shiftKey
-        ? cycle[index <= 0 ? cycle.length - 1 : index - 1]
-        : cycle[index === -1 || index === cycle.length - 1 ? 0 : index + 1];
-      next.focus();
+      nextInCycle(cycle, document.activeElement, event.shiftKey).focus();
     };
     element.addEventListener("focusin", onFocusIn);
     document.addEventListener("keydown", onKeyDown);

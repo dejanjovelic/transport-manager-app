@@ -2,7 +2,7 @@
 
 ## Goal
 
-Every normal-session page (`/`, `/lozinka`, `/vozaci`, `/korisnici`) shows a full-width top bar with the menu button `☰` and the brand, and the breadcrumbs (the page trail, for example `Administracija › Korisnici`) directly above the page title instead of in the top bar. No page inside the shared layout shows the small `TransportManager` line above its title. This slice follows Slice 03 and is run before the remaining restyle slices, because it changes the frame and the place above the title that every page uses.
+Every normal-session page (`/`, `/lozinka`, `/vozaci`, `/korisnici`) shows a full-width top bar with the menu button `☰` and the brand, and the breadcrumbs (the page trail, for example `Administracija › Korisnici`) directly above the page title instead of in the top bar (Superseded on 2026-11-24 by the user's decision: no page inside the shared layout shows breadcrumbs, neither above the title nor in the top bar; see `docs/DESIGN.md`, "Application frame".). No page inside the shared layout shows the small `TransportManager` line above its title. This slice follows Slice 03 and is run before the remaining restyle slices, because it changes the frame and the place above the title that every page uses.
 
 ## What to build
 
@@ -10,7 +10,7 @@ Every normal-session page (`/`, `/lozinka`, `/vozaci`, `/korisnici`) shows a ful
 
 **Brand link.** The brand in the top bar is a link to `/`. Its accessible name is exactly `TransportManager – Početna stranica` (with an en dash). On a narrow screen Tab reaches it right after `☰`; on a wide screen, where `☰` is hidden, it is the first item in the top bar. The brand on the screens without the side menu (sign-in, the mandatory password change, and the start-up session screens) stays plain text, not a link.
 
-**Breadcrumbs.** Shown in the page content directly above the page title on every page inside the shared layout, and no longer in the top bar. Their parts stay as today: the page's menu group, if any, then the page's own label (`/lozinka` shows only `Promeni lozinku`). They are not links, as today.
+**Breadcrumbs.** Shown in the page content directly above the page title on every page inside the shared layout, and no longer in the top bar. Their parts stay as today: the page's menu group, if any, then the page's own label (`/lozinka` shows only `Promeni lozinku`). They are not links, as today. (Superseded on 2026-11-24 by the user's decision: no page inside the shared layout shows breadcrumbs, neither above the title nor in the top bar; see `docs/DESIGN.md`, "Application frame".)
 
 **No `TransportManager` line.** The small `TransportManager` line above the title is removed from `/` and `/vozaci` (`/korisnici` already has none). The brand in the top bar is the only place the name appears.
 
@@ -29,7 +29,7 @@ Every normal-session page (`/`, `/lozinka`, `/vozaci`, `/korisnici`) shows a ful
 - The brand link points to `/` and has the accessible name `TransportManager – Početna stranica`; following it from another page opens the home page.
 - On a narrow screen, Tab from `☰` moves to the brand link. On a wide screen `☰` is hidden and the brand link is the first focusable item in the top bar.
 - On sign-in, the mandatory password change, and the start-up session screens, the brand is plain text, not a link.
-- On each of the four pages, the breadcrumbs appear directly above the page title with the same parts as today (for example `Administracija › Korisnici`; `Promeni lozinku` alone on `/lozinka`), and the top bar contains no breadcrumbs.
+- On each of the four pages, the breadcrumbs appear directly above the page title with the same parts as today (for example `Administracija › Korisnici`; `Promeni lozinku` alone on `/lozinka`), and the top bar contains no breadcrumbs. (Superseded on 2026-11-24 by the user's decision: instead, on each of the four pages nothing is shown above the page title, and neither the page nor the top bar shows breadcrumbs; see `docs/DESIGN.md`, "Application frame".)
 - `/` and `/vozaci` show no `TransportManager` line above the title; no page inside the shared layout shows one.
 - With the narrow-screen menu open: the top bar is not inert and the page below it is; a tap on `☰` closes the menu and focus is on `☰`; following the brand link opens `/` and closes the menu; Escape, a backdrop tap, and choosing an entry close the menu with focus on `☰`.
 - With the narrow-screen menu open, Tab and Shift+Tab cycle only through `☰`, the brand link, the menu entries, and the user box, never into the dimmed page.
@@ -54,13 +54,14 @@ This is not an implementation checklist.
 
 - Shortening the breadcrumbs for deeper paths (deferred in `docs/DESIGN.md`, "Application frame").
 - Making the breadcrumb parts links.
+- (Both items above no longer apply since 2026-11-24: the breadcrumbs were removed, and the deferred matter was dropped from `docs/DESIGN.md`.)
 - Any other restyle of `/` and `/vozaci`; the driver list's new look is Slice 10.
 - Changes to the menu entries, their visibility, or the user box.
 - The look of the screens without the side menu (Slice 02).
 
 ## Verification
 
-- Frontend tests for: the brand link in the top bar (target, accessible name, Tab order on narrow and wide screens), no brand in the side menu, plain-text brand on the screens without the side menu, breadcrumbs directly above the title on each page and absent from the top bar, no `TransportManager` line on `/` and `/vozaci`, and the narrow-screen menu rules (top bar usable, page inert, `☰` toggle with focus return, brand link closes the menu, Tab cycle with and without a session warning, Escape in the warning).
+- Frontend tests for: the brand link in the top bar (target, accessible name, Tab order on narrow and wide screens), no brand in the side menu, plain-text brand on the screens without the side menu, breadcrumbs directly above the title on each page and absent from the top bar (since 2026-11-24: no breadcrumbs on any page and nothing above the title), no `TransportManager` line on `/` and `/vozaci`, and the narrow-screen menu rules (top bar usable, page inert, `☰` toggle with focus return, brand link closes the menu, Tab cycle with and without a session warning, Escape in the warning).
 - Manual check in a browser at 860 px or less: the menu opens below the top bar and the backdrop starts below it.
 - Manual check at 320 px width (browser device emulation): `☰` and the whole brand fit on one line without clipping or horizontal scrolling.
 - Run `npm run build`, `npm run lint`, and `npm test`.

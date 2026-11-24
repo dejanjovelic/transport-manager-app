@@ -18,7 +18,6 @@ export function PrivateHomePage() {
   return (
     <main className="private-page">
       <section>
-        <p className="eyebrow">TransportManager</p>
         <h1>Dobro došli, {session?.firstName}.</h1>
         {access.isPending && <p>Provera pristupa...</p>}
         {/* A 401 is a confirmed session loss, handled centrally, not an access problem. */}

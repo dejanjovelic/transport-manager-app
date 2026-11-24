@@ -24,6 +24,11 @@ function expectBrandAndNoSideMenu() {
   const brand = document.querySelector(".auth-card > .brand:first-child");
   expect(brand).not.toBeNull();
   expect(brand).toHaveTextContent("TransportManager");
+  // Plain text, not the top bar's home link.
+  expect(brand!.tagName).toBe("DIV");
+  expect(brand!.closest("a")).toBeNull();
+  expect(brand!.querySelector("a")).toBeNull();
+  expect(screen.queryByRole("link", { name: /TransportManager/, hidden: true })).not.toBeInTheDocument();
   expect(brand!.querySelector(".brand__logo")).toHaveAttribute("aria-hidden", "true");
   expect(brand!.querySelector(".brand__logo svg.lucide-truck")).not.toBeNull();
   expect(screen.queryByRole("navigation", { name: "Meni", hidden: true })).not.toBeInTheDocument();

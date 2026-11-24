@@ -1,11 +1,17 @@
 @use "tokens" as *;
 @use "breakpoints" as *;
 
-// The shared layout of every normal-session page: side menu, top bar, and content.
-// The window scrolls the page; the side menu and the top bar stay in place.
+// The shared layout of every normal-session page: the full-width top bar, and below it the side
+// menu and the content. The window scrolls the page; the top bar and the side menu stay in place.
 .app-layout {
   display: flex;
+  flex-direction: column;
   min-height: 100vh;
+}
+
+.app-layout__workspace {
+  display: flex;
+  flex: 1;
 }
 
 .brand {
@@ -43,21 +49,14 @@
 .side-menu {
   position: sticky;
   z-index: 20;
-  top: 0;
+  top: $header-height;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   width: $sidebar-width;
-  height: 100vh;
+  height: calc(100vh - #{$header-height});
   border-right: 1px solid $c-border;
   background: $c-surface;
-
-  &__brand {
-    flex-shrink: 0;
-    height: $header-height;
-    padding: 0 16px;
-    border-bottom: 1px solid $c-border;
-  }
 
   &__nav {
     flex: 1;
@@ -194,16 +193,17 @@
   min-width: 0;
 }
 
+// Above the narrow-screen menu and its backdrop, below the dialogs (z-index 30), which dim it.
 .top-bar {
   position: sticky;
-  z-index: 10;
+  z-index: 26;
   top: 0;
   display: flex;
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
   height: $header-height;
-  padding: 0 24px;
+  padding: 0 20px 0 16px;
   border-bottom: 1px solid $c-border;
   background: $c-surface;
 
@@ -212,23 +212,13 @@
     margin-top: 0;
   }
 
-  &__trail {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    color: $c-muted;
-    font-size: 12px;
+  &__brand {
+    border-radius: $radius;
+    text-decoration: none;
 
-    strong {
-      color: $c-text;
-      font-weight: 500;
-    }
-
-    svg {
-      flex-shrink: 0;
-      width: 14px;
-      height: 14px;
+    &:focus-visible {
+      outline: 2px solid $c-primary;
+      outline-offset: 2px;
     }
   }
 }
@@ -264,15 +254,21 @@
   }
 }
 
+// /lozinka keeps its centred card. Its full-screen height would add the top bar and the content
+// padding to the window height and make the page scroll, so it gets only the space left for it.
+.app-layout .auth-page {
+  min-height: calc(100vh - #{$header-height + 48px});
+}
+
 @include narrow {
-  // Off the screen and out of the Tab order until the menu button opens it over the page.
-  // Superseded on 2026-11-23: the menu opens below the top bar, which stays visible above the
-  // dimmed page (docs/DESIGN.md, "Application frame").
+  // Off the screen and out of the Tab order until the menu button opens it below the top bar,
+  // which stays visible above the dimmed page.
   .side-menu {
     position: fixed;
     z-index: 25;
+    top: $header-height;
     left: 0;
-    height: 100%;
+    height: calc(100% - #{$header-height});
     box-shadow: $shadow-lg;
     transform: translateX(-100%);
     visibility: hidden;
@@ -293,13 +289,16 @@
   .app-layout__backdrop {
     position: fixed;
     z-index: 24;
-    inset: 0;
+    top: $header-height;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: block;
     background: $c-backdrop;
   }
 
   .top-bar {
-    padding: 0 14px;
+    padding: 0 12px;
 
     &__menu-button {
       display: inline-flex;
@@ -308,6 +307,10 @@
 
   .app-layout__content {
     padding: 16px 14px 24px;
+  }
+
+  .app-layout .auth-page {
+    min-height: calc(100vh - #{$header-height + 40px});
   }
 
   .app-layout .private-page > section {

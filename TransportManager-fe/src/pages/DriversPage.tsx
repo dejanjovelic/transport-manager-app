@@ -37,7 +37,6 @@ export function DriversPage() {
   return (
     <main className="private-page users-page">
       <section>
-        <p className="eyebrow">TransportManager</p>
         <h1>Vozači</h1>
         {drivers.isPending && <p>Učitavanje vozača...</p>}
         {drivers.isError && <ListFailure error={drivers.error} />}

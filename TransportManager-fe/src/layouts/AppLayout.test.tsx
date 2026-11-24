@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router-dom";
@@ -10,6 +10,7 @@ import { AuthProvider } from "../context/AuthContext";
 import { renderApp } from "../test/renderApp";
 import { defaultLifetime } from "../test/sessionFixtures";
 import { createSessionServer, installTestClock, reply, testUser } from "../test/sessionTestServer";
+import { focusables } from "../utils/focusables";
 
 const emptyList = { items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 0 };
 
@@ -38,7 +39,8 @@ function start(route: string, options: { role?: string; requiresPasswordChange?:
 const sideMenu = () => screen.getByRole("complementary");
 const menuNavigation = () => screen.getByRole("navigation", { name: "Meni" });
 const menuButton = () => screen.getByRole("button", { name: "Meni" });
-const trail = () => document.querySelector(".top-bar__trail") as HTMLElement;
+const topBar = () => screen.getByRole("banner");
+const brandLink = () => screen.getByRole("link", { name: "TransportManager – Početna stranica" });
 
 describe("shared layout with the side menu", () => {
   const originalAdapter = api.defaults.adapter;
@@ -52,13 +54,59 @@ describe("shared layout with the side menu", () => {
     ["/lozinka", "Promena lozinke"],
     ["/vozaci", "Vozači"],
     ["/korisnici", "Korisnici"],
-  ])("shows %s inside the layout", async (route, heading) => {
+  ])("shows %s inside the layout, with the menu button and the brand link in the top bar", async (route, heading) => {
     start(route);
 
     expect(await screen.findByRole("heading", { name: heading, level: 1 })).toBeInTheDocument();
     expect(menuNavigation()).toBeInTheDocument();
-    expect(menuButton()).toBeInTheDocument();
-    expect(within(sideMenu()).getByText("Manager")).toBeInTheDocument();
+    expect(within(topBar()).getByRole("button", { name: "Meni" })).toBe(menuButton());
+    const brand = within(topBar()).getByRole("link", { name: "TransportManager – Početna stranica" });
+    expect(brand).toHaveAttribute("href", "/");
+    expect(brand).toHaveTextContent("TransportManager");
+    expect(brand.querySelector(".brand__logo")).toHaveAttribute("aria-hidden", "true");
+    expect(sideMenu()).not.toHaveTextContent("TransportManager");
+    expect(sideMenu().querySelector(".brand")).toBeNull();
+  });
+
+  it.each([
+    ["/", "Dobro došli, Petar."],
+    ["/lozinka", "Promena lozinke"],
+    ["/vozaci", "Vozači"],
+    ["/korisnici", "Korisnici"],
+  ])("shows nothing above the title of %s: no breadcrumbs and no TransportManager line", async (route, heading) => {
+    start(route);
+
+    const title = await screen.findByRole("heading", { name: heading, level: 1 });
+    // On /korisnici the title shares its head with Novi korisnik.
+    const titleBlock = title.closest(".page-head") ?? title;
+    expect(titleBlock.previousElementSibling).toBeNull();
+    const page = title.closest("main")!;
+    expect(page).not.toHaveTextContent("TransportManager");
+    expect(page.querySelector(".eyebrow")).toBeNull();
+  });
+
+  it("opens the home page from the brand link", async () => {
+    const user = userEvent.setup();
+    start("/vozaci");
+    await screen.findByRole("heading", { name: "Vozači", level: 1 });
+
+    await user.click(brandLink());
+
+    expect(await screen.findByRole("heading", { name: "Dobro došli, Petar.", level: 1 })).toBeInTheDocument();
+  });
+
+  it("moves Tab from the menu button to the brand link, the first item after it in the top bar", async () => {
+    const user = userEvent.setup();
+    start("/");
+    await screen.findByText("Dobro došli, Petar.");
+    menuButton().focus();
+
+    await user.tab();
+
+    expect(brandLink()).toHaveFocus();
+    // On a wide screen the styles hide the menu button (checked in sideMenuStyles.test.ts), so
+    // the brand link is then the first focusable item in the top bar.
+    expect(focusables(topBar())).toEqual([menuButton(), brandLink()]);
   });
 
   it("does not show the menu on the sign-in page", async () => {
@@ -104,11 +152,9 @@ describe("shared layout with the side menu", () => {
     expect(within(nav).getByRole("link", { name: "Vozači" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Početna" })).not.toHaveAttribute("aria-current");
     expect(within(nav).getByRole("link", { name: "Korisnici" })).not.toHaveAttribute("aria-current");
-    expect(within(trail()).getByText("Glavni meni")).toBeInTheDocument();
-    expect(within(trail()).getByText("Vozači").tagName).toBe("STRONG");
   });
 
-  it("navigates to every page from its entry and updates the trail", async () => {
+  it("navigates to every page from its entry", async () => {
     const user = userEvent.setup();
     start("/");
     await screen.findByText("Dobro došli, Petar.");
@@ -118,16 +164,13 @@ describe("shared layout with the side menu", () => {
 
     await user.click(within(menuNavigation()).getByRole("link", { name: "Korisnici" }));
     expect(await screen.findByRole("heading", { name: "Korisnici", level: 1 })).toBeInTheDocument();
-    expect(trail()).toHaveTextContent("AdministracijaKorisnici");
     expect(within(menuNavigation()).getByRole("link", { name: "Korisnici" })).toHaveAttribute("aria-current", "page");
 
     await user.click(within(sideMenu()).getByRole("link", { name: "Promeni lozinku" }));
     expect(await screen.findByRole("heading", { name: "Promena lozinke", level: 1 })).toBeInTheDocument();
-    expect(trail()).toHaveTextContent(/^Promeni lozinku$/);
 
     await user.click(within(menuNavigation()).getByRole("link", { name: "Početna" }));
     expect(await screen.findByText("Dobro došli, Petar.")).toBeInTheDocument();
-    expect(trail()).toHaveTextContent("Glavni meniPočetna");
   });
 
   it.each([
@@ -165,13 +208,92 @@ describe("shared layout with the side menu", () => {
       return user;
     }
 
-    it("opens from the menu button, moves focus into the menu, and makes the page inert", async () => {
+    it("opens from the menu button, moves focus into the menu, and makes only the page inert", async () => {
       await openMenu();
 
       expect(menuButton()).toHaveAttribute("aria-expanded", "true");
       expect(screen.getByTestId("side-menu-backdrop")).toBeInTheDocument();
       expect(within(menuNavigation()).getByRole("link", { name: "Početna" })).toHaveFocus();
       expect(document.querySelector(".app-layout__main")).toHaveAttribute("inert");
+      expect(screen.getByText("Dobro došli, Petar.").closest("[inert]")).not.toBeNull();
+      expect(topBar().closest("[inert]")).toBeNull();
+      expect(sideMenu().closest("[inert]")).toBeNull();
+    });
+
+    it("closes on a second tap on the menu button, with focus on the menu button", async () => {
+      const user = await openMenu();
+
+      await user.click(menuButton());
+
+      expect(screen.queryByTestId("side-menu-backdrop")).not.toBeInTheDocument();
+      expect(menuButton()).toHaveAttribute("aria-expanded", "false");
+      await waitFor(() => expect(menuButton()).toHaveFocus());
+      expect(document.querySelector(".app-layout__main")).not.toHaveAttribute("inert");
+    });
+
+    it.each([
+      ["/vozaci", "Vozači"],
+      ["/", "Dobro došli, Petar."],
+    ])(
+      "closes when the brand link is followed from %s, opens the home page, and returns focus to the menu button",
+      async (route, heading) => {
+        const user = userEvent.setup();
+        start(route);
+        await screen.findByRole("heading", { name: heading, level: 1 });
+        await user.click(menuButton());
+
+        await user.click(brandLink());
+
+        expect(await screen.findByRole("heading", { name: "Dobro došli, Petar.", level: 1 })).toBeInTheDocument();
+        expect(screen.queryByTestId("side-menu-backdrop")).not.toBeInTheDocument();
+        expect(menuButton()).toHaveAttribute("aria-expanded", "false");
+        await waitFor(() => expect(menuButton()).toHaveFocus());
+      },
+    );
+
+    it("closes on Escape while focus is in the top bar and returns focus to the menu button", async () => {
+      const user = await openMenu();
+      brandLink().focus();
+
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByTestId("side-menu-backdrop")).not.toBeInTheDocument();
+      await waitFor(() => expect(menuButton()).toHaveFocus());
+    });
+
+    it("cycles Tab and Shift+Tab only through the top bar, the menu entries, and the user box", async () => {
+      const user = userEvent.setup();
+      start("/korisnici");
+      await screen.findByRole("heading", { name: "Korisnici", level: 1 });
+      await user.click(menuButton());
+      const menu = within(sideMenu());
+      const cycle = [
+        menuButton(),
+        brandLink(),
+        menu.getByRole("link", { name: "Početna" }),
+        menu.getByRole("link", { name: "Vozači" }),
+        menu.getByRole("link", { name: "Korisnici" }),
+        menu.getByRole("link", { name: "Promeni lozinku" }),
+        menu.getByRole("button", { name: "Odjavi se" }),
+      ];
+      // The page below has controls of its own that Tab must never reach.
+      const page = document.querySelector("main") as HTMLElement;
+      expect(page.querySelectorAll("button").length).toBeGreaterThan(0);
+      expect(cycle[2]).toHaveFocus();
+
+      const forward: HTMLElement[] = [];
+      for (let step = 0; step < cycle.length; step += 1) {
+        await user.tab();
+        forward.push(document.activeElement as HTMLElement);
+      }
+      expect(forward).toEqual([...cycle.slice(3), ...cycle.slice(0, 3)]);
+
+      const backward: HTMLElement[] = [];
+      for (let step = 0; step < cycle.length; step += 1) {
+        await user.tab({ shift: true });
+        backward.push(document.activeElement as HTMLElement);
+      }
+      expect(backward).toEqual([cycle[1], cycle[0], ...cycle.slice(2).reverse()]);
     });
 
     it("closes on a tap on the backdrop and returns focus to the menu button", async () => {
@@ -245,7 +367,7 @@ describe("shared layout with the side menu", () => {
       clock.uninstall();
     });
 
-    it("stays open, with the warning, when Escape is pressed in the session warning", async () => {
+    async function openMenuWithIdleWarning() {
       clock = installTestClock();
       const server = createSessionServer({ idleSeconds: 180, absoluteSeconds: 480, warningLeadSeconds: 60 });
       api.defaults.adapter = server.adapter;
@@ -255,7 +377,34 @@ describe("shared layout with the side menu", () => {
       await user.click(menuButton());
       await clock.advance(125_000);
       const warning = await screen.findByRole("alertdialog", { name: "Sesija uskoro ističe zbog neaktivnosti" });
-      const continueButton = within(warning).getByRole("button", { name: "Nastavi sesiju" });
+      return { user, continueButton: within(warning).getByRole("button", { name: "Nastavi sesiju" }) };
+    }
+
+    it("adds the warning's controls to the Tab cycle without moving focus to the warning", async () => {
+      const { user, continueButton } = await openMenuWithIdleWarning();
+      const signOut = within(sideMenu()).getByRole("button", { name: "Odjavi se" });
+
+      expect(within(menuNavigation()).getByRole("link", { name: "Početna" })).toHaveFocus();
+
+      signOut.focus();
+      await user.tab();
+      expect(continueButton).toHaveFocus();
+      await user.tab();
+      expect(menuButton()).toHaveFocus();
+      await user.tab();
+      expect(brandLink()).toHaveFocus();
+
+      await user.tab({ shift: true });
+      expect(menuButton()).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(continueButton).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(signOut).toHaveFocus();
+      expect(screen.getByTestId("side-menu-backdrop")).toBeInTheDocument();
+    });
+
+    it("stays open, with the warning, when Escape is pressed in the session warning", async () => {
+      const { user, continueButton } = await openMenuWithIdleWarning();
       continueButton.focus();
 
       await user.keyboard("{Escape}");
@@ -263,6 +412,34 @@ describe("shared layout with the side menu", () => {
       expect(screen.getByTestId("side-menu-backdrop")).toBeInTheDocument();
       expect(screen.getByRole("alertdialog", { name: "Sesija uskoro ističe zbog neaktivnosti" })).toBeInTheDocument();
       expect(continueButton).toHaveFocus();
+    });
+
+    it("leaves Tab and Escape to the session check screen while the layout is inert", async () => {
+      clock = installTestClock();
+      const server = createSessionServer({ idleSeconds: 180, absoluteSeconds: 480, warningLeadSeconds: 60 });
+      api.defaults.adapter = server.adapter;
+      renderApp("/");
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await screen.findByText("Dobro došli, Petar.");
+      await user.click(menuButton());
+      server.state.offline = true;
+
+      await clock.advance(185_000);
+
+      const check = await screen.findByRole("alertdialog", { name: "Provera sesije" });
+      const retry = await within(check).findByRole("button", { name: "Pokušaj ponovo" });
+      const menu = document.getElementById("side-menu");
+      expect(menu?.closest("[inert]")).not.toBeNull();
+      retry.focus();
+
+      expect(fireEvent.keyDown(retry, { key: "Tab" })).toBe(true);
+      expect(menu?.contains(document.activeElement)).toBe(false);
+      expect(fireEvent.keyDown(retry, { key: "Tab", shiftKey: true })).toBe(true);
+      expect(menu?.contains(document.activeElement)).toBe(false);
+
+      fireEvent.keyDown(retry, { key: "Escape" });
+      expect(screen.getByTestId("side-menu-backdrop")).toBeInTheDocument();
+      expect(screen.getByRole("alertdialog", { name: "Provera sesije" })).toBeInTheDocument();
     });
   });
 });

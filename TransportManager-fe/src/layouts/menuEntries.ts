@@ -47,21 +47,3 @@ export function menuGroupsFor(role: string | undefined): MenuGroup[] {
     }))
     .filter((group) => group.entries.length > 0);
 }
-
-/**
- * The top-bar trail of a page: its group, if any, then its own label.
- * Superseded on 2026-11-23: the trail is shown above the page title, not in the top bar
- * (docs/DESIGN.md, "Application frame"); its parts do not change.
- */
-export function pageTrail(pathname: string): string[] {
-  if (pathname === passwordChangeEntry.path) {
-    return [passwordChangeEntry.label];
-  }
-  for (const group of menuDefinition) {
-    const entry = group.entries.find((candidate) => candidate.path === pathname);
-    if (entry) {
-      return [group.label, entry.label];
-    }
-  }
-  return [];
-}

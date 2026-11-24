@@ -22,7 +22,6 @@ This document contains the project's stable terminology. Material decisions and 
 - **UI mockup** — the standalone HTML file `docs/ui/maketa-korisnici.html`; it is the accepted visual reference for the application look, not a source of behavior, data, or role names.
 - **Side menu** — the left navigation column shown on every page of a normal session (displayed in the Serbian UI as the menu with `Početna`, `Vozači`, `Korisnici`, and similar entries); it lists only pages that exist and that the signed-in user may open.
 - **Top bar** — the full-width bar across the top of every normal-session page, above the side menu and the content; it holds the menu button `☰` and the brand (truck square and `TransportManager`).
-- **Breadcrumbs** — the short path shown above a page title that names the page's menu group and the page, for example `Administracija › Korisnici`; called "the trail" in earlier documents and code.
 - **Side panel** — a form that slides in from the right edge of the screen for creating or editing a record, for example `Novi korisnik`; it is a variant of the dialog and follows every dialog rule. Short confirmations such as `Deaktiviraj` stay centred dialogs.
 - **More-actions menu** — the `Još ▾` menu on a list row or card that holds the row's less frequent actions, for example `Resetuj lozinku`; blocked actions stay in it with their reason.
 - **Narrow layout** — the presentation of a list at a screen width of 860 px or less, where each record is a card instead of a table row; for example, on a phone each user is one card.
