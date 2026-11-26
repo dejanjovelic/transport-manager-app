@@ -203,6 +203,14 @@ decision or conflict, present a concise preview before the first mutation:
   you are not ready for the preview). Then list decisions the user resolved in
   this session and where you will record them (`docs/DESIGN.md` or an ADR),
   and contract shapes derived under the contract-shape test, or `None`.
+- **Behavior choices**: list every user-visible behavior you chose that no
+  authoritative source specifies (for example what a mouse click, a tap, or a
+  key does). For each, name the common practice in comparable web
+  applications or an established pattern (for example the WAI-ARIA Authoring
+  Practices), say whether your choice follows it, and if it does not, what
+  concrete value the difference adds. Default to the common practice; propose
+  a departure only with a concrete reason. Say when you are unsure what the
+  common practice is.
 
 End with an explicit request for approval.
 
