@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, KeyRound, Lock, PencilLine, Shield, TriangleAlert, UserPlus } from "lucide-react";
+import { ActiveAccountsCard } from "../components/ActiveAccountsCard";
 import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
 import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
@@ -347,6 +348,16 @@ export function UsersPage() {
   // shrink and grow again; a failure or the new list releases it.
   const listBody = useHeldHeight<HTMLDivElement>(users.isPending);
   const activeAccountCount = list ? Number(list.activeAccountCount) : 0;
+  // The count does not depend on the filters, so while a new filtered list loads the card keeps
+  // the last count the server gave (decided by the user on 2026-11-26). A failed read removes the
+  // card and forgets the count, so the card returns only with a new list.
+  const [lastActiveAccountCount, setLastActiveAccountCount] = useState<number | null>(null);
+  if (list && activeAccountCount !== lastActiveAccountCount) {
+    setLastActiveAccountCount(activeAccountCount);
+  } else if (!list && users.isError && lastActiveAccountCount !== null) {
+    setLastActiveAccountCount(null);
+  }
+  const cardCount = list ? activeAccountCount : users.isPending ? lastActiveAccountCount : null;
   const totalPages = list ? Number(list.totalPages) : 0;
   // The count can exceed the limit (after --recover-admin), so "reached" means at or above it.
   const limitReached = activeAccountCount >= maxActiveAccounts;
@@ -396,15 +407,7 @@ export function UsersPage() {
         {unlocking !== null && (
           <UnlockUserDialog key={unlocking.id} user={unlocking} onClose={() => setUnlocking(null)} />
         )}
-        {/* The line keeps its space while a read loads, so the filter bar below does not move;
-            it stays empty until the server gives the count. */}
-        <p className="active-count">{list && `Aktivnih naloga: ${activeAccountCount}`}</p>
-        {list && activeAccountCount > maxActiveAccounts && (
-          <p className="alert" role="alert">
-            Aktivno je {activeAccountCount} naloga, a dozvoljeno je najviše {maxActiveAccounts}. Broj
-            aktivnih naloga može se smanjiti samo deaktivacijom.
-          </p>
-        )}
+        {cardCount !== null && <ActiveAccountsCard count={cardCount} limit={maxActiveAccounts} />}
         <div className="list-panel">
           <UserFilters filters={filters} onChange={changeFilters} />
           <div className="list-panel__body" ref={listBody}>

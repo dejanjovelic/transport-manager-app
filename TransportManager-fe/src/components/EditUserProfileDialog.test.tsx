@@ -9,6 +9,7 @@ import { renderApp } from "../test/renderApp";
 import { getUserRow } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import { rememberedOutcomeHint, unknownOutcomeMessage, unknownOutcomePasswordNote } from "../utils/userWriteFailure";
+import { findActiveAccountCount } from "../test/activeAccounts";
 
 const conflictMessage = "Nalog je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.";
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
@@ -72,7 +73,7 @@ async function start({ reads = [{ status: 200, data: account() }], saves = [] }:
   api.defaults.adapter = server.adapter;
   const rendered = renderApp("/korisnici");
   // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
-  await screen.findByText("Aktivnih naloga: 2", {}, { timeout: 10_000 });
+  await findActiveAccountCount(2, { timeout: 10_000 });
   return { server, bodies, headers, ...rendered };
 }
 

@@ -26,6 +26,42 @@ beforeAll(() => {
   narrowRules = narrowMedia.flatMap((media) => styleRules(media.cssRules));
 });
 
+/** The value of a property in the base (not narrow) rule whose selector list contains `selector`. */
+function colourOf(selector: string, property: string): string {
+  const rule = rules.find((candidate) => selectors(candidate).includes(selector) && candidate.style.getPropertyValue(property) !== "");
+  const value = rule?.style.getPropertyValue(property);
+  if (!value) {
+    throw new Error(`No ${property} for ${selector}`);
+  }
+  return value;
+}
+
+function channels(colour: string): number[] {
+  const hex = /^#([0-9a-f]{6})$/i.exec(colour);
+  if (hex) {
+    return [0, 2, 4].map((offset) => parseInt(hex[1].slice(offset, offset + 2), 16));
+  }
+  const rgb = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(colour);
+  if (rgb) {
+    return rgb.slice(1, 4).map(Number);
+  }
+  throw new Error(`Unreadable colour ${colour}`);
+}
+
+/** WCAG 2 relative luminance. */
+function luminance(colour: string): number {
+  const [r, g, b] = channels(colour).map((channel) => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(foreground: string, background: string): number {
+  const [light, dark] = [luminance(foreground), luminance(background)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 describe("list styles", () => {
   it("gives inputs and selects at least 16 px text on a narrow screen, through the global rule", () => {
     const global = narrowRules.find((rule) => ["input", "select", "textarea"].every((tag) => selectors(rule).includes(tag)));
@@ -40,9 +76,26 @@ describe("list styles", () => {
     }
   });
 
-  it("reserves one line for the active-account count, so the panel does not move while it is unknown", () => {
-    const countLine = rules.find((rule) => selectors(rule).includes(".active-count"));
-    expect(countLine?.style.getPropertyValue("min-height")).toBe("1lh");
+  it("hides the active-accounts bar on a narrow screen", () => {
+    const narrowBar = narrowRules.find((rule) => selectors(rule).includes(".stat-card__bar"));
+    expect(narrowBar?.style.getPropertyValue("display")).toBe("none");
+  });
+
+  it.each([
+    ["amber", ".stat-card--full"],
+    ["red", ".stat-card--over"],
+  ])("gives every text of the %s card state at least 4.5:1 contrast against its background", (_state, state) => {
+    const background = colourOf(state, "background");
+    const texts = [
+      `${state} .stat-card__label`,
+      `${state} .stat-card__value small`,
+      `${state} .stat-card__note`,
+    ].map((selector) => colourOf(selector, "color"));
+    // The number keeps the general text colour in every state.
+    texts.push(colourOf(".stat-card__value", "color"));
+    for (const text of texts) {
+      expect(contrast(text, background), `${text} on ${background}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("makes the status switch span the full width on a narrow screen", () => {

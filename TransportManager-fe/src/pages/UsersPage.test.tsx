@@ -9,6 +9,7 @@ import { renderApp } from "../test/renderApp";
 import { findUserRow, getUserRow } from "../test/userRows";
 import { defaultLifetime } from "../test/sessionFixtures";
 import { createSessionServer, reply, testUser, type Reply } from "../test/sessionTestServer";
+import { activeAccountsCard, findActiveAccountCount, shownActiveAccountCount } from "../test/activeAccounts";
 
 const forbiddenMessage = "Nemate pravo pristupa ovoj stranici.";
 const unavailableMessage = "Lista korisnika trenutno nije dostupna.";
@@ -180,23 +181,173 @@ describe("user list page", () => {
     expect(actions("bezuloge")).toBe(otherActions);
   });
 
-  it("shows the active-account count without a warning at six active accounts", async () => {
-    start("/korisnici", {
-      users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: 6 }) }),
+  describe("active-accounts card", () => {
+    const fullNote = "Dostignut je najveći dozvoljeni broj aktivnih naloga.";
+    const overNote = (count: number) =>
+      `Aktivno je ${count} naloga, a dozvoljeno je najviše 6. Broj aktivnih naloga može se smanjiti samo deaktivacijom.`;
+
+    function startWithCount(activeAccountCount: number) {
+      start("/korisnici", {
+        users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount }) }),
+      });
+    }
+
+    function note() {
+      return activeAccountsCard()!.querySelector(".stat-card__note")!;
+    }
+
+    function bar() {
+      return activeAccountsCard()!.querySelector<HTMLElement>(".stat-card__bar")!;
+    }
+
+    it.each([
+      [0, "Slobodnih mesta: 6.", "0%"],
+      [4, "Slobodnih mesta: 2.", `${(4 / 6) * 100}%`],
+      [5, "Slobodnih mesta: 1.", `${(5 / 6) * 100}%`],
+    ])("shows %i / 6 with the free places, in the normal state, without an alert", async (count, text, width) => {
+      startWithCount(count);
+
+      await findActiveAccountCount(count);
+      const card = activeAccountsCard()!;
+      expect(within(card).getByText("Aktivni nalozi")).toBeInTheDocument();
+      expect(note().textContent).toBe(text);
+      expect(card.className).toBe("stat-card");
+      expect(bar().querySelector("span")!.style.width).toBe(width);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByText(warningText)).not.toBeInTheDocument();
     });
 
-    expect(await screen.findByText("Aktivnih naloga: 6")).toBeInTheDocument();
-    expect(screen.queryByText(warningText)).not.toBeInTheDocument();
-  });
+    it("shows the reached limit in the amber state, without an alert, at six active accounts", async () => {
+      startWithCount(6);
 
-  it("warns while more than six accounts are active", async () => {
-    start("/korisnici", {
-      users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: 7 }) }),
+      await findActiveAccountCount(6);
+      expect(note().textContent).toBe(fullNote);
+      expect(activeAccountsCard()!.className).toBe("stat-card stat-card--full");
+      expect(bar().querySelector("span")!.style.width).toBe("100%");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByText(warningText)).not.toBeInTheDocument();
     });
 
-    expect(await screen.findByText("Aktivnih naloga: 7")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Aktivno je 7 naloga, a dozvoljeno je najviše 6. Broj aktivnih naloga može se smanjiti samo deaktivacijom.",
+    it.each([7, 12])(
+      "announces the over-limit text as the card's alert in the red state, with a full bar, at %i",
+      async (count) => {
+        startWithCount(count);
+
+        await findActiveAccountCount(count);
+        const alerts = screen.getAllByRole("alert");
+        expect(alerts).toHaveLength(1);
+        expect(alerts[0]).toBe(note());
+        expect(alerts[0].textContent).toBe(overNote(count));
+        expect(screen.getAllByText(warningText)).toHaveLength(1);
+        expect(activeAccountsCard()!.className).toBe("stat-card stat-card--over");
+        expect(bar().querySelector("span")!.style.width).toBe("100%");
+      },
+    );
+
+    it.each([0, 4, 6, 7])("hides the icon and the bar from screen readers at %i", async (count) => {
+      startWithCount(count);
+
+      await findActiveAccountCount(count);
+      expect(bar()).toHaveAttribute("aria-hidden", "true");
+      expect(activeAccountsCard()!.querySelector(".stat-card__icon")).toHaveAttribute("aria-hidden", "true");
+      expect(within(activeAccountsCard()!).getByText("Aktivni nalozi")).toBeInTheDocument();
+    });
+
+    it("keeps the server's count whatever status, role, or search is selected", async () => {
+      const seen: unknown[] = [];
+      start("/korisnici", {
+        users: (config) => {
+          seen.push(config.params);
+          const params = config.params as { status?: string; role?: string; search?: string };
+          const username = `korisnik-${params.status ?? "x"}-${params.role ?? "svi"}-${params.search ?? ""}`;
+          return { status: 200, data: list([row({ username })], { activeAccountCount: 4 }) };
+        },
+      });
+      const user = userEvent.setup();
+      await findActiveAccountCount(4);
+
+      await user.click(statusButton("Neaktivni"));
+      await waitFor(() => expect(seen).toHaveLength(2));
+      await findUserRow("korisnik-inactive-svi-");
+      expect(shownActiveAccountCount()).toBe("4 / 6");
+
+      await user.selectOptions(screen.getByLabelText("Uloga"), "Viewer");
+      await findUserRow("korisnik-inactive-Viewer-");
+      expect(shownActiveAccountCount()).toBe("4 / 6");
+
+      await user.type(screen.getByLabelText("Pretraga"), "ana{Enter}");
+      await findUserRow("korisnik-inactive-Viewer-ana");
+      expect(shownActiveAccountCount()).toBe("4 / 6");
+      expect(note()).toHaveTextContent("Slobodnih mesta: 2.");
+    });
+
+    it("is absent until the first list has loaded", async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { server } = start("/korisnici");
+      server.on("get /users", async (config) => {
+        await held;
+        return reply(config, { status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: 3 }) });
+      });
+
+      expect(await screen.findByText("Učitavanje korisnika...")).toBeInTheDocument();
+      expect(activeAccountsCard()).toBeNull();
+      expect(screen.queryByText("Aktivni nalozi")).not.toBeInTheDocument();
+
+      release();
+      await findActiveAccountCount(3);
+    });
+
+    it.each([
+      ["a 500", { status: 500 }, unavailableMessage],
+      ["a 403", { status: 403 }, forbiddenMessage],
+    ] as [string, Reply, string][])("is absent when the first list read fails with %s", async (_answer, answer, message) => {
+      start("/korisnici", { users: () => answer });
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(activeAccountsCard()).toBeNull();
+    });
+
+    it.each([
+      ["a 500", { status: 500 }, unavailableMessage],
+      ["a 403", { status: 403 }, forbiddenMessage],
+    ] as [string, Reply, string][])(
+      "stays absent after %s while the next list loads, and returns only with the new list's count",
+      async (_answer, failure, message) => {
+        let reads = 0;
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const { server } = start("/korisnici");
+        server.on("get /users", async (config) => {
+          reads += 1;
+          if (reads === 1) {
+            return reply(config, { status: 200, data: list([row({ username: "prvi" })], { activeAccountCount: 4 }) });
+          }
+          if (reads === 2) {
+            return reply(config, failure);
+          }
+          await held;
+          return reply(config, { status: 200, data: list([row({ username: "treci" })], { activeAccountCount: 5 }) });
+        });
+        await findActiveAccountCount(4);
+
+        await userEvent.click(statusButton("Neaktivni"));
+        expect(await screen.findByText(message)).toBeInTheDocument();
+        expect(activeAccountsCard()).toBeNull();
+
+        // The failure forgot the count, so the next read shows no card with the old count.
+        await userEvent.click(statusButton("Svi"));
+        expect(await screen.findByText("Učitavanje korisnika...")).toBeInTheDocument();
+        expect(activeAccountsCard()).toBeNull();
+
+        release();
+        await findUserRow("treci");
+        expect(shownActiveAccountCount()).toBe("5 / 6");
+      },
     );
   });
 
@@ -543,12 +694,16 @@ describe("user list in the new look", () => {
     });
 
     it.each([
-      ["a list", { status: 200, data: list([row({ username: "neaktivni-korisnik", isActive: false })]) }, "neaktivni-korisnik"],
+      [
+        "a list",
+        { status: 200, data: list([row({ username: "neaktivni-korisnik", isActive: false })], { activeAccountCount: 2 }) },
+        "neaktivni-korisnik",
+      ],
       ["a 500", { status: 500 }, unavailableMessage],
       ["a 403", { status: 403 }, forbiddenMessage],
     ] as [string, Reply, string][])(
-      "keeps the count line's place and the list area's height without old rows, then releases the height on %s",
-      async (_answer, answer, shownAfter) => {
+      "keeps the card with the last count and the list area's height without old rows, then releases the height on %s",
+      async (answerName, answer, shownAfter) => {
         // jsdom has no layout, so the list area reports a fixed measured height.
         vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
           return this.classList.contains("list-panel__body") ? 320 : 0;
@@ -557,9 +712,9 @@ describe("user list in the new look", () => {
           users: () => ({ status: 200, data: list([row({ username: "aktivni-korisnik" })]) }),
         });
         expect(await screen.findByText("aktivni-korisnik")).toBeInTheDocument();
-        const countLine = document.querySelector(".active-count")!;
+        const card = activeAccountsCard()!;
         const listBody = document.querySelector<HTMLElement>(".list-panel .list-panel__body")!;
-        expect(countLine).toHaveTextContent("Aktivnih naloga: 1");
+        expect(shownActiveAccountCount()).toBe("1 / 6");
         expect(listBody.style.minHeight).toBe("");
         let release!: () => void;
         const held = new Promise<void>((resolve) => {
@@ -572,10 +727,10 @@ describe("user list in the new look", () => {
 
         await userEvent.click(statusButton("Neaktivni"));
 
-        // The count line stays in place but shows no old count; the list area keeps its height
-        // and holds only the loading line.
-        expect(document.querySelector(".active-count")).toBe(countLine);
-        expect(countLine).toBeEmptyDOMElement();
+        // The count does not depend on the filters, so the card stays with the last count; the
+        // list area keeps its height and holds only the loading line.
+        expect(activeAccountsCard()).toBe(card);
+        expect(shownActiveAccountCount()).toBe("1 / 6");
         expect(document.querySelector(".list-panel .list-panel__body")).toBe(listBody);
         expect(listBody.style.minHeight).toBe("320px");
         expect(listBody).toHaveTextContent(/^Učitavanje korisnika\.\.\.$/);
@@ -586,6 +741,13 @@ describe("user list in the new look", () => {
 
         expect(await within(listBody).findByText(shownAfter)).toBeInTheDocument();
         expect(listBody.style.minHeight).toBe("");
+        // The new list brings its own count; a failure removes the card.
+        if (answerName === "a list") {
+          expect(activeAccountsCard()).toBe(card);
+          expect(shownActiveAccountCount()).toBe("2 / 6");
+        } else {
+          expect(activeAccountsCard()).toBeNull();
+        }
         expect(screen.queryByText("Učitavanje korisnika...")).not.toBeInTheDocument();
       },
     );
@@ -696,7 +858,7 @@ describe("create action on the user list", () => {
   it("is enabled below six active accounts", async () => {
     start("/korisnici", { users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: 5 }) }) });
 
-    await screen.findByText("Aktivnih naloga: 5");
+    await findActiveAccountCount(5);
     const button = screen.getByRole("button", { name: "Novi korisnik" });
     expect(button).toBeEnabled();
     expect(button).not.toHaveAttribute("aria-disabled");
@@ -708,7 +870,7 @@ describe("create action on the user list", () => {
       users: () => ({ status: 200, data: list([row({ username: "administrator" })], { activeAccountCount: count }) }),
     });
 
-    await screen.findByText(`Aktivnih naloga: ${count}`);
+    await findActiveAccountCount(count);
     await expectBlockedByRule(screen.getByRole("button", { name: "Novi korisnik" }), disabledText);
   });
 

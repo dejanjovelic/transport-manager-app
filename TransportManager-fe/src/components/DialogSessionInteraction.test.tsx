@@ -12,6 +12,7 @@ import {
   trackActivityRenewal,
   type SessionServerOptions,
 } from "../test/sessionTestServer";
+import { findActiveAccountCount } from "../test/activeAccounts";
 
 // The session UI of SessionLifetimeMonitor must stay visible and operable above every
 // user-management dialog, and the session check must hide an open dialog with the content
@@ -94,7 +95,7 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
     renewedBy = trackActivityRenewal();
     renderApp("/korisnici");
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await screen.findByText("Aktivnih naloga: 2", {}, { timeout: 10_000 });
+    await findActiveAccountCount(2, { timeout: 10_000 });
     return user;
   }
 

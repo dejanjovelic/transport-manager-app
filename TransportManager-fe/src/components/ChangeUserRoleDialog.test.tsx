@@ -17,6 +17,7 @@ import {
   unknownOutcomeMessage,
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
+import { findActiveAccountCount } from "../test/activeAccounts";
 
 const conflictMessage =
   "Nalog je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.";
@@ -109,7 +110,7 @@ async function start({
   api.defaults.adapter = server.adapter;
   const rendered = renderApp("/korisnici");
   // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
-  await screen.findByText("Aktivnih naloga: 2", {}, { timeout: 10_000 });
+  await findActiveAccountCount(2, { timeout: 10_000 });
   return { server, bodies, headers, ...rendered };
 }
 

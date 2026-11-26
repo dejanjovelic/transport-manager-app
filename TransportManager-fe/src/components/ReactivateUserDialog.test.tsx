@@ -14,6 +14,7 @@ import {
   unknownOutcomeMessage,
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
+import { findActiveAccountCount, shownActiveAccountCount } from "../test/activeAccounts";
 
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
 const alreadyActiveMessage = "Nalog je već aktivan.";
@@ -84,7 +85,7 @@ async function start({ saves = [], activeAccountCount = 1 }: { saves?: Reply[]; 
   api.defaults.adapter = server.adapter;
   const rendered = renderApp("/korisnici");
   // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
-  await screen.findByText(`Aktivnih naloga: ${activeAccountCount}`, {}, { timeout: 10_000 });
+  await findActiveAccountCount(activeAccountCount, { timeout: 10_000 });
   return { server, bodies, headers, ...rendered };
 }
 
@@ -164,7 +165,7 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
     expect(within(jovanRow()).getByText("Aktivan")).toBeInTheDocument();
     expect(within(jovanRow()).getByText("Čeka promenu lozinke")).toBeInTheDocument();
     expect(within(jovanRow()).queryByText("Zaključan")).not.toBeInTheDocument();
-    expect(screen.getByText("Aktivnih naloga: 2")).toBeInTheDocument();
+    expect(shownActiveAccountCount()).toBe("2 / 6");
     expect(server.calls("get", "/users")).toBe(listReads);
     // The status action of the now active row is the deactivation again.
     expect(within(jovanRow()).queryByRole("button", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
@@ -186,7 +187,7 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
     server.on("post /users/id-jovan/reactivate", (config) => reply(config, success));
     api.defaults.adapter = server.adapter;
     renderApp("/korisnici");
-    await screen.findByText("Aktivnih naloga: 5", {}, { timeout: 10_000 });
+    await findActiveAccountCount(5, { timeout: 10_000 });
     const milanReactivate = () =>
       within(getUserRow("milan")).getByRole("button", { name: "Ponovo aktiviraj" });
     expect(milanReactivate()).not.toHaveAttribute("aria-disabled");
@@ -196,7 +197,7 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
     const passwordDialog = await screen.findByRole("dialog", { name: "Privremena lozinka" });
     await userEvent.click(within(passwordDialog).getByRole("button", { name: "Lozinka je kopirana, zatvori" }));
 
-    expect(screen.getByText("Aktivnih naloga: 6")).toBeInTheDocument();
+    expect(shownActiveAccountCount()).toBe("6 / 6");
     expect(milanReactivate()).toHaveAttribute("aria-disabled", "true");
     expect(milanReactivate()).toHaveAccessibleDescription(limitExplanation);
     expect(screen.getByRole("button", { name: "Novi korisnik" })).toHaveAttribute("aria-disabled", "true");
@@ -264,7 +265,7 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
     expect(lists.length).toBeGreaterThan(0);
     expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
     // The count is not changed, because the outcome is unknown.
-    expect(screen.getByText("Aktivnih naloga: 1")).toBeInTheDocument();
+    expect(shownActiveAccountCount()).toBe("1 / 6");
     expect(server.calls("post", "/users/id-jovan/reactivate")).toBe(1);
     expect(server.calls("get", "/users")).toBe(listReads);
   });

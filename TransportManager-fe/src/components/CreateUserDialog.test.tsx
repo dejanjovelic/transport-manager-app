@@ -13,6 +13,7 @@ import {
   unknownOutcomeMessage,
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
+import { findActiveAccountCount } from "../test/activeAccounts";
 
 const usernameMessage =
   "Korisničko ime mora imati od 3 do 50 karaktera i može sadržati samo slova a-z i A-Z, cifre i znakove - . _ @ +.";
@@ -66,7 +67,7 @@ async function start(createReplies: Reply[]) {
   api.defaults.adapter = server.adapter;
   const rendered = renderApp("/korisnici");
   // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
-  await screen.findByText("Aktivnih naloga: 1", {}, { timeout: 10_000 });
+  await findActiveAccountCount(1, { timeout: 10_000 });
   return { server, bodies, ...rendered };
 }
 

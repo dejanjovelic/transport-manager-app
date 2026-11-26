@@ -21,10 +21,125 @@
   }
 }
 
-// The active-account line keeps one line of space while its count is unknown, so the panel
-// below it does not move during a read. Slice 04 replaces it with the card.
-.active-count {
-  min-height: 1lh;
+// The `Aktivni nalozi` card above the list panel. At the limit it is amber, above it red
+// (the mockup has no red card; the design text wins). In both states every text line except the
+// number takes the state's dark colour, so it reaches 4.5:1 against the pale background.
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid $c-border;
+  border-radius: $radius-lg;
+  background: $c-surface;
+  box-shadow: $shadow-sm;
+
+  p {
+    margin: 0;
+  }
+
+  &__icon {
+    display: grid;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    place-items: center;
+    border-radius: $radius;
+    color: $c-success;
+    background: $c-success-soft;
+
+    svg {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  &__text {
+    min-width: 0;
+  }
+
+  &__label {
+    color: $c-muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  &__value {
+    margin-top: 2px;
+    color: $c-text;
+    font-size: 20px;
+    font-weight: 700;
+
+    small {
+      color: $c-faint;
+      font-size: 14px;
+      font-weight: 500;
+    }
+  }
+
+  &__note {
+    color: $c-muted;
+    font-size: 12px;
+  }
+
+  &__bar {
+    flex: 1;
+    max-width: 220px;
+    height: 6px;
+    margin-left: auto;
+    overflow: hidden;
+    border-radius: 999px;
+    background: $c-surface-muted;
+
+    span {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: $c-success;
+    }
+  }
+
+  &--full {
+    border-color: $c-warn-border;
+    background: $c-warn-soft;
+
+    .stat-card__icon {
+      color: $c-warn;
+      background: $c-warn-border;
+    }
+
+    .stat-card__label,
+    .stat-card__value small,
+    .stat-card__note {
+      color: $c-warn;
+    }
+
+    .stat-card__bar span {
+      background: $c-warn-strong;
+    }
+  }
+
+  &--over {
+    border-color: $c-danger-border;
+    background: $c-danger-soft;
+
+    .stat-card__icon {
+      color: $c-danger;
+      background: $c-danger-border;
+    }
+
+    .stat-card__label,
+    .stat-card__value small,
+    .stat-card__note {
+      color: $c-danger;
+    }
+
+    .stat-card__bar span {
+      background: $c-danger-strong;
+    }
+  }
 }
 
 .list-panel {
@@ -398,6 +513,11 @@
 }
 
 @include narrow {
+  // As in the mockup, the bar is left out on a narrow screen; the text says everything.
+  .stat-card__bar {
+    display: none;
+  }
+
   .filter-bar {
     padding: 12px;
   }

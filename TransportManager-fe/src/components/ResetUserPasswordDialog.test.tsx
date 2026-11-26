@@ -14,6 +14,7 @@ import {
   unknownOutcomeMessage,
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
+import { findActiveAccountCount, shownActiveAccountCount } from "../test/activeAccounts";
 
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
 const inactiveMessage = "Nalog je neaktivan. Da biste izdali novu lozinku, ponovo ga aktivirajte.";
@@ -82,7 +83,7 @@ async function start({ saves = [] }: { saves?: Reply[] }) {
   api.defaults.adapter = server.adapter;
   const rendered = renderApp("/korisnici");
   // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
-  await screen.findByText("Aktivnih naloga: 2", {}, { timeout: 10_000 });
+  await findActiveAccountCount(2, { timeout: 10_000 });
   return { server, bodies, headers, ...rendered };
 }
 
@@ -162,7 +163,7 @@ describe("reset user password dialog", { timeout: 20_000 }, () => {
     // The row is updated in place without a list read; the active-account count does not change.
     expect(within(jovanRow()).getByText("Čeka promenu lozinke")).toBeInTheDocument();
     expect(within(jovanRow()).queryByText("Zaključan")).not.toBeInTheDocument();
-    expect(screen.getByText("Aktivnih naloga: 2")).toBeInTheDocument();
+    expect(shownActiveAccountCount()).toBe("2 / 6");
     expect(server.calls("get", "/users")).toBe(listReads);
   });
 

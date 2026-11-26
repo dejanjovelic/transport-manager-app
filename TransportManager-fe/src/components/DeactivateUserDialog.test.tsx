@@ -14,6 +14,7 @@ import {
   unknownOutcomeMessage,
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
+import { findActiveAccountCount, shownActiveAccountCount } from "../test/activeAccounts";
 
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
 const alreadyInactiveMessage = "Nalog je već neaktivan.";
@@ -75,7 +76,7 @@ async function start({ saves = [] }: { saves?: Reply[] }) {
   api.defaults.adapter = server.adapter;
   const rendered = renderApp("/korisnici");
   // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
-  await screen.findByText("Aktivnih naloga: 2", {}, { timeout: 10_000 });
+  await findActiveAccountCount(2, { timeout: 10_000 });
   return { server, bodies, headers, ...rendered };
 }
 
@@ -146,7 +147,7 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
     expect(headers[0]).not.toBe("");
     // The row stays in the active view until the list is read again, now marked inactive.
     expect(within(markoRow()).getByText("Neaktivan")).toBeInTheDocument();
-    expect(screen.getByText("Aktivnih naloga: 1")).toBeInTheDocument();
+    expect(shownActiveAccountCount()).toBe("1 / 6");
     expect(server.calls("get", "/users")).toBe(listReads);
     expect(queryClient.getQueryData(["users", "detail", "id-marko"])).toEqual(deactivatedAccount());
     // The row's edit action is blocked at once, and the status action becomes the reactivation.
@@ -219,7 +220,7 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
     expect(lists.length).toBeGreaterThan(0);
     expect(lists.every((query) => query.state.isInvalidated)).toBe(true);
     // The count is not changed, because the outcome is unknown.
-    expect(screen.getByText("Aktivnih naloga: 2")).toBeInTheDocument();
+    expect(shownActiveAccountCount()).toBe("2 / 6");
     expect(server.calls("post", "/users/id-marko/deactivate")).toBe(1);
     expect(server.calls("get", "/users")).toBe(listReads);
   });

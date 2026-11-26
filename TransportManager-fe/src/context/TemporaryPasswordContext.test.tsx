@@ -11,6 +11,7 @@ import type { CreateUserResponse, UserList } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { createSessionServer, reply } from "../test/sessionTestServer";
 import { AuthProvider } from "./AuthContext";
+import { findActiveAccountCount } from "../test/activeAccounts";
 
 const temporaryPassword = "Ab3#kmnpQrst";
 
@@ -70,7 +71,7 @@ async function showPassword() {
     </QueryClientProvider>,
   );
   // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
-  await screen.findByText("Aktivnih naloga: 1", {}, { timeout: 10_000 });
+  await findActiveAccountCount(1, { timeout: 10_000 });
   await userEvent.click(screen.getByRole("button", { name: "Novi korisnik" }));
   const form = screen.getByRole("dialog", { name: "Novi korisnik" });
   await userEvent.type(within(form).getByLabelText("Korisničko ime"), "novi.korisnik", { delay: null });
