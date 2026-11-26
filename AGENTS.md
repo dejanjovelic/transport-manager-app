@@ -1230,6 +1230,8 @@ npm run generate:api   # regenerates src/api/generated/api-schema.d.ts
 
 Run frontend tests from a path whose drive letter is upper case (`C:\...`). With a lower-case drive letter (`c:\...`, which the VS Code terminal can produce), Vitest can load two copies of itself, and every test file then fails in the shared setup file with "failed to find the current suite" before any test runs. This is an environment problem, not a test failure: rerun from an upper-case path before investigating.
 
+Do not run the frontend tests while the backend tests, a build or another test run of this repository is running. If a full frontend run fails with timeouts and took more than about 2 minutes (an idle run takes about 1 minute), rerun it on an idle machine. Report the failure, both durations and the failing tests either way; a failure that does not repeat is not explained.
+
 ---
 
 # 38. API Contract Pipeline

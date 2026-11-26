@@ -10,6 +10,7 @@ import {
   installTestClock,
   reply,
   testUser,
+  trackActivityRenewal,
   type Reply,
   type SessionServerOptions,
 } from "../test/sessionTestServer";
@@ -291,8 +292,10 @@ describe("session lifetime", () => {
 
   describe("local deadline", () => {
     it("hides but keeps private content and unsaved input until the server answers", async () => {
+      const renewedBy = trackActivityRenewal();
       const { user } = await start("/lozinka");
-      await user.type(await screen.findByLabelText("Trenutna lozinka"), "NacrtUnosa1!");
+      const input = await screen.findByLabelText("Trenutna lozinka");
+      await renewedBy(server, () => user.type(input, "NacrtUnosa1!"));
       server.state.offline = true;
 
       await clock.advance(31 * minute);
@@ -592,43 +595,12 @@ describe("session lifetime", () => {
       expect(screen.getByRole("alertdialog", { name: idleWarningTitle })).toBeInTheDocument();
     });
 
-    /**
-     * Holds the answer to the first renewal until released; any other renewal, and every
-     * renewal after the release, is answered as usual.
-     */
-    function holdFirstRenewal() {
-      const held: { release: () => void } = { release: () => {} };
-      let holding = false;
-      server.on("post /auth/session/activity", (config) => {
-        if (holding) {
-          return server.handle(config);
-        }
-        holding = true;
-        return new Promise<AxiosResponse>((resolve, reject) => {
-          held.release = () => {
-            server.off("post /auth/session/activity");
-            server.handle(config).then(resolve, reject);
-          };
-        });
-      });
-      return held;
-    }
-
     /** Reaches local zero on the password page with unsaved input; the check at zero fails. */
     async function failAtZero(outcome: Reply) {
-      const listeners = vi.spyOn(document, "addEventListener");
+      const renewedBy = trackActivityRenewal();
       const { user } = await start("/lozinka");
-      const renewal = holdFirstRenewal();
       const input = await screen.findByLabelText("Trenutna lozinka");
-      // Typing counts as activity only once the monitor listens for it.
-      await waitFor(() =>
-        expect(listeners).toHaveBeenCalledWith("pointerdown", expect.any(Function), true),
-      );
-      await user.type(input, "NacrtUnosa1!");
-      // The renewed deadlines must be applied before the clock moves: released inside act,
-      // React renders them and replaces the monitor's timer before act returns.
-      await waitFor(() => expect(server.calls("post", "/auth/session/activity")).toBe(1));
-      await act(async () => renewal.release());
+      await renewedBy(server, () => user.type(input, "NacrtUnosa1!"));
       await clock.advance(26 * minute);
       await screen.findByRole("alertdialog", { name: idleWarningTitle });
       failWith("get /auth/session", outcome);

@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import {
   AxiosError,
   AxiosHeaders,
@@ -6,7 +6,7 @@ import {
   type AxiosResponse,
   type InternalAxiosRequestConfig,
 } from "axios";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import type { CurrentSession } from "../api/authentication";
 import { setSessionClock } from "../utils/sessionClock";
 
@@ -233,9 +233,61 @@ export function createSessionServer(options: SessionServerOptions = {}) {
     on(key: string, handler: (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>) {
       overrides.set(key, handler);
     },
+    /**
+     * Holds the answer to the next renewal (`POST /auth/session/activity`) until released; any
+     * other renewal, and every renewal after the release, is answered as usual. `release()`
+     * resolves once the held answer has been delivered.
+     */
+    holdNextRenewal() {
+      const held: { release: () => Promise<void> } = { release: async () => {} };
+      let holding = false;
+      overrides.set("post /auth/session/activity", (config) => {
+        if (holding) {
+          return defaultReply(config);
+        }
+        holding = true;
+        return new Promise<AxiosResponse>((resolve, reject) => {
+          held.release = () => {
+            overrides.delete("post /auth/session/activity");
+            return defaultReply(config).then(resolve, reject);
+          };
+        });
+      });
+      return held;
+    },
     /** Renewal from another tab sharing the same cookie. */
     renewElsewhere() {
       state.idleExpiresAt = Math.min(Date.now() + idleMs, state.absoluteExpiresAt);
     },
+  };
+}
+
+/**
+ * For a test that clicks or types (activity, which renews the idle period) and then moves the
+ * clock. Call before rendering. If the clock moves while the renewal is still on its way, React
+ * applies the renewed deadlines only when that clock step ends, and the session monitor can skip
+ * a warning or the local deadline (infrastructure slice 05). `renewedBy(server, activity)` waits
+ * until the monitor listens for activity, runs `activity`, waits for the one renewal it sends,
+ * and returns once React has applied the renewed deadlines.
+ */
+export function trackActivityRenewal() {
+  const listeners = vi.spyOn(document, "addEventListener");
+  listeners.mockClear();
+  return async function renewedBy<T>(
+    server: ReturnType<typeof createSessionServer>,
+    activity: () => Promise<T>,
+  ): Promise<T> {
+    // Activity counts only once the monitor listens for it.
+    await waitFor(() => expect(listeners).toHaveBeenCalledWith("pointerdown", expect.any(Function), true));
+    const sent = server.calls("post", "/auth/session/activity");
+    const renewal = server.holdNextRenewal();
+    const result = await activity();
+    await waitFor(() => expect(server.calls("post", "/auth/session/activity")).toBe(sent + 1));
+    // Released inside act: React applies the renewed deadlines, and the monitor replaces its
+    // timer, before act returns.
+    await act(async () => {
+      await renewal.release();
+    });
+    return result;
   };
 }

@@ -23,5 +23,9 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
     css: true,
+    // Half the logical processors (6 of 12 here). The default (all but one) fills the CPU on its
+    // own, so any other load slowed every test until the slowest crossed its 5 s limit; with half,
+    // a normal run takes about as long (infrastructure slice 05).
+    maxWorkers: "50%",
   },
 });

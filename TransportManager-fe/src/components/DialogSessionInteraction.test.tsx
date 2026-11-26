@@ -9,6 +9,7 @@ import {
   createSessionServer,
   installTestClock,
   reply,
+  trackActivityRenewal,
   type SessionServerOptions,
 } from "../test/sessionTestServer";
 
@@ -72,6 +73,7 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
   const originalAdapter = api.defaults.adapter;
   let clock: ReturnType<typeof installTestClock>;
   let server: ReturnType<typeof createSessionServer>;
+  let renewedBy: ReturnType<typeof trackActivityRenewal>;
 
   beforeEach(() => {
     clock = installTestClock();
@@ -89,14 +91,22 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
     server.on("post /users", (config) => reply(config, { status: 201, data: created }));
     server.on("get /users/id-marko", (config) => reply(config, { status: 200, data: marko }));
     api.defaults.adapter = server.adapter;
+    renewedBy = trackActivityRenewal();
     renderApp("/korisnici");
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await screen.findByText("Aktivnih naloga: 2", {}, { timeout: 10_000 });
     return user;
   }
 
-  /** Opens the dialog of the given kind and returns it, with a field typed where it has one. */
-  async function openDialog(kind: DialogKind, user: ReturnType<typeof userEvent.setup>) {
+  /**
+   * Opens the dialog of the given kind and returns it, with a field typed where it has one. The
+   * first click renews the idle period; the renewed deadlines are applied before this returns.
+   */
+  function openDialog(kind: DialogKind, user: ReturnType<typeof userEvent.setup>) {
+    return renewedBy(server, () => openDialogSteps(kind, user));
+  }
+
+  async function openDialogSteps(kind: DialogKind, user: ReturnType<typeof userEvent.setup>) {
     if (kind === "edit") {
       const markoRow = getUserRow("marko");
       await user.click(within(markoRow).getByRole("button", { name: "Izmeni podatke" }));

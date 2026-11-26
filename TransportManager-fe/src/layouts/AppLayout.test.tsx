@@ -9,7 +9,13 @@ import { createQueryClient } from "../api/queryClient";
 import { AuthProvider } from "../context/AuthContext";
 import { renderApp } from "../test/renderApp";
 import { defaultLifetime } from "../test/sessionFixtures";
-import { createSessionServer, installTestClock, reply, testUser } from "../test/sessionTestServer";
+import {
+  createSessionServer,
+  installTestClock,
+  reply,
+  testUser,
+  trackActivityRenewal,
+} from "../test/sessionTestServer";
 import { focusables } from "../utils/focusables";
 
 const emptyList = { items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 0 };
@@ -371,10 +377,11 @@ describe("shared layout with the side menu", () => {
       clock = installTestClock();
       const server = createSessionServer({ idleSeconds: 180, absoluteSeconds: 480, warningLeadSeconds: 60 });
       api.defaults.adapter = server.adapter;
+      const renewedBy = trackActivityRenewal();
       renderApp("/");
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await screen.findByText("Dobro došli, Petar.");
-      await user.click(menuButton());
+      await renewedBy(server, () => user.click(menuButton()));
       await clock.advance(125_000);
       const warning = await screen.findByRole("alertdialog", { name: "Sesija uskoro ističe zbog neaktivnosti" });
       return { user, continueButton: within(warning).getByRole("button", { name: "Nastavi sesiju" }) };
@@ -418,10 +425,11 @@ describe("shared layout with the side menu", () => {
       clock = installTestClock();
       const server = createSessionServer({ idleSeconds: 180, absoluteSeconds: 480, warningLeadSeconds: 60 });
       api.defaults.adapter = server.adapter;
+      const renewedBy = trackActivityRenewal();
       renderApp("/");
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await screen.findByText("Dobro došli, Petar.");
-      await user.click(menuButton());
+      await renewedBy(server, () => user.click(menuButton()));
       server.state.offline = true;
 
       await clock.advance(185_000);
