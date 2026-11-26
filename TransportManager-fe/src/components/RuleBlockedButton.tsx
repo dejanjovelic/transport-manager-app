@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
+import { useReasonBubble } from "../utils/useReasonBubble";
 
 /**
  * A button that a rule can block. While `blockedReason` is set, the button stays focusable
- * (`aria-disabled`, not `disabled`), using it does nothing, and the reason is a tooltip shown on
- * hover and on keyboard focus and linked through `aria-describedby`; Escape hides the tooltip
- * without moving focus. `disabled` is only for waiting on the server.
+ * (`aria-disabled`, not `disabled`), and using it only opens or closes its reason bubble, which
+ * is linked through `aria-describedby` (see `useReasonBubble` for when it opens and closes).
+ * `disabled` is only for waiting on the server: a disabled button has no bubble.
  */
 export function RuleBlockedButton({
   blockedReason,
@@ -17,37 +18,28 @@ export function RuleBlockedButton({
 }: {
   blockedReason: string | null;
   reasonId: string;
-  /** The side of the button the tooltip appears on; `end` where there is no room before it. */
+  /** The side of the button the bubble prefers; `end` where there is usually no room before it. */
   tooltipSide?: "start" | "end";
   className?: string;
   disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
-  const [dismissed, setDismissed] = useState(false);
-  const blocked = blockedReason !== null;
-  const wrapperClass = [
-    "blocked-action",
-    `blocked-action--${tooltipSide}`,
-    dismissed ? "blocked-action--dismissed" : "",
-  ].filter(Boolean).join(" ");
+  const blocked = blockedReason !== null && !disabled;
+  const bubble = useReasonBubble<HTMLButtonElement>({ reasonId, enabled: blocked, side: tooltipSide });
 
   return (
-    <span className={wrapperClass} onMouseLeave={() => setDismissed(false)}>
+    <span className="blocked-action" {...bubble.wrapperProps}>
       <button
         type="button"
         className={className}
         disabled={disabled}
         aria-disabled={blocked ? true : undefined}
-        aria-describedby={blocked ? reasonId : undefined}
-        onKeyDown={(event) => {
-          if (blocked && event.key === "Escape") {
-            setDismissed(true);
-          }
-        }}
-        onBlur={() => setDismissed(false)}
-        onClick={() => {
-          if (!blocked) {
+        {...bubble.triggerProps}
+        onClick={(event) => {
+          if (blocked) {
+            bubble.toggle(event);
+          } else {
             onClick();
           }
         }}
@@ -55,7 +47,7 @@ export function RuleBlockedButton({
         {children}
       </button>
       {blocked && (
-        <span className="blocked-action__tooltip" role="tooltip" id={reasonId}>
+        <span className="reason-bubble" {...bubble.bubbleProps}>
           {blockedReason}
         </span>
       )}

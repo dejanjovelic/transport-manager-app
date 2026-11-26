@@ -240,100 +240,84 @@ button.icon-button {
   padding: 0;
 }
 
-// The reason a button is blocked by a rule, shown on hover and on keyboard focus, as a speech
-// bubble centered on the button with an arrow pointing at it. A transparent strip (::before)
-// bridges the gap to the button, so the pointer can move onto the tooltip and keep it.
-$tooltip-gap: 0.6rem;
-$tooltip-arrow: 0.45rem;
+// The reason an element is blocked by a rule, as a speech bubble with an arrow pointing at the
+// element. `useReasonBubble` opens it and places it against the window (`position: fixed`), so
+// the table's scroll area cannot clip it; `data-side` says which side it opened on and
+// `--reason-bubble-arrow` where along that side the arrow sits, in the gap (`bubbleGap`, 10 px).
+$reason-bubble-arrow: 7px;
 
 .blocked-action {
-  position: relative;
   display: inline-block;
-  // The button's top margin moves to the wrapper, so the wrapper is exactly the button and
-  // the tooltip can be centered on it.
+  // The button's top margin moves to the wrapper, so the wrapper is exactly the button.
   margin-top: 0.8rem;
 
   > button {
     margin-top: 0;
   }
+}
 
-  &__tooltip {
+.reason-bubble {
+  position: fixed;
+  // Above the top bar (26), so it is never hidden under it; below the dialogs (30) and the
+  // session UI. It closes on any scroll, so it never drifts over the top bar.
+  z-index: 27;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 16px));
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.85rem;
+  color: white;
+  background-color: $ink;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+
+  &[hidden] {
+    display: none;
+  }
+
+  // The arrow: a border triangle in the gap.
+  &::after {
+    content: "";
     position: absolute;
-    z-index: 5;
-    top: 50%;
-    transform: translateY(-50%);
-    width: max-content;
-    max-width: 18rem;
-    padding: 0.55rem 0.8rem;
-    border-radius: 0.85rem;
-    color: white;
-    background-color: $ink;
-    font-size: 0.82rem;
-    font-weight: 600;
-    line-height: 1.35;
-    text-align: left;
-    white-space: normal;
-    visibility: hidden;
-
-    &::before,
-    &::after {
-      content: "";
-      position: absolute;
-    }
-
-    // The hover bridge across the gap.
-    &::before {
-      top: 0;
-      bottom: 0;
-      width: $tooltip-gap;
-    }
-
-    // The arrow: a border triangle in the gap, centered vertically.
-    &::after {
-      top: 50%;
-      transform: translateY(-50%);
-      border: $tooltip-arrow solid transparent;
-    }
+    border: $reason-bubble-arrow solid transparent;
   }
 
-  &--start &__tooltip {
-    right: calc(100% + #{$tooltip-gap});
-
-    &::before {
-      left: 100%;
-    }
-
-    &::after {
-      left: 100%;
-      border-right-width: 0;
-      border-left-color: $ink;
-    }
+  &[data-side="start"]::after,
+  &[data-side="end"]::after {
+    top: calc(var(--reason-bubble-arrow, 50%) - #{$reason-bubble-arrow});
   }
 
-  &--end &__tooltip {
-    left: calc(100% + #{$tooltip-gap});
-
-    &::before {
-      right: 100%;
-    }
-
-    &::after {
-      right: 100%;
-      border-left-width: 0;
-      border-right-color: $ink;
-    }
+  &[data-side="below"]::after,
+  &[data-side="above"]::after {
+    left: calc(var(--reason-bubble-arrow, 50%) - #{$reason-bubble-arrow});
   }
 
-  &:hover &__tooltip,
-  button:focus-visible + &__tooltip {
-    visibility: visible;
+  &[data-side="start"]::after {
+    left: 100%;
+    border-right-width: 0;
+    border-left-color: $ink;
   }
 
-  // Escape hides it until the pointer leaves or focus moves away.
-  &--dismissed &__tooltip,
-  &--dismissed:hover &__tooltip,
-  &--dismissed button:focus-visible + &__tooltip {
-    visibility: hidden;
+  &[data-side="end"]::after {
+    right: 100%;
+    border-left-width: 0;
+    border-right-color: $ink;
+  }
+
+  &[data-side="below"]::after {
+    bottom: 100%;
+    border-top-width: 0;
+    border-bottom-color: $ink;
+  }
+
+  &[data-side="above"]::after {
+    top: 100%;
+    border-bottom-width: 0;
+    border-top-color: $ink;
   }
 }
 

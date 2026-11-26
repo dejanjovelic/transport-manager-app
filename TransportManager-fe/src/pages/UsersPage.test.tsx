@@ -992,17 +992,49 @@ describe("role action on the user list", () => {
     await userEvent.tab();
     const button = roleButton("administrator");
     expect(button).toHaveFocus();
-    // jsdom applies no styles, so the hidden state is read from the class the stylesheet uses.
-    const wrapper = button.closest(".blocked-action")!;
-    expect(wrapper).not.toHaveClass("blocked-action--dismissed");
+    const bubble = screen.getByRole("tooltip");
+    expect(bubble).toHaveTextContent(ownText);
 
     await userEvent.keyboard("{Escape}");
     expect(button).toHaveFocus();
-    expect(wrapper).toHaveClass("blocked-action--dismissed");
+    expect(bubble).not.toBeVisible();
     expect(button).toHaveAccessibleDescription(ownText);
 
     await userEvent.tab({ shift: true });
-    expect(wrapper).not.toHaveClass("blocked-action--dismissed");
+    await userEvent.tab();
+    expect(button).toHaveFocus();
+    expect(bubble).toBeVisible();
+  });
+
+  it("opens a blocked button's reason on a tap, one bubble at a time, without running the action", async () => {
+    const { server } = start("/korisnici", {
+      users: () => ({
+        status: 200,
+        data: list(
+          [row({ username: "administrator", role: "Administrator" }), row({ username: "bivsi", isActive: false })],
+          { activeAccountCount: 1 },
+        ),
+      }),
+    });
+
+    await screen.findByRole("table");
+    const ownRole = roleButton("administrator");
+    const inactiveEdit = within(getUserRow("bivsi")).getByRole("button", { name: "Izmeni podatke" });
+    const bubbleOf = (button: HTMLElement) => document.getElementById(button.getAttribute("aria-describedby")!)!;
+    const tap = (target: Element) => userEvent.pointer({ keys: "[TouchA]", target });
+
+    await tap(ownRole);
+    expect(bubbleOf(ownRole)).toBeVisible();
+    expect(bubbleOf(ownRole)).toHaveTextContent(ownText);
+
+    await tap(inactiveEdit);
+    expect(bubbleOf(inactiveEdit)).toBeVisible();
+    expect(bubbleOf(ownRole)).not.toBeVisible();
+
+    await tap(inactiveEdit);
+    expect(bubbleOf(inactiveEdit)).not.toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(server.calls("get", "/users/id-bivsi")).toBe(0);
   });
 
   it("is blocked, not hidden, with its reason as a tooltip for a deactivated account", async () => {
