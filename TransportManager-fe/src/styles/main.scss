@@ -769,6 +769,116 @@ $reason-bubble-arrow: 7px;
   }
 }
 
+// The side panel for create and edit forms (the mockup's drawer): about 440 px wide at the right
+// edge, as tall as the screen, full screen on a phone. The title and the ✕ stay in the header,
+// the fields scroll, and the form's buttons stay at the bottom.
+$panel-padding: 20px;
+
+.dialog-backdrop--panel {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0;
+  overflow: hidden;
+}
+
+.dialog--panel {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 440px);
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  animation: dialog-panel-slide-in 0.25s ease;
+
+  h2 {
+    margin: 0;
+    font-size: 17px;
+  }
+}
+
+@keyframes dialog-panel-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+.dialog__header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 12px 12px $panel-padding;
+  border-bottom: 1px solid $c-border;
+}
+
+.dialog__close {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+
+// Touch screens: the ✕ stays small, but its tap area is at least 44 × 44 px. `button.` makes the
+// rule as specific as `button.icon-button`, which it must override.
+@media (any-pointer: coarse) {
+  button.dialog__close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.dialog__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: $panel-padding $panel-padding 0;
+  overflow-y: auto;
+
+  > form {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    margin-top: 0;
+  }
+
+  // Pushed to the bottom when the fields are short, and kept there while they scroll.
+  .dialog-actions {
+    position: sticky;
+    bottom: 0;
+    margin: auto (-$panel-padding) 0;
+    padding: 14px $panel-padding;
+    border-top: 1px solid $c-border;
+    background: $c-bg;
+  }
+
+  // The space between the last field and the buttons, which the auto margin no longer gives.
+  :has(+ .dialog-actions) {
+    margin-bottom: 20px;
+  }
+
+  // Content without buttons (for example the loading text) keeps space below it when it scrolls.
+  // Not the form: its buttons must end at the bottom edge of the panel.
+  > :last-child:not(form, .dialog-actions) {
+    margin-bottom: $panel-padding;
+  }
+}
+
+@include narrow {
+  .dialog--panel {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog--panel {
+    animation: none;
+  }
+}
+
 .temporary-password {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

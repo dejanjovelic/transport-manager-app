@@ -205,6 +205,10 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
       const dialog = await openDialog(kind, user);
       const own = controls(dialog);
       const [first, last] = [own[0], own.at(-1)!];
+      if (kind === "create" || kind === "edit") {
+        // The side panel's ✕ comes first in its header, so the cycle wraps to it.
+        expect(first).toHaveAccessibleName("Zatvori");
+      }
 
       // No warning yet: the cycle is the dialog alone.
       last.focus();
@@ -270,7 +274,8 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
     it("returns focus to the dialog control that last had it when Nastavi sesiju is clicked", async () => {
       const user = await start(shortProfile);
       const dialog = await openDialog(kind, user);
-      const field = controls(dialog)[0];
+      // A field where the dialog has one, not the side panel's ✕, which comes first in its header.
+      const field = controls(dialog).find((control) => control.matches("input, select")) ?? controls(dialog)[0];
       field.focus();
       await clock.advance(125_000);
       const warning = await screen.findByRole("alertdialog", { name: idleWarningTitle });

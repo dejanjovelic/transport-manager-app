@@ -4,7 +4,6 @@ import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { CreateUserResponse, UserList, UserListItem } from "../api/users";
-import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
@@ -98,12 +97,29 @@ describe("create user dialog", { timeout: 20_000 }, () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  it("shows the user-plus icon circle above the title, hidden from screen readers", async () => {
+  it("opens as the side panel without an icon, with focus in Korisničko ime, not on the ✕", async () => {
     await start([]);
 
     const dialog = await openDialog();
 
-    expectDialogIcon(dialog, "user-plus", "info");
+    expect(dialog).toHaveClass("dialog--panel");
+    expect(dialog.querySelector(".dialog__icon")).toBeNull();
+    expect(within(dialog).getByLabelText("Korisničko ime")).toHaveFocus();
+    expect(within(dialog).getByRole("button", { name: "Zatvori" })).not.toHaveFocus();
+  });
+
+  it("closes on ✕ (Zatvori) and discards the typed input", async () => {
+    await start([]);
+    let dialog = await openDialog();
+    await fill(dialog);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Zatvori" }));
+
+    expect(screen.queryByRole("dialog", { name: "Novi korisnik" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Novi korisnik" })).toHaveFocus();
+    dialog = await openDialog();
+    expect(within(dialog).getByLabelText("Korisničko ime")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Ime")).toHaveValue("");
   });
 
   it("shows the allowed username characters up front and sends the form with the anti-forgery header", async () => {
@@ -284,6 +300,8 @@ describe("create user dialog", { timeout: 20_000 }, () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Sačuvaj" }));
 
     expect(within(dialog).getByRole("button", { name: "Otkaži" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Zatvori" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Zatvori" }));
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "Novi korisnik" })).toBeInTheDocument();
     await screen.findByRole("dialog", { name: "Privremena lozinka" });

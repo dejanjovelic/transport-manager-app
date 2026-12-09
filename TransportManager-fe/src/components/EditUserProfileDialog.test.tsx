@@ -1,10 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
-import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
 import { getUserRow } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
@@ -108,12 +107,57 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  it("shows the user-pen icon circle above the title, hidden from screen readers", async () => {
+  it("opens as the side panel without an icon, with focus on the panel itself while loading", async () => {
+    const { server } = await start({});
+    server.state.latencyMs = 100;
+
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    const dialog = screen.getByRole("dialog", { name: dialogName });
+
+    expect(dialog).toHaveClass("dialog--panel");
+    expect(dialog.querySelector(".dialog__icon")).toBeNull();
+    expect(within(dialog).getByText("Učitavanje podataka korisnika...")).toBeInTheDocument();
+    expect(dialog).toHaveFocus();
+    expect(within(dialog).getByRole("button", { name: "Zatvori" })).not.toHaveFocus();
+    await within(dialog).findByLabelText("Ime");
+  });
+
+  it("moves focus to Ime without scrolling when the form appears", async () => {
+    const { server } = await start({});
+    server.state.latencyMs = 100;
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    const dialog = screen.getByRole("dialog", { name: dialogName });
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+
+    const firstName = await within(dialog).findByLabelText("Ime");
+    await waitFor(() => expect(firstName).toHaveFocus());
+
+    const calls = focus.mock.calls.filter((_, index) => focus.mock.instances[index] === firstName);
+    expect(calls).toEqual([[{ preventScroll: true }]]);
+    focus.mockRestore();
+  });
+
+  it("closes on ✕ (Zatvori) and discards the typed input", async () => {
     await start({});
+    let dialog = await openDialog();
+    await replaceText(within(dialog).getByLabelText("Ime"), "Petar");
 
-    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Zatvori" }));
 
-    expectDialogIcon(dialog, "user-pen", "info");
+    expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument();
+    dialog = await openDialog();
+    expect(within(dialog).getByLabelText("Ime")).toHaveValue("Marko");
+  });
+
+  it("closes on ✕ while the account is still loading", async () => {
+    const { server } = await start({});
+    server.state.latencyMs = 200;
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    const dialog = screen.getByRole("dialog", { name: dialogName });
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Zatvori" }));
+
+    expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument();
   });
 
   it("reads the account again on every open, even with cached data, and saves the newest stamp", async () => {
@@ -386,6 +430,8 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Sačuvaj" }));
 
     expect(within(dialog).getByRole("button", { name: "Otkaži" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Zatvori" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Zatvori" }));
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: dialogName })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument());

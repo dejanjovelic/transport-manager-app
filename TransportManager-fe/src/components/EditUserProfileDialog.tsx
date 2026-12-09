@@ -1,4 +1,3 @@
-import { UserPen } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
@@ -50,7 +49,6 @@ export function EditUserProfileDialog({ userId, onClose }: { userId: string; onC
     register,
     handleSubmit,
     setError,
-    setFocus,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<ProfileForm>({
@@ -91,14 +89,15 @@ export function EditUserProfileDialog({ userId, onClose }: { userId: string; onC
     };
   }, [fetchFresh, applyLoaded]);
 
-  // The form appears only after the first read, when the dialog already holds focus itself;
-  // focus then moves to the first field, once.
+  // The form appears only after the first read, when the panel already holds focus itself;
+  // focus then moves to the first field, once. The panel may still be sliding in, so the move
+  // must not scroll it into view (react-hook-form's setFocus cannot pass that option).
   useEffect(() => {
     if (loaded !== null && !focusedAfterLoad.current) {
       focusedAfterLoad.current = true;
-      setFocus("firstName");
+      document.getElementById("edit-first-name")?.focus({ preventScroll: true });
     }
-  }, [loaded, setFocus]);
+  }, [loaded]);
 
   const retryRead = () => {
     setLoadState("loading");
@@ -162,7 +161,7 @@ export function EditUserProfileDialog({ userId, onClose }: { userId: string; onC
   const close = isSubmitting ? undefined : onClose;
 
   return (
-    <Dialog title="Izmena podataka korisnika" icon={UserPen} tone="info" onEscape={close} className="user-dialog">
+    <Dialog title="Izmena podataka korisnika" variant="panel" onEscape={close} className="user-dialog">
       {loadState === "loading" && loaded === null && <p>Učitavanje podataka korisnika...</p>}
       {loadState === "failed" && loaded === null && (
         <>

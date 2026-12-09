@@ -1,4 +1,3 @@
-import { UserPlus } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
@@ -112,7 +111,7 @@ export function CreateUserDialog({
   const close = isSubmitting ? undefined : onClose;
 
   return (
-    <Dialog title="Novi korisnik" icon={UserPlus} tone="info" onEscape={close} className="user-dialog">
+    <Dialog title="Novi korisnik" variant="panel" onEscape={close} className="user-dialog">
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <label htmlFor="create-username">Korisničko ime</label>
         <p className="field-hint" id="create-username-hint">
