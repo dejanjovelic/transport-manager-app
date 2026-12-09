@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
@@ -81,6 +81,8 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
   });
 
   afterEach(() => {
+    // Unmount first, so no render runs on the real clock with fake-clock deadlines.
+    cleanup();
     api.defaults.adapter = originalAdapter;
     clock.uninstall();
     vi.restoreAllMocks();

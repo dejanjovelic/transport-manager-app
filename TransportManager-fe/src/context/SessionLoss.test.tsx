@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AxiosResponse } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +29,8 @@ describe("confirmed loss and connectivity", () => {
   });
 
   afterEach(() => {
+    // Unmount first, so no render runs on the real clock with fake-clock deadlines.
+    cleanup();
     api.defaults.adapter = originalAdapter;
     clock.uninstall();
     vi.restoreAllMocks();
