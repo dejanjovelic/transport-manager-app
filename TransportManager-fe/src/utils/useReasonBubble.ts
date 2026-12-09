@@ -2,38 +2,12 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useSyncExternalStore,
   type FocusEvent,
   type MouseEvent,
   type PointerEvent,
 } from "react";
+import { closePopup as closeBubble, setOpenPopup as setOpenBubble, useIsOpenPopup } from "./openPopup";
 import { placeReasonBubble } from "./reasonBubblePlacement";
-
-// Which reason bubble is open in the whole application: at most one, keyed by its reason id.
-let openBubble: string | null = null;
-const listeners = new Set<() => void>();
-
-function setOpenBubble(id: string | null) {
-  if (openBubble !== id) {
-    openBubble = id;
-    listeners.forEach((listener) => listener());
-  }
-}
-
-function closeBubble(id: string) {
-  if (openBubble === id) {
-    setOpenBubble(null);
-  }
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-const getOpenBubble = () => openBubble;
 
 // Whether the last input was a key rather than a pointer (mouse, finger, or pen). Browsers show
 // `:focus-visible` after a key, and the bubble follows the same rule; recording it as well keeps
@@ -66,7 +40,7 @@ export const hoverLeaveDelayMs = 150;
  * The reason bubble of an element that a rule blocks (a button, or later a status label). It
  * opens on mouse hover, on keyboard focus (as `:focus-visible`, so the focus a tap gives does
  * not open it), and on a tap, which toggles it; a mouse click changes nothing, and a click from
- * the keyboard (Enter or Space) only opens it. Only one bubble is open at a time. A tap or click elsewhere, Escape, focus
+ * the keyboard (Enter or Space) only opens it. Only one bubble or menu is open at a time. A tap or click elsewhere, Escape, focus
  * leaving the element, a scroll that moves it, and a window resize close it; Escape also keeps
  * it closed until the pointer leaves or focus moves away. While open, the bubble is placed
  * against the window, so no scrolling ancestor clips it, on `side` or else where it fits.
@@ -84,7 +58,8 @@ export function useReasonBubble<T extends HTMLElement>({
   enabled: boolean;
   side: "start" | "end";
 }) {
-  const open = useSyncExternalStore(subscribe, getOpenBubble, getOpenBubble) === reasonId && enabled;
+  // One popup at a time: opening a bubble closes any other bubble or more-actions menu.
+  const open = useIsOpenPopup(reasonId) && enabled;
   const wrapperRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<T>(null);
   const bubbleRef = useRef<HTMLSpanElement>(null);

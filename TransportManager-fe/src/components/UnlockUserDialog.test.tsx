@@ -6,7 +6,7 @@ import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
-import { getUserRow } from "../test/userRows";
+import { chooseRowMenuItem, getUserRow, openRowMenuItem } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
   rememberedOutcomeHint,
@@ -83,7 +83,7 @@ async function start({ saves = [] }: { saves?: Reply[] }) {
 const markoRow = () => getUserRow("marko");
 
 async function openDialog() {
-  await userEvent.click(within(markoRow()).getByRole("button", { name: "Otključaj" }));
+  await chooseRowMenuItem(markoRow(), "Otključaj");
   return screen.getByRole("dialog", { name: dialogName });
 }
 
@@ -148,7 +148,7 @@ describe("unlock user dialog", { timeout: 20_000 }, () => {
     expect(within(markoRow()).getByText("Čeka promenu lozinke")).toBeInTheDocument();
     expect(server.calls("get", "/users")).toBe(listReads);
     expect(queryClient.getQueryData(["users", "detail", "id-marko"])).toEqual(unlockedAccount());
-    const unlock = within(markoRow()).getByRole("button", { name: "Otključaj" });
+    const unlock = await openRowMenuItem(markoRow(), "Otključaj");
     expect(unlock).toHaveAttribute("aria-disabled", "true");
     expect(unlock).toHaveAccessibleDescription("Nalog nije zaključan.");
   });

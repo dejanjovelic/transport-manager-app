@@ -6,7 +6,7 @@ import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
-import { getUserRow } from "../test/userRows";
+import { chooseRowMenuItem, getUserRow } from "../test/userRows";
 import {
   createSessionServer,
   reply,
@@ -121,9 +121,7 @@ const hiddenMarkoRow = () =>
 
 /** Opens the dialog and waits until the fresh read has filled the form. */
 async function openDialog() {
-  await userEvent.click(
-    within(markoRow()).getByRole("button", { name: "Promeni ulogu" }),
-  );
+  await chooseRowMenuItem(markoRow(), "Promeni ulogu");
   const dialog = screen.getByRole("dialog", { name: dialogName });
   await within(dialog).findByLabelText("Uloga");
   return dialog;
@@ -197,9 +195,7 @@ describe("change role dialog", { timeout: 20_000 }, () => {
     const { server } = await start({});
     server.state.latencyMs = 100;
 
-    await userEvent.click(
-      within(markoRow()).getByRole("button", { name: "Promeni ulogu" }),
-    );
+    await chooseRowMenuItem(markoRow(), "Promeni ulogu");
     const dialog = screen.getByRole("dialog", { name: dialogName });
     expect(
       within(dialog).getByText("Učitavanje podataka korisnika..."),
@@ -620,9 +616,7 @@ describe("change role dialog", { timeout: 20_000 }, () => {
       reads: [{ status: 500 }, { status: 200, data: account() }],
     });
 
-    await userEvent.click(
-      within(markoRow()).getByRole("button", { name: "Promeni ulogu" }),
-    );
+    await chooseRowMenuItem(markoRow(), "Promeni ulogu");
     const dialog = screen.getByRole("dialog", { name: dialogName });
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       loadFailure,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, KeyRound, Lock, PencilLine, Shield, TriangleAlert, UserPlus } from "lucide-react";
+import { Eye, KeyRound, Lock, LockOpen, PencilLine, Shield, TriangleAlert, UserPlus } from "lucide-react";
 import { ActiveAccountsCard } from "../components/ActiveAccountsCard";
 import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
@@ -9,6 +9,7 @@ import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
 import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
 import { EmptyState } from "../components/EmptyState";
 import { ListPager } from "../components/ListPager";
+import { MoreActionsMenu } from "../components/MoreActionsMenu";
 import { ReactivateUserDialog } from "../components/ReactivateUserDialog";
 import { ResetUserPasswordDialog } from "../components/ResetUserPasswordDialog";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
@@ -258,30 +259,6 @@ function UserRow({
         >
           Izmeni podatke
         </RuleBlockedButton>
-        <RuleBlockedButton
-          className="secondary"
-          blockedReason={roleExplanation}
-          reasonId={`role-disabled-${user.id}`}
-          onClick={() => onChangeRole(user.id)}
-        >
-          Promeni ulogu
-        </RuleBlockedButton>
-        <RuleBlockedButton
-          className="secondary"
-          blockedReason={resetExplanation}
-          reasonId={`reset-disabled-${user.id}`}
-          onClick={() => onResetPassword(user)}
-        >
-          Resetuj lozinku
-        </RuleBlockedButton>
-        <RuleBlockedButton
-          className="secondary"
-          blockedReason={unlockExplanation}
-          reasonId={`unlock-disabled-${user.id}`}
-          onClick={() => onUnlock(user)}
-        >
-          Otključaj
-        </RuleBlockedButton>
         {/* One place for the status action: an active account can be deactivated, a deactivated one reactivated. */}
         {user.isActive ? (
           <RuleBlockedButton
@@ -302,6 +279,14 @@ function UserRow({
             Ponovo aktiviraj
           </RuleBlockedButton>
         )}
+        <MoreActionsMenu
+          menuId={`more-actions-${user.id}`}
+          items={[
+            { label: "Promeni ulogu", icon: Shield, blockedReason: roleExplanation, onSelect: () => onChangeRole(user.id) },
+            { label: "Resetuj lozinku", icon: KeyRound, blockedReason: resetExplanation, onSelect: () => onResetPassword(user) },
+            { label: "Otključaj", icon: LockOpen, blockedReason: unlockExplanation, onSelect: () => onUnlock(user) },
+          ]}
+        />
       </td>
     </tr>
   );

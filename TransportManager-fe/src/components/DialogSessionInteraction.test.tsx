@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { CreateUserResponse, User, UserList, UserListItem } from "../api/users";
 import { renderApp } from "../test/renderApp";
-import { getUserRow } from "../test/userRows";
+import { chooseRowMenuItem, getUserRow } from "../test/userRows";
 import {
   createSessionServer,
   installTestClock,
@@ -117,7 +117,7 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
     }
     if (kind === "role") {
       const markoRow = getUserRow("marko");
-      await user.click(within(markoRow).getByRole("button", { name: "Promeni ulogu" }));
+      await chooseRowMenuItem(markoRow, "Promeni ulogu", user);
       const role = screen.getByRole("dialog", { name: dialogNames.role });
       await user.selectOptions(await within(role).findByLabelText("Uloga"), "Viewer");
       return role;

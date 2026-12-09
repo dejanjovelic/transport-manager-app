@@ -321,6 +321,104 @@ $reason-bubble-arrow: 7px;
   }
 }
 
+// The `Još ▾` button and its menu of a row's less frequent actions (see MoreActionsMenu). The
+// menu is placed against the window (`position: fixed`), so the table's scroll area cannot clip
+// it. Only the focused item is highlighted (a mouse moves focus to the item under it); the focus
+// ring shows only after a key (`data-input="keyboard"`).
+.more-actions {
+  display: inline-block;
+  margin-top: 0.8rem;
+
+  > button {
+    margin-top: 0;
+  }
+
+  // The ring after Escape or Shift+Tab, as :focus-visible (see MoreActionsMenu).
+  > button[data-focus-ring]:focus {
+    outline: 2px solid $c-primary;
+    outline-offset: 2px;
+  }
+}
+
+.more-actions__menu {
+  position: fixed;
+  // As the reason bubble: above the top bar (26), below the dialogs (30) and the session UI. It
+  // closes on any scroll that moves its button, so it never drifts over the top bar.
+  z-index: 27;
+  top: 0;
+  left: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  max-width: min(20rem, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid $c-border;
+  border-radius: $radius-lg;
+  background: $c-surface;
+  box-shadow: $shadow-lg;
+  text-align: left;
+}
+
+.more-actions__menu button.more-actions__item {
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: $control-height;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: $radius-sm;
+  color: $c-text-2;
+  background: none;
+  box-shadow: none;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+
+  svg {
+    margin-top: 1px;
+    color: $c-faint;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  &:focus:hover {
+    background: $c-surface-muted;
+  }
+
+  // Blocked: greyed out, but its reason stays readable on the second line.
+  &[aria-disabled="true"] {
+    opacity: 1;
+    color: $c-faint;
+
+    svg {
+      color: $c-border-strong;
+    }
+  }
+}
+
+.more-actions__menu[data-input="keyboard"] button.more-actions__item:focus {
+  background: $c-surface-muted;
+  outline: 2px solid $c-primary;
+  outline-offset: -2px;
+}
+
+.more-actions__text {
+  display: grid;
+  gap: 2px;
+}
+
+.more-actions__reason {
+  color: $c-muted;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
 .page-link {
   display: inline-block;
   margin-top: 1.25rem;

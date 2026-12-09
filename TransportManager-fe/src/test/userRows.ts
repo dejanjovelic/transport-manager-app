@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 /**
  * The user-list table row of an account: the one row that contains an element whose whole text
@@ -18,4 +19,26 @@ export function getUserRow(username: string, options: { hidden?: boolean } = {})
 /** Waits until `getUserRow` finds the row. */
 export function findUserRow(username: string, options: { hidden?: boolean } = {}): Promise<HTMLElement> {
   return waitFor(() => getUserRow(username, options));
+}
+
+/**
+ * Opens the row's `Još` menu and returns the item with the accessible name `name`. The menu
+ * stays inside the row in the DOM, so the item is found within it.
+ */
+export async function openRowMenuItem(
+  row: HTMLElement,
+  name: string,
+  user: { click: (element: Element) => Promise<void> } = userEvent,
+): Promise<HTMLElement> {
+  await user.click(within(row).getByRole("button", { name: "Još" }));
+  return within(within(row).getByRole("menu")).getByRole("menuitem", { name });
+}
+
+/** Opens the row's `Još` menu and chooses the item `name`. */
+export async function chooseRowMenuItem(
+  row: HTMLElement,
+  name: string,
+  user: { click: (element: Element) => Promise<void> } = userEvent,
+): Promise<void> {
+  await user.click(await openRowMenuItem(row, name, user));
 }
