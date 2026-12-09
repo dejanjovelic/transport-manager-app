@@ -211,6 +211,11 @@ decision or conflict, present a concise preview before the first mutation:
   concrete value the difference adds. Default to the common practice; propose
   a departure only with a concrete reason. Say when you are unsure what the
   common practice is.
+  Give the source for each choice separately: the named pattern and the rule
+  in it, or the libraries you compared. Never use a blanket statement such as
+  "unless noted, each follows <pattern>": when the pattern does not cover a
+  choice, say so and give what common libraries do. When libraries differ,
+  say so and give the reason for your choice.
 
 End with an explicit request for approval.
 
@@ -283,8 +288,12 @@ Every precondition in the manual script must be reachable by the user. When a
 step needs data or state that the application cannot yet produce (for example
 accounts with a role or status that no UI or command creates yet), give the
 exact way to create it outside the application, such as a SQL block or command
-checked against the current schema on a copy. If no safe way exists, mark the step as
-not executable and say why.
+checked against the current schema on a copy. When a step depends on the
+environment, such as the window size, zoom, input device, or time zone, give
+one exact way to set it with exact values, and confirm by measuring or
+computing that the step's condition is reachable with that setting and the
+current data. If no safe way exists, mark the step as not executable and say
+why.
 
 Each manual step must name the exact screen or dialog by its visible title or
 heading, and the exact control to use. State whether the step includes a
