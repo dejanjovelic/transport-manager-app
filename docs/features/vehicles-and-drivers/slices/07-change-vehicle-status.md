@@ -12,6 +12,7 @@ Checks: request format, vehicle exists (`404`), version current (`409`). On succ
 
 **Frontend.**
 - The vehicle row, and the bottom area of the vehicle card on a narrow screen, gain the shared `Još ▾` menu (hidden for a `Viewer`) with `Promeni status`. An `Operator` now sees `Izmeni podatke` and `Još ▾`.
+- Shared `Još` menu: when the menu closes for any reason while focus is inside it, focus returns to `Još`. Today a scroll that moves `Još`, a window resize, or a reason bubble opening closes the menu and leaves focus on the page itself. The fix is in the shared component, so it also applies to the user list. A press on another control still reaches that control, as `docs/DESIGN.md` already requires (decided by the user on 2026-12-09 in the review of UI restyle Slice 06).
 - `Promeni status` opens a small centred dialog with one choice of status, opened directly from the row and its version. The row updates in place.
 - After a successful change the pop-up `Status vozila {plate} je promenjen.` appears. When the chosen status equals the existing one (the reply carries the same version that was sent), the dialog closes without a pop-up.
 - After `409` the dialog reloads the vehicle and resets the choice to the reloaded status. The shared handling applies, with the remembered-outcome hint on `VEHICLE_VERSION_CONFLICT`.
@@ -25,6 +26,7 @@ Checks: request format, vehicle exists (`404`), version current (`409`). On succ
 - Choosing the current status returns `200`, keeps the version, and writes no entry; the UI shows no pop-up.
 - An edit form opened before the status change gets `409` on save.
 - `Promeni status` is in the `Još` menu on a row and on a card, and the `Još` button is hidden for a `Viewer`.
+- When the `Još` menu closes for any reason while focus is inside it (including a scroll that moves `Još`, a window resize, and a reason bubble opening), focus returns to `Još`, on the vehicle list and on the user list.
 - The dialog shows the Serbian labels; after a `409` it shows the reloaded status.
 - After a real change the pop-up `Status vozila {plate} je promenjen.` appears once.
 
@@ -33,7 +35,7 @@ Checks: request format, vehicle exists (`404`), version current (`409`). On succ
 - API (status endpoint, generated frontend types)
 - Application services (version check, no-op, audit)
 - Persistence (vehicle, audit entry)
-- Frontend (`Još` menu on vehicle rows and cards, status dialog, pop-up)
+- Frontend (`Još` menu on vehicle rows and cards, status dialog, pop-up; the shared `Još` menu's focus after closing, which also changes the user list)
 
 This is not an implementation checklist.
 
@@ -53,7 +55,7 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for authorization, field errors, `404`, `409`, the audit entry, the no-op, and the `409` of an earlier-opened edit.
-- Frontend tests for the `Još` menu on a row and a card, its absence for a `Viewer`, the dialog labels, the in-place update, the `409` reload, the pop-up after a change, and no pop-up after choosing the current status.
+- Frontend tests for the `Još` menu on a row and a card, its absence for a `Viewer`, focus returning to `Još` when the menu closes on a scroll, a resize, or a reason bubble opening, the dialog labels, the in-place update, the `409` reload, the pop-up after a change, and no pop-up after choosing the current status.
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions
