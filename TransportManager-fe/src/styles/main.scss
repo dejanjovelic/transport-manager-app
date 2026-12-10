@@ -15,6 +15,17 @@ $danger: $c-danger;
   box-sizing: border-box;
 }
 
+// The scrollbar's space is always kept, so the page does not shift sideways when an open dialog
+// hides the scrollbar. Overlay scrollbars (phones, macOS) take no space and are unaffected.
+html {
+  scrollbar-gutter: stable;
+}
+
+// While a dialog or the side panel is open, the page behind it does not scroll.
+html.dialog-open {
+  overflow: hidden;
+}
+
 body {
   margin: 0;
   min-width: 320px;
@@ -761,11 +772,32 @@ $reason-bubble-arrow: 7px;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 12px;
   margin-top: 20px;
 
   button {
     margin-top: 0;
+  }
+}
+
+// Touch screens: the buttons of a dialog's button row are at least 44 px tall, as the panel's ✕.
+@media (any-pointer: coarse) {
+  .dialog-actions button {
+    min-height: 44px;
+  }
+}
+
+// Both texts of a ButtonLabel in the same grid cell, so the button keeps the longer one's width.
+.button-label {
+  display: inline-grid;
+
+  &__text {
+    grid-area: 1 / 1;
+    text-align: center;
+
+    &[aria-hidden="true"] {
+      visibility: hidden;
+    }
   }
 }
 

@@ -39,6 +39,17 @@ export function DialogLayerProvider({ children }: { children: ReactNode }) {
     }
   }, [focusRequest]);
 
+  // The page behind an open dialog does not scroll (docs/DESIGN.md, "Dialog button row and page
+  // scroll"); the class on the root element stops it, and the styles keep the page from shifting.
+  const dialogOpen = openCount > 0;
+  useEffect(() => {
+    if (!dialogOpen) {
+      return undefined;
+    }
+    document.documentElement.classList.add("dialog-open");
+    return () => document.documentElement.classList.remove("dialog-open");
+  }, [dialogOpen]);
+
   const companionRef = useCallback((element: HTMLElement | null) => {
     if (element === null) {
       return undefined;
@@ -77,14 +88,14 @@ export function DialogLayerProvider({ children }: { children: ReactNode }) {
   const value = useMemo<DialogLayerValue>(
     () => ({
       host,
-      dialogOpen: openCount > 0,
+      dialogOpen,
       setHost,
       registerDialog,
       isTopDialog: (element) => topDialog()?.element === element,
       companionRef,
       companions: () => companionElements.current,
     }),
-    [host, openCount, registerDialog, companionRef],
+    [host, dialogOpen, registerDialog, companionRef],
   );
 
   return <DialogLayerContext.Provider value={value}>{children}</DialogLayerContext.Provider>;

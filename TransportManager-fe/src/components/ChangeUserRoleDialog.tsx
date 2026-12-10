@@ -7,6 +7,7 @@ import { changeUserRole, userQueryKeys, type User, type UserRoleFilter } from ".
 import { fetchUserFresh, replaceUserRows } from "../utils/userCache";
 import { notBlank, roleMessage } from "../utils/userForm";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
+import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
 
 type RoleForm = { role: UserRoleFilter | "" };
@@ -205,7 +206,7 @@ export function ChangeUserRoleDialog({
               Otkaži
             </button>
             <button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Čuvanje…" : "Sačuvaj"}
+              <ButtonLabel label="Sačuvaj" alternative="Čuvanje…" showAlternative={isSubmitting} />
             </button>
           </div>
         </form>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { unlockUser, userQueryKeys, type UserListItem } from "../api/users";
 import { replaceUserRows } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
+import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
 
 const genericFailureMessage = "Nalog nije otključan. Pokušajte ponovo.";
@@ -68,7 +69,7 @@ export function UnlockUserDialog({ user, onClose }: { user: UserListItem; onClos
           Otkaži
         </button>
         <button type="button" disabled={submitting} onClick={() => void confirm()}>
-          {submitting ? "Otključavanje…" : "Otključaj"}
+          <ButtonLabel label="Otključaj" alternative="Otključavanje…" showAlternative={submitting} />
         </button>
       </div>
     </Dialog>

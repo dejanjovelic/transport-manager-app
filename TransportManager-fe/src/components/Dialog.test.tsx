@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode, useState } from "react";
 import { UserMinus } from "lucide-react";
@@ -42,6 +42,31 @@ async function open(stacked = false) {
 }
 
 const underlay = () => document.querySelector(".dialog-underlay")!;
+
+describe("page scroll lock", () => {
+  const locked = () => document.documentElement.classList.contains("dialog-open");
+
+  it("locks the page while a dialog is open and unlocks it only when the last one closes", async () => {
+    await open(true);
+    expect(locked()).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Drugi dijalog" }));
+    await userEvent.click(screen.getByRole("button", { name: "Zatvori drugi" }));
+    expect(locked()).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Zatvori" }));
+    expect(locked()).toBe(false);
+  });
+
+  it("unlocks the page when the screen with an open dialog goes away", async () => {
+    await open();
+    expect(locked()).toBe(true);
+
+    cleanup();
+
+    expect(locked()).toBe(false);
+  });
+});
 
 describe("dialog focus containment", () => {
   it("focuses the first control on open", async () => {

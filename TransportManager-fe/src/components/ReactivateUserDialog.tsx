@@ -5,6 +5,7 @@ import { reactivateUser, userQueryKeys, type UserListItem } from "../api/users";
 import { useTemporaryPassword } from "../context/TemporaryPasswordContextDefinition";
 import { applyReactivation } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
+import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
 
 const genericFailureMessage = "Nalog nije ponovo aktiviran. Pokušajte ponovo.";
@@ -78,7 +79,7 @@ export function ReactivateUserDialog({ user, onClose }: { user: UserListItem; on
           Otkaži
         </button>
         <button type="button" disabled={submitting} onClick={() => void confirm()}>
-          {submitting ? "Aktivacija…" : "Aktiviraj"}
+          <ButtonLabel label="Aktiviraj" alternative="Aktivacija…" showAlternative={submitting} />
         </button>
       </div>
     </Dialog>

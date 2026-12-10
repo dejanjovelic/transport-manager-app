@@ -6,6 +6,7 @@ import { updateUserProfile, userQueryKeys, type User } from "../api/users";
 import { fetchUserFresh, replaceUserRows } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
 import { firstNameMessage, lastNameMessage, notBlank } from "../utils/userForm";
+import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
 
 type ProfileForm = {
@@ -225,7 +226,7 @@ export function EditUserProfileDialog({ userId, onClose }: { userId: string; onC
               Otkaži
             </button>
             <button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Čuvanje…" : "Sačuvaj"}
+              <ButtonLabel label="Sačuvaj" alternative="Čuvanje…" showAlternative={isSubmitting} />
             </button>
           </div>
         </form>

@@ -1,6 +1,7 @@
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import type { IssuedTemporaryPassword } from "../context/TemporaryPasswordContextDefinition";
+import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
 
 type CopyState = "idle" | "copied" | "failed";
@@ -43,7 +44,7 @@ export function TemporaryPasswordDialog({
       </dl>
       <div className="dialog-actions">
         <button type="button" className="secondary" onClick={() => void copy()}>
-          {copyState === "copied" ? "Kopirano" : "Kopiraj"}
+          <ButtonLabel label="Kopiraj" alternative="Kopirano" showAlternative={copyState === "copied"} />
         </button>
         <button type="button" onClick={onClose}>
           Lozinka je kopirana, zatvori

@@ -5,6 +5,7 @@ import { resetUserPassword, userQueryKeys, type UserListItem } from "../api/user
 import { useTemporaryPassword } from "../context/TemporaryPasswordContextDefinition";
 import { replaceUserRows } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
+import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
 
 const genericFailureMessage = "Lozinka nije resetovana. Pokušajte ponovo.";
@@ -78,7 +79,7 @@ export function ResetUserPasswordDialog({ user, onClose }: { user: UserListItem;
           Otkaži
         </button>
         <button type="button" disabled={submitting} onClick={() => void confirm()}>
-          {submitting ? "Resetovanje…" : "Resetuj lozinku"}
+          <ButtonLabel label="Resetuj lozinku" alternative="Resetovanje…" showAlternative={submitting} />
         </button>
       </div>
     </Dialog>

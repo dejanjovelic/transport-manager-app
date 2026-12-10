@@ -4,6 +4,7 @@ import { useState } from "react";
 import { deactivateUser, userQueryKeys, type UserListItem } from "../api/users";
 import { applyDeactivation } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
+import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
 
 const genericFailureMessage = "Nalog nije deaktiviran. Pokušajte ponovo.";
@@ -69,7 +70,7 @@ export function DeactivateUserDialog({ user, onClose }: { user: UserListItem; on
           Otkaži
         </button>
         <button type="button" className="danger" disabled={submitting} onClick={() => void confirm()}>
-          {submitting ? "Deaktivacija…" : "Deaktiviraj"}
+          <ButtonLabel label="Deaktiviraj" alternative="Deaktivacija…" showAlternative={submitting} />
         </button>
       </div>
     </Dialog>

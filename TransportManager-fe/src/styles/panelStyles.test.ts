@@ -103,3 +103,39 @@ describe("side panel styles", () => {
     expect(valueIn(base, ".dialog__body .dialog-actions", "bottom")).toBe("0px");
   });
 });
+
+describe("dialog button row and page scroll styles", () => {
+  it("puts 12 px between the buttons of a dialog's button row", () => {
+    expect(valueIn(styleRules(sheet.cssRules), ".dialog-actions", "gap")).toBe("12px");
+  });
+
+  it("makes the buttons of the row at least 44 px tall on touch screens", () => {
+    const touch = mediaRules("any-pointer: coarse");
+
+    expect(parseFloat(valueIn(touch, ".dialog-actions button", "min-height"))).toBeGreaterThanOrEqual(44);
+  });
+
+  it("stops the page scrolling while a dialog is open and always keeps the scrollbar's space", () => {
+    const base = styleRules(sheet.cssRules);
+
+    expect(valueIn(base, "html.dialog-open", "overflow")).toBe("hidden");
+    expect(valueIn(base, "html", "scrollbar-gutter")).toBe("stable");
+  });
+
+  it("stacks both texts of a button label in one place and hides the one not shown", () => {
+    const base = styleRules(sheet.cssRules);
+
+    expect(valueIn(base, ".button-label", "display")).toBe("inline-grid");
+    expect(valueIn(base, ".button-label__text", "grid-area").replace(/\s/g, "")).toMatch(/^1\/1/);
+    document.body.innerHTML =
+      '<span class="button-label"><span class="button-label__text">A</span>' +
+      '<span class="button-label__text" aria-hidden="true">B</span></span>';
+    const [shown, hidden] = Array.from(document.querySelectorAll(".button-label__text"));
+    const visibility = (element: Element) =>
+      base.filter((rule) => element.matches(rule.selectorText)).map((rule) => rule.style.getPropertyValue("visibility")).filter(Boolean);
+
+    expect(visibility(hidden)).toEqual(["hidden"]);
+    expect(visibility(shown)).toEqual([]);
+    document.body.innerHTML = "";
+  });
+});

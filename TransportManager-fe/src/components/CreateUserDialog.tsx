@@ -10,6 +10,7 @@ import {
 import { useTemporaryPassword } from "../context/TemporaryPasswordContextDefinition";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
 import { firstNameMessage, lastNameMessage, notBlank, roleMessage } from "../utils/userForm";
+import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
 
 type CreateUserForm = {
@@ -188,7 +189,7 @@ export function CreateUserDialog({
             Otkaži
           </button>
           <button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Čuvanje…" : "Sačuvaj"}
+            <ButtonLabel label="Sačuvaj" alternative="Čuvanje…" showAlternative={isSubmitting} />
           </button>
         </div>
       </form>
