@@ -92,6 +92,7 @@ export function DialogLayerProvider({ children }: { children: ReactNode }) {
       setHost,
       registerDialog,
       isTopDialog: (element) => topDialog()?.element === element,
+      topDialogInitialFocus: () => topDialog()?.initialFocus() ?? null,
       companionRef,
       companions: () => companionElements.current,
     }),

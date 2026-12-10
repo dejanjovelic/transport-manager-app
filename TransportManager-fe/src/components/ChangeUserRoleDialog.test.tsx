@@ -18,6 +18,7 @@ import {
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
 import { findActiveAccountCount } from "../test/activeAccounts";
+import { expectNoPopUp, popUpTexts } from "../test/popUps";
 
 const conflictMessage =
   "Nalog je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.";
@@ -330,6 +331,26 @@ describe("change role dialog", { timeout: 20_000 }, () => {
     );
     expect(cachedRow).not.toHaveProperty("concurrencyStamp");
     expect(server.calls("get", "/users")).toBe(listReads);
+    expect(popUpTexts()).toEqual(["Uloga korisnika marko je promenjena."]);
+  });
+
+  it("shows no pop-up when the role saved is the one the account already has", async () => {
+    // The server's no-op: the same role with the same stamp that was sent.
+    const { bodies } = await start({ saves: [{ status: 200, data: account() }] });
+    const dialog = await openDialog();
+    expect(within(dialog).getByLabelText("Uloga")).toHaveValue("Operator");
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Sačuvaj" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: dialogName }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(bodies).toEqual([{ role: "Operator", concurrencyStamp: "stamp-1" }]);
+    expectNoPopUp();
   });
 
   it("after a 409 shows the conflict message, resets the choice to the reloaded role, and saves with the new stamp", async () => {
@@ -481,6 +502,7 @@ describe("change role dialog", { timeout: 20_000 }, () => {
     await save(dialog);
 
     expect(within(dialog).getByRole("alert")).toHaveTextContent(message);
+    expectNoPopUp();
   });
 
   it("shows a role field error beside the field and any other field error as a form error", async () => {
@@ -526,6 +548,7 @@ describe("change role dialog", { timeout: 20_000 }, () => {
     expect(within(dialog).getByRole("alert")).toHaveTextContent(busyMessage);
     expect(within(dialog).getByLabelText("Uloga")).toHaveValue("Viewer");
     expect(server.calls("put", "/users/id-marko/role")).toBe(1);
+    expectNoPopUp();
 
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Sačuvaj" }),
@@ -536,6 +559,7 @@ describe("change role dialog", { timeout: 20_000 }, () => {
       ).not.toBeInTheDocument(),
     );
     expect(server.calls("put", "/users/id-marko/role")).toBe(2);
+    expect(popUpTexts()).toEqual(["Uloga korisnika marko je promenjena."]);
   });
 
   it.each<[string, Reply]>([
@@ -569,6 +593,7 @@ describe("change role dialog", { timeout: 20_000 }, () => {
       expect(server.calls("put", "/users/id-marko/role")).toBe(1);
       expect(server.calls("get", "/users")).toBe(listReads);
       expect(server.calls("get", "/users/id-marko")).toBe(1);
+      expectNoPopUp();
     },
   );
 

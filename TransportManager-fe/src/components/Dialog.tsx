@@ -91,6 +91,7 @@ export function Dialog({
       opener,
       lastFocused: () =>
         lastFocused.current?.isConnected ? lastFocused.current : initialFocusTarget(element, variantRef.current),
+      initialFocus: () => initialFocusTarget(element, variantRef.current),
     });
     // The panel starts off-screen while it slides in; scrolling it into view would make it jump.
     initialFocusTarget(element, variantRef.current).focus(

@@ -932,3 +932,95 @@ $panel-padding: 20px;
     letter-spacing: 0.08em;
   }
 }
+
+// Success pop-ups (docs/DESIGN.md, "Success pop-ups"): bottom centre, newest on top, above the
+// dialogs (z-index 30) and below the session UI (40) and the session check (50). The empty
+// region lets clicks through; only the pop-ups themselves take them.
+.pop-ups {
+  position: fixed;
+  z-index: 35;
+  bottom: 20px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: max-content;
+  max-width: min(400px, calc(100vw - 40px));
+  transform: translateX(-50%);
+  pointer-events: none;
+
+  @include narrow {
+    right: 14px;
+    bottom: 14px;
+    left: 14px;
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+}
+
+// On a narrow screen the side panel fills the screen and its button row (73 px tall on a touch
+// screen) is at the bottom: the stack sits above it instead of covering `Sačuvaj`.
+@include narrow {
+  body:has(.dialog--panel) .pop-ups {
+    bottom: 88px;
+  }
+}
+
+// The mockup's green toast, darkened so the white 13 px text has a contrast of at least 4.5:1.
+.pop-up {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: $radius;
+  color: #fff;
+  background: $c-success;
+  box-shadow: $shadow-lg;
+  font-size: 13px;
+  font-weight: 500;
+  pointer-events: auto;
+  animation: pop-up-in 0.25s ease-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+
+  &__icon {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+  }
+
+  &__text {
+    flex: 1;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+button.pop-up__close {
+  flex-shrink: 0;
+  margin: 0;
+  color: inherit;
+
+  &:where(:hover:not(:disabled)) {
+    color: inherit;
+    background: rgba(255, 255, 255, 0.15);
+  }
+}
+
+// Touch screens: as the panel's ✕, a tap area of at least 44 × 44 px.
+@media (any-pointer: coarse) {
+  button.pop-up__close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@keyframes pop-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

@@ -9,6 +9,7 @@ import { getUserRow } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import { rememberedOutcomeHint, unknownOutcomeMessage, unknownOutcomePasswordNote } from "../utils/userWriteFailure";
 import { findActiveAccountCount } from "../test/activeAccounts";
+import { expectNoPopUp, popUpTexts } from "../test/popUps";
 
 const conflictMessage = "Nalog je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.";
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
@@ -266,6 +267,19 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     const cachedRow = (cachedLists[0].state.data as UserList).items.find((item) => item.id === "id-marko");
     expect(cachedRow).not.toHaveProperty("concurrencyStamp");
     expect(server.calls("get", "/users")).toBe(listReads);
+    expect(popUpTexts()).toEqual(["Podaci korisnika marko su sačuvani."]);
+  });
+
+  it("confirms with the pop-up also a save that changed nothing", async () => {
+    // The server's no-op: the same data with the same stamp.
+    const { bodies } = await start({ saves: [{ status: 200, data: account() }] });
+    const dialog = await openDialog();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sačuvaj" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument());
+    expect(bodies).toHaveLength(1);
+    expect(popUpTexts()).toEqual(["Podaci korisnika marko su sačuvani."]);
   });
 
   it("shows field errors beside their fields and a field it does not show as a form error", async () => {
@@ -376,6 +390,7 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     await save(dialog);
 
     expect(within(dialog).getByRole("alert")).toHaveTextContent(inactive);
+    expectNoPopUp();
   });
 
   it("keeps the input and the dialog open on DATABASE_BUSY and saves again only by hand", async () => {
@@ -390,10 +405,12 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     expect(within(dialog).getByRole("alert")).toHaveTextContent(busyMessage);
     expect(within(dialog).getByLabelText("Ime")).toHaveValue("Uneto");
     expect(server.calls("put", "/users/id-marko/profile")).toBe(1);
+    expectNoPopUp();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Sačuvaj" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument());
     expect(server.calls("put", "/users/id-marko/profile")).toBe(2);
+    expect(popUpTexts()).toEqual(["Podaci korisnika marko su sačuvani."]);
   });
 
   it.each<[string, Reply]>([
@@ -420,6 +437,7 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     expect(server.calls("put", "/users/id-marko/profile")).toBe(1);
     expect(server.calls("get", "/users")).toBe(listReads);
     expect(server.calls("get", "/users/id-marko")).toBe(1);
+    expectNoPopUp();
   });
 
   it("cannot be closed while a save is in flight", async () => {

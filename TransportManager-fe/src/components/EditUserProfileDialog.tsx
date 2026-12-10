@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
 import { isUnauthorized } from "../api/requestFailure";
 import { updateUserProfile, userQueryKeys, type User } from "../api/users";
+import { usePopUps } from "../context/PopUpContextDefinition";
 import { fetchUserFresh, replaceUserRows } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
 import { firstNameMessage, lastNameMessage, notBlank } from "../utils/userForm";
@@ -38,6 +39,7 @@ type LoadState = "loading" | "loaded" | "failed";
  */
 export function EditUserProfileDialog({ userId, onClose }: { userId: string; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const popUps = usePopUps();
   const outcome = useUserWriteOutcome({
     issuesTemporaryPassword: false,
     staleQueryKeys: [userQueryKeys.list, userQueryKeys.detail(userId)],
@@ -120,6 +122,8 @@ export function EditUserProfileDialog({ userId, onClose }: { userId: string; onC
       queryClient.setQueryData(userQueryKeys.detail(userId), user);
       updateRows(user);
       onClose();
+      // Also after a save that changed nothing: the data is saved as shown.
+      popUps.show(`Podaci korisnika ${user.username} su sačuvani.`);
     } catch (error: unknown) {
       const { failure, formMessages: messages } = outcome.failed(error);
       const form: string[] = [];

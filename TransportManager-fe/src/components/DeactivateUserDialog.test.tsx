@@ -15,6 +15,7 @@ import {
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
 import { findActiveAccountCount, shownActiveAccountCount } from "../test/activeAccounts";
+import { expectNoPopUp, popUpTexts } from "../test/popUps";
 
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
 const alreadyInactiveMessage = "Nalog je već neaktivan.";
@@ -145,6 +146,7 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
     expect(bodies).toEqual([undefined]);
     expect(headers[0]).toEqual(expect.any(String));
     expect(headers[0]).not.toBe("");
+    expect(popUpTexts()).toEqual(["Nalog marko je deaktiviran."]);
     // The row stays in the active view until the list is read again, now marked inactive.
     expect(within(markoRow()).getByText("Neaktivan")).toBeInTheDocument();
     expect(shownActiveAccountCount()).toBe("1 / 6");
@@ -171,6 +173,7 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
     expect(alert).toHaveTextContent(message);
     expect(alert).not.toHaveTextContent(rememberedOutcomeHint);
     expect(screen.getByRole("dialog", { name: dialogName })).toBeInTheDocument();
+    expectNoPopUp();
   });
 
   it("shows the generic failure for an empty 403 or a server error", async () => {
@@ -182,6 +185,7 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
 
     await confirm(dialog);
     expect(within(dialog).getByRole("alert")).toHaveTextContent(genericFailure);
+    expectNoPopUp();
   });
 
   it("keeps the dialog open on DATABASE_BUSY and confirms again only by hand", async () => {
@@ -194,10 +198,12 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
 
     expect(within(dialog).getByRole("alert")).toHaveTextContent(busyMessage);
     expect(server.calls("post", "/users/id-marko/deactivate")).toBe(1);
+    expectNoPopUp();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Deaktiviraj" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument());
     expect(server.calls("post", "/users/id-marko/deactivate")).toBe(2);
+    expect(popUpTexts()).toEqual(["Nalog marko je deaktiviran."]);
   });
 
   it.each<[string, Reply]>([

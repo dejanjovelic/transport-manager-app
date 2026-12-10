@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { isUnauthorized } from "../api/requestFailure";
 import { changeUserRole, userQueryKeys, type User, type UserRoleFilter } from "../api/users";
+import { usePopUps } from "../context/PopUpContextDefinition";
 import { fetchUserFresh, replaceUserRows } from "../utils/userCache";
 import { notBlank, roleMessage } from "../utils/userForm";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
@@ -36,6 +37,7 @@ export function ChangeUserRoleDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const popUps = usePopUps();
   const outcome = useUserWriteOutcome({
     issuesTemporaryPassword: false,
     staleQueryKeys: [userQueryKeys.list, userQueryKeys.detail(userId)],
@@ -114,6 +116,11 @@ export function ChangeUserRoleDialog({
       queryClient.setQueryData(userQueryKeys.detail(userId), user);
       replaceUserRows(queryClient, user);
       onClose();
+      // Saving the role the account already has is a no-op that keeps the version; saying the
+      // role was changed would be untrue (docs/DESIGN.md, "Success pop-ups").
+      if (user.concurrencyStamp !== loaded.concurrencyStamp) {
+        popUps.show(`Uloga korisnika ${user.username} je promenjena.`);
+      }
     } catch (error: unknown) {
       const { failure, formMessages: messages } = outcome.failed(error);
       const form: string[] = [];

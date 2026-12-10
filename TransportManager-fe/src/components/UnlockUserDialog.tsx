@@ -2,6 +2,7 @@ import { LockOpen } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { unlockUser, userQueryKeys, type UserListItem } from "../api/users";
+import { usePopUps } from "../context/PopUpContextDefinition";
 import { replaceUserRows } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
 import { ButtonLabel } from "./ButtonLabel";
@@ -15,6 +16,7 @@ const genericFailureMessage = "Nalog nije otključan. Pokušajte ponovo.";
  */
 export function UnlockUserDialog({ user, onClose }: { user: UserListItem; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const popUps = usePopUps();
   const outcome = useUserWriteOutcome({
     issuesTemporaryPassword: false,
     staleQueryKeys: [userQueryKeys.list, userQueryKeys.detail(user.id)],
@@ -31,6 +33,7 @@ export function UnlockUserDialog({ user, onClose }: { user: UserListItem; onClos
       queryClient.setQueryData(userQueryKeys.detail(user.id), unlocked);
       replaceUserRows(queryClient, unlocked);
       onClose();
+      popUps.show(`Nalog ${unlocked.username} je otključan.`);
     } catch (error: unknown) {
       const { failure, formMessages: messages } = outcome.failed(error);
       setSubmitting(false);

@@ -15,6 +15,7 @@ import {
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
 import { findActiveAccountCount, shownActiveAccountCount } from "../test/activeAccounts";
+import { expectNoPopUp } from "../test/popUps";
 
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
 const alreadyActiveMessage = "Nalog je već aktivan.";
@@ -167,6 +168,8 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
     expect(within(jovanRow()).queryByText("Zaključan")).not.toBeInTheDocument();
     expect(shownActiveAccountCount()).toBe("2 / 6");
     expect(server.calls("get", "/users")).toBe(listReads);
+    // The one-time dialog was the confirmation; no pop-up follows.
+    expectNoPopUp();
     // The status action of the now active row is the deactivation again.
     expect(within(jovanRow()).queryByRole("button", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
     expect(within(jovanRow()).getByRole("button", { name: "Deaktiviraj" })).toBeInTheDocument();

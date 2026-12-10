@@ -15,6 +15,7 @@ import {
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
 import { findActiveAccountCount } from "../test/activeAccounts";
+import { expectNoPopUp, popUpTexts } from "../test/popUps";
 
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
 const inactiveMessage = "Nalog je neaktivan i ne može se otključati.";
@@ -143,6 +144,7 @@ describe("unlock user dialog", { timeout: 20_000 }, () => {
     expect(bodies).toEqual([undefined]);
     expect(headers[0]).toEqual(expect.any(String));
     expect(headers[0]).not.toBe("");
+    expect(popUpTexts()).toEqual(["Nalog marko je otključan."]);
     // The row is updated from the response without a refetch; the other flag stays.
     expect(within(markoRow()).queryByText("Zaključan")).not.toBeInTheDocument();
     expect(within(markoRow()).getByText("Čeka promenu lozinke")).toBeInTheDocument();
@@ -167,6 +169,7 @@ describe("unlock user dialog", { timeout: 20_000 }, () => {
     expect(alert).toHaveTextContent(message);
     expect(alert).not.toHaveTextContent(rememberedOutcomeHint);
     expect(screen.getByRole("dialog", { name: dialogName })).toBeInTheDocument();
+    expectNoPopUp();
   });
 
   it("shows the generic failure for an empty 403 or a server error", async () => {
@@ -178,6 +181,7 @@ describe("unlock user dialog", { timeout: 20_000 }, () => {
 
     await confirm(dialog);
     expect(within(dialog).getByRole("alert")).toHaveTextContent(genericFailure);
+    expectNoPopUp();
   });
 
   it("keeps the dialog open on DATABASE_BUSY and confirms again only by hand", async () => {
@@ -230,11 +234,14 @@ describe("unlock user dialog", { timeout: 20_000 }, () => {
     await confirm(dialog);
     expect(within(dialog).getByRole("alert")).toHaveTextContent(unknownOutcomeMessage);
     expect(within(dialog).getByRole("alert")).not.toHaveTextContent(rememberedOutcomePasswordNote);
+    expectNoPopUp();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Otključaj" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument());
     expect(within(markoRow()).queryByText("Zaključan")).not.toBeInTheDocument();
+    // An account that was no longer locked is unlocked all the same, so the text is true.
+    expect(popUpTexts()).toEqual(["Nalog marko je otključan."]);
   });
 
   it("cannot be closed while the request is in flight, and closes on Escape otherwise", async () => {

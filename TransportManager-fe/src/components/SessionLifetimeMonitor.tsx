@@ -1,6 +1,7 @@
 import { Clock, Hourglass, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from "react";
 import { useAuth } from "../context/AuthContextDefinition";
+import { PopUpProvider } from "../context/PopUpContext";
 import { sessionClock } from "../utils/sessionClock";
 import {
   formatCountdown,
@@ -304,9 +305,12 @@ export function SessionLifetimeMonitor({ children }: PropsWithChildren) {
         </section>
       )}
       {!hidden && <ConnectionNotice />}
-      {/* Dialogs render inside the session content, so the session check hides them with it. */}
+      {/* Dialogs and success pop-ups render inside the session content, so the session check
+          hides them with it. */}
       <div className="session-content" inert={hidden} aria-hidden={hidden || undefined}>
-        <DialogUnderlay>{children}</DialogUnderlay>
+        <PopUpProvider>
+          <DialogUnderlay>{children}</DialogUnderlay>
+        </PopUpProvider>
       </div>
       {hidden && (
         <section className="session-check" role="alertdialog" aria-labelledby="session-check-title">

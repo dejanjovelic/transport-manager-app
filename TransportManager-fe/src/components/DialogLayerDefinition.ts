@@ -7,6 +7,8 @@ export interface DialogRegistration {
   opener: HTMLElement | null;
   /** The dialog control that last had focus, or its first control. */
   lastFocused: () => HTMLElement | null;
+  /** Where focus goes when the dialog opens. */
+  initialFocus: () => HTMLElement;
 }
 
 export interface DialogLayerValue {
@@ -18,6 +20,8 @@ export interface DialogLayerValue {
   /** Registers an open dialog and returns its unregistration. */
   registerDialog: (dialog: DialogRegistration) => () => void;
   isTopDialog: (element: HTMLElement) => boolean;
+  /** Where the top dialog puts focus when it opens, or null when no dialog is open. */
+  topDialogInitialFocus: () => HTMLElement | null;
   /**
    * A ref callback for session UI whose controls join the top dialog's Tab cycle while it is
    * visible (the session warnings). When it disappears while it had focus, focus goes back to

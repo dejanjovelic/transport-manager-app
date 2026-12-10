@@ -15,6 +15,7 @@ import {
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
 import { findActiveAccountCount, shownActiveAccountCount } from "../test/activeAccounts";
+import { expectNoPopUp } from "../test/popUps";
 
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
 const inactiveMessage = "Nalog je neaktivan. Da biste izdali novu lozinku, ponovo ga aktivirajte.";
@@ -165,6 +166,8 @@ describe("reset user password dialog", { timeout: 20_000 }, () => {
     expect(within(jovanRow()).queryByText("Zaključan")).not.toBeInTheDocument();
     expect(shownActiveAccountCount()).toBe("2 / 6");
     expect(server.calls("get", "/users")).toBe(listReads);
+    // The one-time dialog was the confirmation; no pop-up follows.
+    expectNoPopUp();
   });
 
   it("runs again on a second confirmation from the list and shows the second password", async () => {

@@ -13,6 +13,7 @@ import {
   unknownOutcomePasswordNote,
 } from "../utils/userWriteFailure";
 import { findActiveAccountCount } from "../test/activeAccounts";
+import { expectNoPopUp } from "../test/popUps";
 
 const usernameMessage =
   "Korisničko ime mora imati od 3 do 50 karaktera i može sadržati samo slova a-z i A-Z, cifre i znakove - . _ @ +.";
@@ -165,6 +166,10 @@ describe("create user dialog", { timeout: 20_000 }, () => {
     expect(JSON.stringify(queryClient.getQueryCache().getAll().map((query) => query.state.data))).not.toContain(
       temporaryPassword,
     );
+    // The one-time dialog is the confirmation; no pop-up follows, also after it closes.
+    expectNoPopUp();
+    await userEvent.click(within(passwordDialog).getByRole("button", { name: "Lozinka je kopirana, zatvori" }));
+    expectNoPopUp();
   });
 
   it("shows every field error from errors beside its field", async () => {

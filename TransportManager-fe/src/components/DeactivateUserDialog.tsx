@@ -2,6 +2,7 @@ import { UserMinus } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { deactivateUser, userQueryKeys, type UserListItem } from "../api/users";
+import { usePopUps } from "../context/PopUpContextDefinition";
 import { applyDeactivation } from "../utils/userCache";
 import { useUserWriteOutcome } from "../utils/useUserWriteOutcome";
 import { ButtonLabel } from "./ButtonLabel";
@@ -15,6 +16,7 @@ const genericFailureMessage = "Nalog nije deaktiviran. Pokušajte ponovo.";
  */
 export function DeactivateUserDialog({ user, onClose }: { user: UserListItem; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const popUps = usePopUps();
   const outcome = useUserWriteOutcome({
     issuesTemporaryPassword: false,
     staleQueryKeys: [userQueryKeys.list, userQueryKeys.detail(user.id)],
@@ -31,6 +33,7 @@ export function DeactivateUserDialog({ user, onClose }: { user: UserListItem; on
       queryClient.setQueryData(userQueryKeys.detail(user.id), deactivated);
       applyDeactivation(queryClient, deactivated);
       onClose();
+      popUps.show(`Nalog ${deactivated.username} je deaktiviran.`);
     } catch (error: unknown) {
       const { failure, formMessages: messages } = outcome.failed(error);
       setSubmitting(false);
