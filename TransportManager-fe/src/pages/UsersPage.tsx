@@ -3,6 +3,7 @@ import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, KeyRound, Lock, LockOpen, PencilLine, Shield, TriangleAlert, UserPlus } from "lucide-react";
 import { ActiveAccountsCard } from "../components/ActiveAccountsCard";
+import { CardList, type RecordCard } from "../components/CardList";
 import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
 import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
@@ -29,6 +30,7 @@ import { isConnectivityFailure, isForbidden, isUnauthorized } from "../api/reque
 import { useAuth } from "../context/AuthContextDefinition";
 import { initials } from "../utils/initials";
 import { useHeldHeight } from "../utils/useHeldHeight";
+import { useNarrowLayout } from "../utils/useNarrowLayout";
 import { roleLabels } from "../utils/roleLabels";
 
 /** The LAN edition permits at most this many active accounts; the API enforces it. */
@@ -148,13 +150,19 @@ function RoleCell({ role }: { role: UserListItem["role"] }) {
 /** The decorative initials take one of a few colours, chosen from the name, as in the mockup. */
 const initialsTones = 6;
 
-function PersonCell({ user }: { user: UserListItem }) {
+function UserInitials({ user }: { user: UserListItem }) {
   const tone = (user.firstName.length + user.lastName.length) % initialsTones;
   return (
+    <span className={`person__initials person__initials--${tone}`} aria-hidden="true">
+      {initials(user.firstName, user.lastName)}
+    </span>
+  );
+}
+
+function PersonCell({ user }: { user: UserListItem }) {
+  return (
     <div className="person">
-      <span className={`person__initials person__initials--${tone}`} aria-hidden="true">
-        {initials(user.firstName, user.lastName)}
-      </span>
+      <UserInitials user={user} />
       <div className="person__text">
         <div className="person__name">{user.firstName} {user.lastName}</div>
         <div className="person__username">{user.username}</div>
@@ -192,18 +200,40 @@ const notLockedUnlockExplanation = "Nalog nije zaključan.";
 const reactivateLimitExplanation =
   "Nalog nije moguće ponovo aktivirati jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
 
-function UserRow({
-  user,
-  isOwn,
-  limitReached,
-  onEdit,
-  onChangeRole,
-  onDeactivate,
-  onReactivate,
-  onResetPassword,
-  onUnlock,
-}: {
-  user: UserListItem;
+function StatusPill({ isActive }: { isActive: boolean }) {
+  return isActive ? (
+    <span className="status-pill status-pill--active">Aktivan</span>
+  ) : (
+    <span className="status-pill status-pill--inactive user-flag user-flag--inactive">Neaktivan</span>
+  );
+}
+
+function UserFlags({ user }: { user: UserListItem }) {
+  if (!user.isLockedOut && !user.mustChangePassword) {
+    return null;
+  }
+  return (
+    <div className="row-flags">
+      {user.isLockedOut && (
+        <span className="row-flag row-flag--locked"><Lock aria-hidden="true" />Zaključan</span>
+      )}
+      {user.mustChangePassword && (
+        <span className="row-flag row-flag--password"><KeyRound aria-hidden="true" />Čeka promenu lozinke</span>
+      )}
+    </div>
+  );
+}
+
+function UserContact({ user }: { user: UserListItem }) {
+  return (
+    <div className="contact">
+      <div>{user.email}</div>
+      <div className="contact__phone">{user.phoneNumber}</div>
+    </div>
+  );
+}
+
+type UserActionHandlers = {
   isOwn: boolean;
   limitReached: boolean;
   onEdit: (id: string) => void;
@@ -212,7 +242,25 @@ function UserRow({
   onReactivate: (user: UserListItem) => void;
   onResetPassword: (user: UserListItem) => void;
   onUnlock: (user: UserListItem) => void;
-}) {
+};
+
+/**
+ * The actions of one account, the same on its table row and its card. `idPrefix` keeps the ids of
+ * a card's menu and reason bubbles apart from the row's, so a card drawn when the screen narrows
+ * never inherits the open menu or bubble of the row it replaces.
+ */
+function UserActions({
+  user,
+  idPrefix,
+  isOwn,
+  limitReached,
+  onEdit,
+  onChangeRole,
+  onDeactivate,
+  onReactivate,
+  onResetPassword,
+  onUnlock,
+}: UserActionHandlers & { user: UserListItem; idPrefix: string }) {
   // The own account is checked first: an administrator's own row is always active.
   const roleExplanation = isOwn ? ownRoleExplanation : user.isActive ? null : inactiveEditExplanation;
   const resetExplanation = isOwn ? ownResetExplanation : user.isActive ? null : inactiveResetExplanation;
@@ -224,72 +272,83 @@ function UserRow({
         ? null
         : notLockedUnlockExplanation;
   return (
+    <>
+      <RuleBlockedButton
+        className="secondary"
+        blockedReason={user.isActive ? null : inactiveEditExplanation}
+        reasonId={`${idPrefix}edit-disabled-${user.id}`}
+        onClick={() => onEdit(user.id)}
+      >
+        Izmeni podatke
+      </RuleBlockedButton>
+      {/* One place for the status action: an active account can be deactivated, a deactivated one reactivated. */}
+      {user.isActive ? (
+        <RuleBlockedButton
+          className="secondary"
+          blockedReason={isOwn ? ownDeactivateExplanation : null}
+          reasonId={`${idPrefix}deactivate-disabled-${user.id}`}
+          onClick={() => onDeactivate(user)}
+        >
+          Deaktiviraj
+        </RuleBlockedButton>
+      ) : (
+        <RuleBlockedButton
+          className="secondary"
+          blockedReason={limitReached ? reactivateLimitExplanation : null}
+          reasonId={`${idPrefix}reactivate-disabled-${user.id}`}
+          onClick={() => onReactivate(user)}
+        >
+          Ponovo aktiviraj
+        </RuleBlockedButton>
+      )}
+      <MoreActionsMenu
+        menuId={`${idPrefix}more-actions-${user.id}`}
+        items={[
+          { label: "Promeni ulogu", icon: Shield, blockedReason: roleExplanation, onSelect: () => onChangeRole(user.id) },
+          { label: "Resetuj lozinku", icon: KeyRound, blockedReason: resetExplanation, onSelect: () => onResetPassword(user) },
+          { label: "Otključaj", icon: LockOpen, blockedReason: unlockExplanation, onSelect: () => onUnlock(user) },
+        ]}
+      />
+    </>
+  );
+}
+
+function UserRow({ user, ...actions }: UserActionHandlers & { user: UserListItem }) {
+  return (
     <tr className={user.isActive ? undefined : "users-table__row--inactive"}>
       <td><PersonCell user={user} /></td>
       <td><RoleCell role={user.role} /></td>
       <td>
-        {user.isActive ? (
-          <span className="status-pill status-pill--active">Aktivan</span>
-        ) : (
-          <span className="status-pill status-pill--inactive user-flag user-flag--inactive">Neaktivan</span>
-        )}
-        {(user.isLockedOut || user.mustChangePassword) && (
-          <div className="row-flags">
-            {user.isLockedOut && (
-              <span className="row-flag row-flag--locked"><Lock aria-hidden="true" />Zaključan</span>
-            )}
-            {user.mustChangePassword && (
-              <span className="row-flag row-flag--password"><KeyRound aria-hidden="true" />Čeka promenu lozinke</span>
-            )}
-          </div>
-        )}
+        <StatusPill isActive={user.isActive} />
+        <UserFlags user={user} />
       </td>
-      <td>
-        <div className="contact">
-          <div>{user.email}</div>
-          <div className="contact__phone">{user.phoneNumber}</div>
-        </div>
-      </td>
+      <td><UserContact user={user} /></td>
       <td className="data-table__actions">
-        <RuleBlockedButton
-          className="secondary"
-          blockedReason={user.isActive ? null : inactiveEditExplanation}
-          reasonId={`edit-disabled-${user.id}`}
-          onClick={() => onEdit(user.id)}
-        >
-          Izmeni podatke
-        </RuleBlockedButton>
-        {/* One place for the status action: an active account can be deactivated, a deactivated one reactivated. */}
-        {user.isActive ? (
-          <RuleBlockedButton
-            className="secondary"
-            blockedReason={isOwn ? ownDeactivateExplanation : null}
-            reasonId={`deactivate-disabled-${user.id}`}
-            onClick={() => onDeactivate(user)}
-          >
-            Deaktiviraj
-          </RuleBlockedButton>
-        ) : (
-          <RuleBlockedButton
-            className="secondary"
-            blockedReason={limitReached ? reactivateLimitExplanation : null}
-            reasonId={`reactivate-disabled-${user.id}`}
-            onClick={() => onReactivate(user)}
-          >
-            Ponovo aktiviraj
-          </RuleBlockedButton>
-        )}
-        <MoreActionsMenu
-          menuId={`more-actions-${user.id}`}
-          items={[
-            { label: "Promeni ulogu", icon: Shield, blockedReason: roleExplanation, onSelect: () => onChangeRole(user.id) },
-            { label: "Resetuj lozinku", icon: KeyRound, blockedReason: resetExplanation, onSelect: () => onResetPassword(user) },
-            { label: "Otključaj", icon: LockOpen, blockedReason: unlockExplanation, onSelect: () => onUnlock(user) },
-          ]}
-        />
+        <UserActions user={user} idPrefix="" {...actions} />
       </td>
     </tr>
   );
+}
+
+/** The card of one account in the narrow layout, with the same data and actions as its row. */
+function userCard(user: UserListItem, actions: UserActionHandlers): RecordCard {
+  return {
+    leading: <UserInitials user={user} />,
+    heading: <>{user.firstName} {user.lastName}</>,
+    subheading: <span className="person__username">{user.username}</span>,
+    trailing: <StatusPill isActive={user.isActive} />,
+    middle: (
+      <>
+        <div className="user-card__badges">
+          <RoleCell role={user.role} />
+          <UserFlags user={user} />
+        </div>
+        {(user.email || user.phoneNumber) && <UserContact user={user} />}
+      </>
+    ),
+    actions: <UserActions user={user} idPrefix="card-" {...actions} />,
+    className: user.isActive ? "user-card" : "user-card user-card--inactive",
+  };
 }
 
 function ListFailure({ error }: { error: unknown }) {
@@ -314,6 +373,7 @@ export function UsersPage() {
   const [reactivating, setReactivating] = useState<UserListItem | null>(null);
   const [resettingPassword, setResettingPassword] = useState<UserListItem | null>(null);
   const [unlocking, setUnlocking] = useState<UserListItem | null>(null);
+  const narrow = useNarrowLayout();
   // Usernames are immutable, so the own row is recognized by the session's username.
   const ownUsername = useAuth().session?.username;
   const params = toParams(filters, page);
@@ -346,6 +406,16 @@ export function UsersPage() {
   const totalPages = list ? Number(list.totalPages) : 0;
   // The count can exceed the limit (after --recover-admin), so "reached" means at or above it.
   const limitReached = activeAccountCount >= maxActiveAccounts;
+  const actionHandlers = (user: UserListItem): UserActionHandlers => ({
+    isOwn: user.username === ownUsername,
+    limitReached,
+    onEdit: setEditingId,
+    onChangeRole: setChangingRoleId,
+    onDeactivate: setDeactivating,
+    onReactivate: setReactivating,
+    onResetPassword: setResettingPassword,
+    onUnlock: setUnlocking,
+  });
 
   return (
     <main className="private-page users-page">
@@ -402,6 +472,12 @@ export function UsersPage() {
               <>
                 {list.items.length === 0 ? (
                   <EmptyState text="Nema korisnika za prikaz." />
+                ) : narrow ? (
+                  <CardList
+                    items={list.items}
+                    getKey={(user) => user.id}
+                    renderCard={(user) => userCard(user, actionHandlers(user))}
+                  />
                 ) : (
                   <div className="table-scroll">
                     <table className="data-table">
@@ -416,18 +492,7 @@ export function UsersPage() {
                       </thead>
                       <tbody>
                         {list.items.map((user) => (
-                          <UserRow
-                            key={user.id}
-                            user={user}
-                            isOwn={user.username === ownUsername}
-                            limitReached={limitReached}
-                            onEdit={setEditingId}
-                            onChangeRole={setChangingRoleId}
-                            onDeactivate={setDeactivating}
-                            onReactivate={setReactivating}
-                            onResetPassword={setResettingPassword}
-                            onUnlock={setUnlocking}
-                          />
+                          <UserRow key={user.id} user={user} {...actionHandlers(user)} />
                         ))}
                       </tbody>
                     </table>

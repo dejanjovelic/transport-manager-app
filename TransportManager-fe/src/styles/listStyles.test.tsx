@@ -1,5 +1,9 @@
 /// <reference types="vite/client" />
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
+import { CardList } from "../components/CardList";
+import { MoreActionsMenu } from "../components/MoreActionsMenu";
 import mainCss from "./main.scss?inline";
 
 // jsdom applies no styles, so the list styles are checked on the compiled CSS.
@@ -101,5 +105,95 @@ describe("list styles", () => {
   it("makes the status switch span the full width on a narrow screen", () => {
     const narrowSwitch = narrowRules.find((rule) => selectors(rule).includes(".status-switch"));
     expect(narrowSwitch?.style.getPropertyValue("width")).toBe("100%");
+  });
+
+  describe("card actions on touch screens and with a mouse", () => {
+    /**
+     * The `min-height` the cascade gives `element` on a narrow screen, with or without a touch
+     * screen: among the base, narrow, and (for touch) `any-pointer: coarse` rules whose selector
+     * matches, the most specific wins, and the later one on a tie.
+     */
+    function minHeight(element: Element, touch: boolean): string {
+      const sheet = Array.from(document.styleSheets).at(-1)!;
+      const applies = (rule: CSSRule): CSSStyleRule[] => {
+        if (rule instanceof CSSStyleRule) {
+          return [rule];
+        }
+        if (rule instanceof CSSMediaRule) {
+          const condition = rule.conditionText;
+          if (condition.includes("max-width: 860px") || (touch && condition.includes("any-pointer: coarse"))) {
+            return styleRules(rule.cssRules);
+          }
+        }
+        return [];
+      };
+      const specificity = (selector: string): number => {
+        const plain = selector.replace(/:where\([^)]*\)/g, "");
+        const ids = (plain.match(/#[\w-]+/g) ?? []).length;
+        const classes = (plain.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) ?? []).length;
+        const elements = (plain.match(/(^|[\s>+~])[a-z]+/g) ?? []).length;
+        return ids * 10000 + classes * 100 + elements;
+      };
+      const matches = (selector: string) => {
+        try {
+          return element.matches(selector);
+        } catch {
+          return false;
+        }
+      };
+      let best: { weight: number; value: string } | null = null;
+      for (const rule of Array.from(sheet.cssRules).flatMap(applies)) {
+        const value = rule.style.getPropertyValue("min-height");
+        const matching = selectors(rule).filter(matches);
+        if (value === "" || matching.length === 0) {
+          continue;
+        }
+        const weight = Math.max(...matching.map(specificity));
+        if (best === null || weight >= best.weight) {
+          best = { weight, value };
+        }
+      }
+      return best?.value ?? "";
+    }
+
+    async function openCardMenu() {
+      render(
+        <CardList
+          items={[{ id: "a" }]}
+          getKey={(item) => item.id}
+          renderCard={() => ({
+            heading: "Marko Marković",
+            actions: (
+              <>
+                <button type="button" className="secondary">Izmeni podatke</button>
+                <MoreActionsMenu menuId="card-menu" items={[{ label: "Promeni ulogu", blockedReason: null, onSelect: () => undefined }]} />
+              </>
+            ),
+          })}
+        />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Još" }));
+      return {
+        button: screen.getByRole("button", { name: "Izmeni podatke" }),
+        more: screen.getByRole("button", { name: "Još" }),
+        item: screen.getByRole("menuitem", { name: "Promeni ulogu" }),
+      };
+    }
+
+    it("makes a card's action buttons and its Još menu items at least 44 px tall on touch screens", async () => {
+      const { button, more, item } = await openCardMenu();
+
+      for (const element of [button, more, item]) {
+        expect(parseFloat(minHeight(element, true)), element.textContent ?? "").toBeGreaterThanOrEqual(44);
+      }
+    });
+
+    it("keeps the normal control height with a mouse only", async () => {
+      const { button, more, item } = await openCardMenu();
+
+      expect(minHeight(button, false)).toBe("");
+      expect(minHeight(more, false)).toBe("");
+      expect(minHeight(item, false)).toBe("34px");
+    });
   });
 });

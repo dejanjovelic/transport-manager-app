@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +6,8 @@ import { api } from "../api/api";
 import type { UserList, UserListItem } from "../api/users";
 import { loginNotices } from "../routes/loginNotices";
 import { renderApp } from "../test/renderApp";
-import { chooseRowMenuItem, findUserRow, getUserRow, openRowMenuItem } from "../test/userRows";
+import { chooseRowMenuItem, findUserCard, findUserRow, getUserCard, getUserRow, openRowMenuItem } from "../test/userRows";
+import { setScreen, type ScreenLayout } from "../test/screenWidth";
 import { defaultLifetime } from "../test/sessionFixtures";
 import { createSessionServer, reply, testUser, type Reply } from "../test/sessionTestServer";
 import { activeAccountsCard, findActiveAccountCount, shownActiveAccountCount } from "../test/activeAccounts";
@@ -38,6 +39,13 @@ async function expectBlockedByRule(button: HTMLElement, reason: string) {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 }
 
+/** Checks that exactly the layout of `layout` is in the DOM: the table on a wide screen, the cards on a narrow one. */
+function expectOnlyLayout(layout: ScreenLayout) {
+  const tables = document.querySelectorAll("table");
+  const cardLists = document.querySelectorAll(".card-list");
+  expect([tables.length, cardLists.length]).toEqual(layout === "wide" ? [1, 0] : [0, 1]);
+}
+
 /** Closes the open `Još` menu, as Escape does. */
 async function closeMenu() {
   await userEvent.keyboard("{Escape}");
@@ -48,8 +56,8 @@ async function closeMenu() {
  * `disabled`), shows its reason as visible text linked through `aria-describedby`, and a click,
  * Enter, or Space opens nothing and keeps the menu open.
  */
-async function expectBlockedMenuItem(username: string, name: string, reason: string) {
-  const item = await openRowMenuItem(getUserRow(username), name);
+async function expectBlockedMenuItem(username: string, name: string, reason: string, find = getUserRow) {
+  const item = await openRowMenuItem(find(username), name);
   expect(item).not.toBeDisabled();
   expect(item).toHaveAttribute("aria-disabled", "true");
   expect(item).toHaveAccessibleDescription(reason);
@@ -67,8 +75,8 @@ async function expectBlockedMenuItem(username: string, name: string, reason: str
 }
 
 /** An allowed item of a row's `Još` menu has no blocked state and no explanation. */
-async function expectAllowedMenuItem(username: string, name: string) {
-  const item = await openRowMenuItem(getUserRow(username), name);
+async function expectAllowedMenuItem(username: string, name: string, find = getUserRow) {
+  const item = await openRowMenuItem(find(username), name);
   expect(item).not.toHaveAttribute("aria-disabled");
   expect(item).not.toHaveAccessibleDescription();
   await closeMenu();
@@ -437,7 +445,8 @@ describe("user list page", () => {
     expect(screen.queryByText(forbiddenMessage)).not.toBeInTheDocument();
   });
 
-  it("requests the next page and hides the controls on a single page", async () => {
+  it.each(["wide", "narrow"] as const)("requests the next page and hides the controls on a single page (%s screen)", async (layout) => {
+    setScreen(layout);
     const requestedPages: unknown[] = [];
     start("/korisnici", {
       users: (config) => {
@@ -466,6 +475,7 @@ describe("user list page", () => {
     expect(screen.getByText("Strana 2 od 2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sledeća" })).toBeDisabled();
     expect(requestedPages).toEqual([1, 2]);
+    expectOnlyLayout(layout);
   });
 
   it("offers the status, role, sort and search controls and first requests the default view", async () => {
@@ -492,7 +502,8 @@ describe("user list page", () => {
     expect(requests).toEqual([{ page: 1, status: "active", sort: "lastName" }]);
   });
 
-  it("requests the list with each changed control and returns to the first page", async () => {
+  it.each(["wide", "narrow"] as const)("requests the list with each changed control and returns to the first page (%s screen)", async (layout) => {
+    setScreen(layout);
     const requests: Record<string, unknown>[] = [];
     start("/korisnici", {
       users: (config) => {
@@ -545,6 +556,8 @@ describe("user list page", () => {
     await user.clear(screen.getByLabelText("Pretraga"));
     await user.type(screen.getByLabelText("Pretraga"), "{Enter}");
     await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "firstName" }));
+    expect(await screen.findByText(`korisnik-${requests.length}`)).toBeInTheDocument();
+    expectOnlyLayout(layout);
   });
 
   it("applies typed but unsubmitted search text, trimmed, when a select changes", async () => {
@@ -1526,5 +1539,310 @@ describe("more-actions menu on the user list", () => {
     expect(top).toBeGreaterThanOrEqual(8);
     expect(parseFloat(menu.style.left) + 240).toBeLessThanOrEqual(window.innerWidth - 8);
     expect(within(menu).getByRole("menuitem", { name: "Promeni ulogu" })).toHaveFocus();
+  });
+});
+
+describe("user list on a narrow screen", () => {
+  const originalAdapter = api.defaults.adapter;
+  const ownDeactivateText = "Vaš nalog može da deaktivira drugi administrator.";
+  const inactiveEditText = "Nalog je neaktivan. Da biste ga izmenili, ponovo ga aktivirajte.";
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+    vi.restoreAllMocks();
+  });
+
+  const users = () =>
+    list(
+      [
+        row({ username: "administrator", firstName: "Petar", lastName: "Petrović", role: "Administrator" }),
+        row({
+          username: "marko",
+          firstName: "Marko",
+          lastName: "Marković",
+          email: "marko@example.com",
+          phoneNumber: "060 123 456",
+          isLockedOut: true,
+          mustChangePassword: true,
+        }),
+        row({ username: "bivsi", firstName: "Bivši", lastName: "Korisnik", isActive: false, role: "Viewer" }),
+      ],
+      { activeAccountCount: 2 },
+    );
+
+  function startWithUsers() {
+    return start("/korisnici", { users: () => ({ status: 200, data: users() }) });
+  }
+
+  const actionNames = (card: HTMLElement) =>
+    within(card.querySelector<HTMLElement>(".record-card__actions")!)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+
+  it("shows one card per user, with no table, and the table with no cards on a wide screen", async () => {
+    setScreen("narrow");
+    const { unmount } = startWithUsers();
+
+    await findUserCard("marko");
+    expect(screen.getAllByRole("listitem").filter((item) => item.classList.contains("record-card"))).toHaveLength(3);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
+    // The active-accounts card, the filter bar, and the pager stay around the cards.
+    expect(activeAccountsCard()).toBeInTheDocument();
+    expect(screen.getByRole("search")).toBeInTheDocument();
+    expect(screen.getByText(/Prikazano/)).toBeInTheDocument();
+    unmount();
+
+    setScreen("wide");
+    startWithUsers();
+    await findUserRow("marko");
+    expect(document.querySelector(".card-list, .record-card")).toBeNull();
+  });
+
+  it("shows the user's data in the card's top, middle, and bottom areas, with the full name as its heading", async () => {
+    setScreen("narrow");
+    startWithUsers();
+
+    const card = await findUserCard("marko");
+    const top = within(card.querySelector<HTMLElement>(".record-card__top")!);
+    const middle = within(card.querySelector<HTMLElement>(".record-card__middle")!);
+    const heading = within(card).getByRole("heading", { level: 2 });
+    expect(heading).toHaveTextContent(/^Marko Marković$/);
+    expect(top.getByRole("heading")).toBe(heading);
+    expect(top.getByText("marko", { exact: true })).toBeInTheDocument();
+    expect(top.getByText("Aktivan")).toBeInTheDocument();
+    expect(top.getByText("MM")).toHaveAttribute("aria-hidden", "true");
+    expect(middle.getByText("Operater")).toBeInTheDocument();
+    expect(middle.getByText("Zaključan")).toBeInTheDocument();
+    expect(middle.getByText("Čeka promenu lozinke")).toBeInTheDocument();
+    expect(middle.getByText("marko@example.com")).toBeInTheDocument();
+    expect(middle.getByText("060 123 456")).toBeInTheDocument();
+    expect(actionNames(card)).toEqual(["Izmeni podatke", "Deaktiviraj", "Još"]);
+    const editButton = within(card).getByRole("button", { name: "Izmeni podatke" });
+    expect(heading.compareDocumentPosition(editButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const inactive = getUserCard("bivsi");
+    expect(within(inactive).getByRole("heading")).toHaveTextContent("Bivši Korisnik");
+    expect(within(inactive).getByText("Neaktivan")).toBeInTheDocument();
+    expect(within(inactive).getByText("Posmatrač")).toBeInTheDocument();
+    expect(inactive).toHaveClass("user-card--inactive");
+    expect(getUserCard("marko")).not.toHaveClass("user-card--inactive");
+    expect(actionNames(inactive)).toEqual(["Izmeni podatke", "Ponovo aktiviraj", "Još"]);
+  });
+
+  it("opens the deactivation confirmation from a card", async () => {
+    setScreen("narrow");
+    startWithUsers();
+
+    await userEvent.click(within(await findUserCard("marko")).getByRole("button", { name: "Deaktiviraj" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Deaktivacija korisnika" });
+    expect(within(dialog).getByText("marko", { selector: "strong" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("(Marko Marković)");
+  });
+
+  it("opens the edit panel from a card", async () => {
+    setScreen("narrow");
+    const { server } = startWithUsers();
+
+    await userEvent.click(within(await findUserCard("marko")).getByRole("button", { name: "Izmeni podatke" }));
+
+    expect(screen.getByRole("dialog", { name: "Izmena podataka korisnika" })).toBeInTheDocument();
+    await waitFor(() => expect(server.calls("get", "/users/id-marko")).toBe(1));
+  });
+
+  it("blocks the same card actions with the same reasons as on the row", async () => {
+    setScreen("narrow");
+    startWithUsers();
+    await findUserCard("marko");
+
+    await expectBlockedByRule(
+      within(getUserCard("administrator")).getByRole("button", { name: "Deaktiviraj" }),
+      ownDeactivateText,
+    );
+    await expectBlockedByRule(within(getUserCard("bivsi")).getByRole("button", { name: "Izmeni podatke" }), inactiveEditText);
+    await expectBlockedMenuItem("administrator", "Promeni ulogu", "Ulogu vašeg naloga može da promeni drugi administrator.", getUserCard);
+    await expectBlockedMenuItem("administrator", "Otključaj", "Vaš nalog može da otključa drugi administrator.", getUserCard);
+    await expectBlockedMenuItem("bivsi", "Promeni ulogu", inactiveEditText, getUserCard);
+    await expectBlockedMenuItem(
+      "bivsi",
+      "Resetuj lozinku",
+      "Nalog je neaktivan. Da biste izdali novu lozinku, ponovo ga aktivirajte.",
+      getUserCard,
+    );
+    await expectBlockedMenuItem("bivsi", "Otključaj", "Nalog je neaktivan i ne može se otključati.", getUserCard);
+    await expectAllowedMenuItem("marko", "Otključaj", getUserCard);
+    await expectAllowedMenuItem("marko", "Promeni ulogu", getUserCard);
+  });
+
+  it("opens the chosen dialog from a card's Još menu", async () => {
+    setScreen("narrow");
+    startWithUsers();
+
+    await chooseRowMenuItem(await findUserCard("marko"), "Otključaj");
+
+    expect(screen.getByRole("dialog", { name: "Otključavanje korisnika" })).toBeInTheDocument();
+    expect(screen.queryByRole("menu", { hidden: true })).not.toBeInTheDocument();
+  });
+
+  it("never shows the table on the first render of a narrow screen", async () => {
+    setScreen("narrow");
+    const tablesAdded: Node[] = [];
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        mutation.addedNodes.forEach((node) => {
+          if (node instanceof Element && (node.matches("table") || node.querySelector("table"))) {
+            tablesAdded.push(node);
+          }
+        });
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    startWithUsers();
+    await findUserCard("marko");
+    observer.disconnect();
+
+    expect(tablesAdded).toHaveLength(0);
+  });
+
+  describe("printing", () => {
+    // Ends any printing a failed test left open, while the page is still mounted (the shared
+    // cleanup unmounts it afterwards), so the next test does not start in print mode.
+    afterEach(() => {
+      act(() => {
+        window.dispatchEvent(new Event("afterprint"));
+      });
+    });
+
+    it("prints the table, swapped in before the print snapshot, and shows the cards again afterwards", async () => {
+      setScreen("narrow");
+      startWithUsers();
+      await findUserCard("marko");
+
+      // Edge and Firefox still report the narrow screen query when printing starts, and the
+      // browser takes its snapshot right after the beforeprint handlers, so the check is synchronous.
+      window.dispatchEvent(new Event("beforeprint"));
+      expectOnlyLayout("wide");
+      expect(getUserRow("marko")).toBeInTheDocument();
+
+      act(() => {
+        window.dispatchEvent(new Event("afterprint"));
+      });
+      expectOnlyLayout("narrow");
+      expect(getUserCard("marko")).toBeInTheDocument();
+    });
+
+    it("closes a card's open Još menu when printing starts", async () => {
+      setScreen("narrow");
+      startWithUsers();
+      await openRowMenuItem(await findUserCard("marko"), "Otključaj");
+
+      window.dispatchEvent(new Event("beforeprint"));
+      expect(screen.queryByRole("menu", { hidden: true })).not.toBeInTheDocument();
+
+      act(() => {
+        window.dispatchEvent(new Event("afterprint"));
+      });
+      expect(within(getUserCard("marko")).getByRole("button", { name: "Još" })).toHaveAttribute("aria-expanded", "false");
+    });
+  });
+
+  describe("crossing the breakpoint", () => {
+    /**
+     * Crosses the breakpoint and returns every `Još` menu that the new layout drew while it
+     * switched, even one drawn for a single render and removed again. A menu shows up in an added
+     * or a removed subtree; the menu that was open before the switch is not counted.
+     */
+    function crossTo(layout: ScreenLayout): Element[] {
+      const before = new Set(document.querySelectorAll('[role="menu"]'));
+      const seen = new Set<Element>();
+      const collect = (mutations: MutationRecord[]) => {
+        for (const mutation of mutations) {
+          [...Array.from(mutation.addedNodes), ...Array.from(mutation.removedNodes)].forEach((node) => {
+            if (node instanceof Element) {
+              [node, ...Array.from(node.querySelectorAll("*"))]
+                .filter((element) => element.matches('[role="menu"]') && !before.has(element))
+                .forEach((element) => seen.add(element));
+            }
+          });
+        }
+      };
+      const observer = new MutationObserver(collect);
+      observer.observe(document.body, { childList: true, subtree: true });
+      setScreen(layout);
+      collect(observer.takeRecords());
+      observer.disconnect();
+      return Array.from(seen);
+    }
+
+    it("keeps exactly one layout and closes an open Još menu in both directions", async () => {
+      const user = userEvent.setup();
+      startWithUsers();
+
+      await openRowMenuItem(await findUserRow("marko"), "Otključaj", user);
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+
+      expect(crossTo("narrow")).toEqual([]);
+      expectOnlyLayout("narrow");
+      expect(screen.queryByRole("menu", { hidden: true })).not.toBeInTheDocument();
+      expect(within(getUserCard("marko")).getByRole("button", { name: "Još" })).toHaveAttribute("aria-expanded", "false");
+
+      await openRowMenuItem(getUserCard("marko"), "Otključaj", user);
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+
+      expect(crossTo("wide")).toEqual([]);
+      expectOnlyLayout("wide");
+      expect(screen.queryByRole("menu", { hidden: true })).not.toBeInTheDocument();
+      expect(within(getUserRow("marko")).getByRole("button", { name: "Još" })).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("closes an open reason bubble in both directions", async () => {
+      startWithUsers();
+      const tap = (target: Element) => userEvent.pointer({ keys: "[TouchA]", target });
+      const bubbleOf = (button: HTMLElement) => document.getElementById(button.getAttribute("aria-describedby")!)!;
+      const ownDeactivate = () =>
+        within(document.querySelector<HTMLElement>("table, .card-list")!)
+          .getAllByRole("button", { name: "Deaktiviraj" })
+          .find((button) => button.getAttribute("aria-disabled") === "true")!;
+
+      await findUserRow("marko");
+      await tap(ownDeactivate());
+      expect(bubbleOf(ownDeactivate())).toBeVisible();
+
+      setScreen("narrow");
+      expectOnlyLayout("narrow");
+      expect(bubbleOf(ownDeactivate())).not.toBeVisible();
+      expect(within(getUserCard("administrator")).getByRole("button", { name: "Deaktiviraj" })).toBe(ownDeactivate());
+
+      await tap(ownDeactivate());
+      expect(bubbleOf(ownDeactivate())).toBeVisible();
+
+      setScreen("wide");
+      expectOnlyLayout("wide");
+      expect(bubbleOf(ownDeactivate())).not.toBeVisible();
+    });
+
+    it.each([
+      ["Deaktiviraj", "Deaktivacija korisnika"],
+      ["Izmeni podatke", "Izmena podataka korisnika"],
+    ])("keeps the open %s dialog or panel, and the focus in it, in both directions", async (action, title) => {
+      startWithUsers();
+
+      await userEvent.click(within(await findUserRow("marko")).getByRole("button", { name: action }));
+      const dialog = screen.getByRole("dialog", { name: title });
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+      const focused = document.activeElement;
+
+      setScreen("narrow");
+      expectOnlyLayout("narrow");
+      expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
+      expect(document.activeElement).toBe(focused);
+
+      setScreen("wide");
+      expectOnlyLayout("wide");
+      expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
+      expect(document.activeElement).toBe(focused);
+    });
   });
 });

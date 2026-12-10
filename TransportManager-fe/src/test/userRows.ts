@@ -42,3 +42,24 @@ export async function chooseRowMenuItem(
 ): Promise<void> {
   await user.click(await openRowMenuItem(row, name, user));
 }
+
+/**
+ * The narrow-layout card of an account: the one list item that contains an element whose whole
+ * text is the username. The row helpers above (`openRowMenuItem`, `chooseRowMenuItem`) work on a
+ * card too.
+ */
+export function getUserCard(username: string, options: { hidden?: boolean } = {}): HTMLElement {
+  const cards = screen
+    .getAllByRole("listitem", { hidden: options.hidden ?? false })
+    .filter((card) => card.classList.contains("record-card"))
+    .filter((card) => within(card).queryAllByText(username, { exact: true }).length > 0);
+  if (cards.length !== 1) {
+    throw new Error(`Expected exactly one card for the username "${username}", found ${cards.length}.`);
+  }
+  return cards[0];
+}
+
+/** Waits until `getUserCard` finds the card. */
+export function findUserCard(username: string, options: { hidden?: boolean } = {}): Promise<HTMLElement> {
+  return waitFor(() => getUserCard(username, options));
+}

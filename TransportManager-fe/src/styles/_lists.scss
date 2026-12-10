@@ -391,7 +391,8 @@
 }
 
 // Two classes, so the pill wins over the older `user-flag` look that the inactive pill also carries.
-.data-table .status-pill {
+.data-table .status-pill,
+.record-card .status-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -455,6 +456,99 @@
   &--password {
     color: $c-warn;
     background: $c-warn-soft;
+  }
+}
+
+// The narrow-layout card list (shared by every list), as the mockup's cards: one card per record,
+// separated by a line, with the name on top, the other fields below, and the actions at the bottom.
+.card-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record-card {
+  padding: 14px 12px;
+  border-bottom: 1px solid $c-border;
+
+  &__top {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  &__title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__heading {
+    margin: 0;
+    color: $c-text;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  &__trailing {
+    flex-shrink: 0;
+  }
+
+  &__middle {
+    margin-top: 10px;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+
+    .blocked-action,
+    .more-actions,
+    button {
+      margin: 0;
+    }
+  }
+
+  // With initials in front of the heading, the areas below line up with the name (34 + 10 px).
+  &--with-leading &__middle,
+  &--with-leading &__actions {
+    margin-left: 44px;
+  }
+}
+
+// Touch screens: as the dialog buttons and the ✕ of the panel and the pop-ups, a card's action
+// buttons and the items of its `Još` menu are at least 44 px tall (decided by the user on
+// 2026-12-10, restyle Slice 09). The item selector must outrank the menu's own item rule.
+@media (any-pointer: coarse) {
+  .record-card__actions button,
+  .record-card .more-actions__menu button.more-actions__item {
+    min-height: 44px;
+  }
+}
+
+.user-card {
+  &__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+
+    .row-flags {
+      margin-top: 0;
+    }
+  }
+
+  .contact {
+    margin-top: 8px;
+    color: $c-muted;
+    overflow-wrap: anywhere;
+  }
+
+  // As in the mockup, an inactive account's name is muted.
+  &--inactive .record-card__heading {
+    color: $c-muted;
   }
 }
 
