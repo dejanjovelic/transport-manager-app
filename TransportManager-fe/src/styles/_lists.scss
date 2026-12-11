@@ -301,6 +301,10 @@
   .users-table__row--inactive .person__name {
     color: $c-muted;
   }
+  
+  .users-table__row--inactive td {
+    background: #f3f5f7;
+  }
 }
 
 .person {

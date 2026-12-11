@@ -655,33 +655,6 @@ $reason-bubble-arrow: 7px;
   margin-top: 1rem;
 }
 
-.users-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.92rem;
-
-  th,
-  td {
-    padding: 0.55rem 0.6rem;
-    border-bottom: 1px solid #dce4e8;
-    text-align: left;
-    vertical-align: top;
-  }
-
-  th {
-    color: $muted;
-    font-size: 0.8rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  &__row--inactive td {
-    color: $muted;
-    background: #f3f5f7;
-  }
-}
-
 .user-flag {
   display: inline-block;
   margin: 0 0.3rem 0.3rem 0;
