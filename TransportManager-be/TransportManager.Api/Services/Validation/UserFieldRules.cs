@@ -51,7 +51,13 @@ public static class UserFieldNormalization
     /// Removes leading and trailing whitespace and reduces every inner run of whitespace to one
     /// space; a blank value becomes null.
     /// </summary>
-    public static string? NormalizePhoneNumber(string? value) =>
+    public static string? NormalizePhoneNumber(string? value) => NormalizeWhitespace(value);
+
+    /// <summary>
+    /// Removes leading and trailing whitespace and reduces every inner run of whitespace to one
+    /// space; a blank value becomes null.
+    /// </summary>
+    public static string? NormalizeWhitespace(string? value) =>
         value is null
             ? null
             : TrimToNull(string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));

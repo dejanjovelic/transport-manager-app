@@ -1,12 +1,17 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TransportManager.Api.Services.Dtos.Authentication;
 using TransportManager.Api.Services.Dtos.Drivers;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Startup;
 
 namespace TransportManager.Api.Controllers;
 
-/// <summary>Reads use the fallback policy: any role with a normal session.</summary>
+/// <summary>
+/// Reads use the fallback policy: any role with a normal session. Writes other than deactivation
+/// and reactivation require an operator or an administrator.
+/// </summary>
 [ApiController]
 [Route("api/drivers")]
 public sealed class DriversController(IDriverService driverService) : ControllerBase
@@ -22,4 +27,30 @@ public sealed class DriversController(IDriverService driverService) : Controller
         int page = 1,
         CancellationToken cancellationToken = default) =>
         await driverService.GetDriversAsync(page, cancellationToken);
+
+    // Only whole numbers match, so any other identifier is an unknown /api path (an empty 404).
+    [HttpGet("{id:int}")]
+    [ProducesResponseType<DriverDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<DriverDto>> GetDriver(int id, CancellationToken cancellationToken) =>
+        await driverService.GetDriverAsync(id, cancellationToken);
+
+    [HttpPost]
+    [Authorize(Policy = AuthenticationPolicies.OperatorOrAdministrator)]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<DriverDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<DriverDto>> CreateDriver(
+        CreateDriverRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var created = await driverService.CreateDriverAsync(User, request, cancellationToken);
+        return CreatedAtAction(nameof(GetDriver), new { id = created.Id }, created);
+    }
 }

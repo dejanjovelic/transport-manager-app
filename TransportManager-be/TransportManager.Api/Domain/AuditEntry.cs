@@ -53,9 +53,13 @@ public static class AuditOperations
     public const string UserPasswordReset = "UserPasswordReset";
 
     public const string UserUnlocked = "UserUnlocked";
+
+    public const string DriverCreated = "DriverCreated";
 }
 
 public static class AuditEntityTypes
 {
     public const string User = "User";
+
+    public const string Driver = "Driver";
 }

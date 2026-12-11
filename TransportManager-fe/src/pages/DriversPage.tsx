@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { UserPlus } from "lucide-react";
 import { CardList, type RecordCard } from "../components/CardList";
+import { CreateDriverDialog } from "../components/CreateDriverDialog";
 import { EmptyState } from "../components/EmptyState";
 import { ListPager } from "../components/ListPager";
 import { StatusPill } from "../components/StatusPill";
 import { driverQueryKeys, getDrivers, type Driver, type DriverListParams } from "../api/drivers";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
+import { useAuth } from "../context/AuthContextDefinition";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 
 function DriverRow({ driver }: { driver: Driver }) {
@@ -40,7 +43,11 @@ function ListFailure({ error }: { error: unknown }) {
 
 export function DriversPage() {
   const [page, setPage] = useState(1);
+  const [creating, setCreating] = useState(false);
   const narrow = useNarrowLayout();
+  // A viewer can never change drivers, so the button is hidden; the API enforces the same rule.
+  const role = useAuth().session?.role;
+  const canChangeDrivers = role === "Operator" || role === "Administrator";
   const params: DriverListParams = { page };
   const drivers = useQuery({
     queryKey: [...driverQueryKeys.list, params],
@@ -55,7 +62,14 @@ export function DriversPage() {
       <section>
         <div className="page-head">
           <h1>Vozači</h1>
+          {canChangeDrivers && (
+            <button type="button" onClick={() => setCreating(true)}>
+              <UserPlus aria-hidden="true" />
+              Novi vozač
+            </button>
+          )}
         </div>
+        {creating && <CreateDriverDialog onClose={() => setCreating(false)} />}
         <div className="list-panel">
           <div className="list-panel__body">
             {drivers.isPending && <p className="list-panel__status">Učitavanje vozača...</p>}

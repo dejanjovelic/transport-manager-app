@@ -8,4 +8,9 @@ public sealed class DriverRepository(AppDbContext dbContext) : IDriverRepository
 {
     public Task<List<Driver>> ListAllAsync(CancellationToken cancellationToken = default) =>
         dbContext.Drivers.AsNoTracking().ToListAsync(cancellationToken);
+
+    public Task<Driver?> FindAsync(int id, CancellationToken cancellationToken = default) =>
+        dbContext.Drivers.AsNoTracking().FirstOrDefaultAsync(driver => driver.Id == id, cancellationToken);
+
+    public void Add(Driver driver) => dbContext.Drivers.Add(driver);
 }

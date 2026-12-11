@@ -1,11 +1,7 @@
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useRef } from "react";
-import {
-  classifyUserWriteFailure,
-  rememberedOutcomeHints,
-  unknownOutcomeMessages,
-  type UserWriteFailure,
-} from "./userWriteFailure";
+import { rememberedOutcomeHints, unknownOutcomeMessages } from "./userWriteFailure";
+import { classifyWriteFailure, type WriteFailure } from "./writeFailure";
 
 export interface UserWriteOutcomeOptions {
   /** Whether a successful save issues a temporary password (create, reactivate, reset). */
@@ -15,7 +11,7 @@ export interface UserWriteOutcomeOptions {
 }
 
 export interface HandledUserWriteFailure {
-  failure: UserWriteFailure;
+  failure: WriteFailure;
   /** Form-level messages: the busy or unknown-outcome text, or the remembered-outcome hint. */
   formMessages: string[];
 }
@@ -34,7 +30,7 @@ export function useUserWriteOutcome({ issuesTemporaryPassword, staleQueryKeys }:
   }
 
   function failed(error: unknown): HandledUserWriteFailure {
-    const failure = classifyUserWriteFailure(error);
+    const failure = classifyWriteFailure(error);
     switch (failure.kind) {
       case "databaseBusy":
         return { failure, formMessages: [failure.message] };

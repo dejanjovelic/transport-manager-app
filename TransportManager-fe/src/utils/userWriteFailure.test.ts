@@ -4,13 +4,13 @@ import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import {
-  classifyUserWriteFailure,
   rememberedOutcomeHint,
   rememberedOutcomePasswordNote,
   unknownOutcomeMessage,
   unknownOutcomePasswordNote,
 } from "./userWriteFailure";
 import { useUserWriteOutcome } from "./useUserWriteOutcome";
+import { classifyWriteFailure } from "./writeFailure";
 
 const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig;
 const busyMessage = "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.";
@@ -28,9 +28,9 @@ function failure(status: number, data: unknown = "") {
 const networkError = new AxiosError("Network Error", AxiosError.ERR_NETWORK, config);
 const timeout = new AxiosError("timeout of 30000ms exceeded", AxiosError.ECONNABORTED, config);
 
-describe("classifyUserWriteFailure", () => {
+describe("classifyWriteFailure", () => {
   it("recognizes DATABASE_BUSY before the connectivity check", () => {
-    expect(classifyUserWriteFailure(failure(503, { code: "DATABASE_BUSY", message: busyMessage }))).toEqual({
+    expect(classifyWriteFailure(failure(503, { code: "DATABASE_BUSY", message: busyMessage }))).toEqual({
       kind: "databaseBusy",
       message: busyMessage,
     });
@@ -44,16 +44,16 @@ describe("classifyUserWriteFailure", () => {
     ["503 without DATABASE_BUSY", failure(503, { code: "OTHER", message: "x" })],
     ["503 without a body", failure(503)],
   ])("treats %s as an unknown outcome", (_name, error) => {
-    expect(classifyUserWriteFailure(error)).toEqual({ kind: "unknownOutcome" });
+    expect(classifyWriteFailure(error)).toEqual({ kind: "unknownOutcome" });
   });
 
   it("returns the field errors of a ValidationProblemDetails", () => {
     const errors = { username: ["poruka"] };
-    expect(classifyUserWriteFailure(failure(400, { title: "x", errors }))).toEqual({ kind: "validation", errors });
+    expect(classifyWriteFailure(failure(400, { title: "x", errors }))).toEqual({ kind: "validation", errors });
   });
 
   it("returns the code and message of an ApiErrorDto", () => {
-    expect(classifyUserWriteFailure(failure(400, { code: "USERNAME_TAKEN", message: "zauzeto" }))).toEqual({
+    expect(classifyWriteFailure(failure(400, { code: "USERNAME_TAKEN", message: "zauzeto" }))).toEqual({
       kind: "rejection",
       code: "USERNAME_TAKEN",
       message: "zauzeto",
@@ -61,7 +61,7 @@ describe("classifyUserWriteFailure", () => {
   });
 
   it("leaves a 401 to the central session handling", () => {
-    expect(classifyUserWriteFailure(failure(401))).toEqual({ kind: "unauthorized" });
+    expect(classifyWriteFailure(failure(401))).toEqual({ kind: "unauthorized" });
   });
 
   it.each([
@@ -69,7 +69,7 @@ describe("classifyUserWriteFailure", () => {
     ["a 400 without a known shape", failure(400, "text")],
     ["an error that is not an HTTP error", new Error("x")],
   ])("reports %s as another failure", (_name, error) => {
-    expect(classifyUserWriteFailure(error)).toEqual({ kind: "other" });
+    expect(classifyWriteFailure(error)).toEqual({ kind: "other" });
   });
 });
 

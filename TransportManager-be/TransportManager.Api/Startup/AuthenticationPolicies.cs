@@ -6,6 +6,9 @@ public static class AuthenticationPolicies
     public const string NormalSession = "NormalSession";
     public const string RestrictedSession = "RestrictedSession";
     public const string Administrator = "Administrator";
+
+    /// <summary>Vehicle and driver writes other than deactivation and reactivation.</summary>
+    public const string OperatorOrAdministrator = "OperatorOrAdministrator";
 }
 
 public static class AuthenticationClaimTypes

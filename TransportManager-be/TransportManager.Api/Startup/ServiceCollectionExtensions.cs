@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.EntityFrameworkCore;
@@ -147,22 +148,10 @@ public static class ServiceCollectionExtensions
                     bool.TrueString);
             })
             .AddPolicy(AuthenticationPolicies.Administrator, policy =>
-            {
-                // Reads only the current principal's claims: a normal session whose only role is
-                // Administrator. An account with several roles fails, like the single-role rule
-                // of UserRoles.TryGetSingleRole.
-                policy.RequireAuthenticatedUser();
-                policy.RequireClaim(
-                    AuthenticationClaimTypes.RequiresPasswordChange,
-                    bool.FalseString);
-                policy.RequireAssertion(context =>
-                {
-                    var roles = context.User.FindAll(ClaimTypes.Role).ToList();
-                    return roles.Count == 1
-                        && string.Equals(roles[0].Value, UserRoles.Administrator, StringComparison.Ordinal);
-                });
-            })
-            .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+                RequireNormalSessionWithSingleRole(policy, UserRoles.Administrator))
+            .AddPolicy(AuthenticationPolicies.OperatorOrAdministrator, policy =>
+                RequireNormalSessionWithSingleRole(policy, UserRoles.Operator, UserRoles.Administrator))
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
                 .RequireClaim(
                     AuthenticationClaimTypes.RequiresPasswordChange,
@@ -208,6 +197,26 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
 
         return services;
+    }
+
+    /// <summary>
+    /// Reads only the current principal's claims: a normal session with exactly one role claim,
+    /// whose value is one of <paramref name="allowedRoles"/>. An account with several roles fails,
+    /// like the single-role rule of <see cref="UserRoles.TryGetSingleRole"/>.
+    /// </summary>
+    private static void RequireNormalSessionWithSingleRole(
+        AuthorizationPolicyBuilder policy,
+        params string[] allowedRoles)
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim(
+            AuthenticationClaimTypes.RequiresPasswordChange,
+            bool.FalseString);
+        policy.RequireAssertion(context =>
+        {
+            var roles = context.User.FindAll(ClaimTypes.Role).ToList();
+            return roles.Count == 1 && allowedRoles.Contains(roles[0].Value, StringComparer.Ordinal);
+        });
     }
 
     /// <summary>

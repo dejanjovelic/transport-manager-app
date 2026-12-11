@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using TransportManager.Api.Services.Dtos.Drivers;
 
 namespace TransportManager.Api.Services.IServices;
@@ -9,4 +10,16 @@ public interface IDriverService
     /// identifier in the Serbian alphabet.
     /// </summary>
     Task<DriverListDto> GetDriversAsync(int page, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads one driver; an unknown identifier is <c>DRIVER_NOT_FOUND</c>.</summary>
+    Task<DriverDto> GetDriverAsync(int id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Creates an active driver at version 1 and its <c>DriverCreated</c> audit entry in one
+    /// transaction, on behalf of the signed-in <paramref name="actor"/>.
+    /// </summary>
+    Task<DriverDto> CreateDriverAsync(
+        ClaimsPrincipal actor,
+        CreateDriverRequestDto request,
+        CancellationToken cancellationToken = default);
 }

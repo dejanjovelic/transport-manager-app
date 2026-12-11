@@ -32,5 +32,10 @@ public sealed class DriverServiceTests
     {
         public Task<List<Driver>> ListAllAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(drivers.ToList());
+
+        public Task<Driver?> FindAsync(int id, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public void Add(Driver driver) => throw new NotSupportedException();
     }
 }
