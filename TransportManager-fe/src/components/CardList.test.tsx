@@ -48,6 +48,13 @@ describe("CardList", () => {
     }
   });
 
+  it("leaves out the bottom area of a card without actions", () => {
+    render(<CardList items={[1]} getKey={String} renderCard={(item) => ({ heading: `Zapis ${item}` })} />);
+
+    expect(screen.getByRole("heading", { name: "Zapis 1" })).toBeInTheDocument();
+    expect(document.querySelector(".record-card__actions")).toBeNull();
+  });
+
   it("puts the heading, sub-line, and trailing part in the top area, the fields in the middle, and the actions at the bottom", () => {
     renderCards({ leading: true });
 

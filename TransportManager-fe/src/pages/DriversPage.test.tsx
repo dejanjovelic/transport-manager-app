@@ -1,10 +1,11 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { Driver, DriverList } from "../api/drivers";
 import { renderApp } from "../test/renderApp";
+import { setScreen } from "../test/screenWidth";
 import { defaultLifetime } from "../test/sessionFixtures";
 import { createSessionServer, reply, testUser, type Reply } from "../test/sessionTestServer";
 
@@ -148,5 +149,103 @@ describe("driver list page", () => {
 
     expect(await screen.findByText("Lista vozača trenutno nije dostupna.")).toHaveAttribute("role", "alert");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("shows the state as a pill and mutes an inactive driver's row", async () => {
+    start("/vozaci", {
+      drivers: () => ({
+        status: 200,
+        data: list([
+          driver({ id: 1, firstName: "Marko", lastName: "Anić" }),
+          driver({ id: 2, firstName: "Jovan", lastName: "Bojić", isActive: false }),
+        ]),
+      }),
+    });
+
+    const activeRow = (await screen.findByRole("cell", { name: "Anić Marko" })).closest("tr")!;
+    const inactiveRow = screen.getByRole("cell", { name: "Bojić Jovan" }).closest("tr")!;
+    expect(within(activeRow).getByText("Aktivan")).toHaveClass("status-pill", "status-pill--active");
+    expect(within(inactiveRow).getByText("Neaktivan")).toHaveClass("status-pill", "status-pill--inactive");
+    expect(activeRow).not.toHaveClass("users-table__row--inactive");
+    expect(inactiveRow).toHaveClass("users-table__row--inactive");
+  });
+
+  it("shows the page head and the pager line with the shown and total counts", async () => {
+    start("/vozaci", {
+      drivers: () => ({
+        status: 200,
+        data: list([driver({ id: 1 }), driver({ id: 2 })], { totalCount: 27, totalPages: 2 }),
+      }),
+    });
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Vozači" });
+    expect(heading.parentElement).toHaveClass("page-head");
+    await screen.findByRole("table");
+    expect(document.querySelector(".pager__summary")).toHaveTextContent("Prikazano 2 od 27");
+  });
+
+  describe("on a narrow screen", () => {
+    beforeEach(() => {
+      setScreen("narrow");
+    });
+
+    it("shows one card per driver with the name and the phone, without a table, state pill, or actions", async () => {
+      start("/vozaci", {
+        drivers: () => ({
+          status: 200,
+          data: list([
+            driver({ id: 1, firstName: "Marko", lastName: "Anić", phoneNumber: "064 123 4567", note: "Vozi noću." }),
+            driver({ id: 2, firstName: "Jovan", lastName: "Bojić", isActive: false }),
+          ]),
+        }),
+      });
+
+      await screen.findByRole("heading", { name: "Anić Marko" });
+      const cards = Array.from(document.querySelectorAll<HTMLElement>(".card-list > .record-card"));
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(cards.map((card) => within(card).getByRole("heading").textContent)).toEqual(["Anić Marko", "Bojić Jovan"]);
+      expect(cards[0].querySelector(".record-card__middle")).toHaveTextContent("064 123 4567");
+      // A driver without a phone number has no middle area.
+      expect(cards[1].querySelector(".record-card__middle")).toBeNull();
+      for (const card of cards) {
+        expect(within(card).queryByText(/^(Aktivan|Neaktivan)$/)).not.toBeInTheDocument();
+        expect(within(card).queryByRole("button")).not.toBeInTheDocument();
+        expect(card.querySelector(".record-card__actions")).toBeNull();
+      }
+      expect(screen.queryByText("Vozi noću.")).not.toBeInTheDocument();
+      expect(document.querySelector(".pager__summary")).toHaveTextContent("Prikazano 2 od 2");
+    });
+
+    it("moves between pages with the page navigation", async () => {
+      const pages: number[] = [];
+      start("/vozaci", {
+        drivers: (config) => {
+          const page = Number(config.params.page);
+          pages.push(page);
+          return {
+            status: 200,
+            data: list([driver({ id: page, lastName: `Prezime${page}` })], { page, totalCount: 26, totalPages: 2 }),
+          };
+        },
+      });
+
+      expect(await screen.findByText("Strana 1 od 2")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Prezime1 Ime" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Prethodna" })).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: "Sledeća" }));
+
+      expect(await screen.findByText("Strana 2 od 2")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Prezime2 Ime" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Sledeća" })).toBeDisabled();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(pages).toEqual([1, 2]);
+    });
+
+    it("explains an empty list without cards", async () => {
+      start("/vozaci", { drivers: () => ({ status: 200, data: list([]) }) });
+
+      expect(await screen.findByText("Nema vozača za prikaz.")).toBeInTheDocument();
+      expect(document.querySelector(".card-list")).toBeNull();
+    });
   });
 });

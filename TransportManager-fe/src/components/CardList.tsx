@@ -12,8 +12,8 @@ export type RecordCard = {
   trailing?: ReactNode;
   /** Middle area: the record's other fields. */
   middle?: ReactNode;
-  /** Bottom area: the record's actions. */
-  actions: ReactNode;
+  /** Bottom area: the record's actions. Without actions the card has no bottom area. */
+  actions?: ReactNode;
   /** Extra class of the card, for example a muted inactive record. */
   className?: string;
 };
@@ -47,7 +47,7 @@ export function CardList<T>({
               {card.trailing && <div className="record-card__trailing">{card.trailing}</div>}
             </div>
             {card.middle && <div className="record-card__middle">{card.middle}</div>}
-            <div className="record-card__actions">{card.actions}</div>
+            {card.actions && <div className="record-card__actions">{card.actions}</div>}
           </li>
         );
       })}

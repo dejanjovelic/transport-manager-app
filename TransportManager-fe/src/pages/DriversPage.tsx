@@ -1,17 +1,32 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Pagination } from "../components/Pagination";
+import { CardList, type RecordCard } from "../components/CardList";
+import { EmptyState } from "../components/EmptyState";
+import { ListPager } from "../components/ListPager";
+import { StatusPill } from "../components/StatusPill";
 import { driverQueryKeys, getDrivers, type Driver, type DriverListParams } from "../api/drivers";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
+import { useNarrowLayout } from "../utils/useNarrowLayout";
 
 function DriverRow({ driver }: { driver: Driver }) {
   return (
-    <tr>
+    <tr className={driver.isActive ? undefined : "users-table__row--inactive"}>
       <td>{driver.lastName} {driver.firstName}</td>
       <td>{driver.phoneNumber}</td>
-      <td>{driver.isActive ? "Aktivan" : <span className="user-flag user-flag--inactive">Neaktivan</span>}</td>
+      <td><StatusPill isActive={driver.isActive} /></td>
     </tr>
   );
+}
+
+/**
+ * The card of one driver in the narrow layout: the name and the phone number. The state pill
+ * (vehicles-and-drivers Slice 13) and the actions (from Slice 03) come later.
+ */
+function driverCard(driver: Driver): RecordCard {
+  return {
+    heading: <>{driver.lastName} {driver.firstName}</>,
+    middle: driver.phoneNumber ? <div className="contact">{driver.phoneNumber}</div> : undefined,
+  };
 }
 
 function ListFailure({ error }: { error: unknown }) {
@@ -25,6 +40,7 @@ function ListFailure({ error }: { error: unknown }) {
 
 export function DriversPage() {
   const [page, setPage] = useState(1);
+  const narrow = useNarrowLayout();
   const params: DriverListParams = { page };
   const drivers = useQuery({
     queryKey: [...driverQueryKeys.list, params],
@@ -37,29 +53,48 @@ export function DriversPage() {
   return (
     <main className="private-page users-page">
       <section>
-        <h1>Vozači</h1>
-        {drivers.isPending && <p>Učitavanje vozača...</p>}
-        {drivers.isError && <ListFailure error={drivers.error} />}
-        {list && list.items.length === 0 && <p>Nema vozača za prikaz.</p>}
-        {list && list.items.length > 0 && (
-          <div className="table-scroll">
-            <table className="users-table">
-              <thead>
-                <tr>
-                  <th scope="col">Prezime i ime</th>
-                  <th scope="col">Broj telefona</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.items.map((driver) => (
-                  <DriverRow key={driver.id} driver={driver} />
-                ))}
-              </tbody>
-            </table>
+        <div className="page-head">
+          <h1>Vozači</h1>
+        </div>
+        <div className="list-panel">
+          <div className="list-panel__body">
+            {drivers.isPending && <p className="list-panel__status">Učitavanje vozača...</p>}
+            {drivers.isError && <ListFailure error={drivers.error} />}
+            {list && (
+              <>
+                {list.items.length === 0 ? (
+                  <EmptyState text="Nema vozača za prikaz." />
+                ) : narrow ? (
+                  <CardList items={list.items} getKey={(driver) => String(driver.id)} renderCard={driverCard} />
+                ) : (
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Prezime i ime</th>
+                          <th scope="col">Broj telefona</th>
+                          <th scope="col">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {list.items.map((driver) => (
+                          <DriverRow key={driver.id} driver={driver} />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <ListPager
+                  page={page}
+                  totalPages={totalPages}
+                  shownCount={list.items.length}
+                  totalCount={Number(list.totalCount)}
+                  onPageChange={setPage}
+                />
+              </>
+            )}
           </div>
-        )}
-        {list && <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />}
+        </div>
       </section>
     </main>
   );

@@ -15,6 +15,7 @@ import { ReactivateUserDialog } from "../components/ReactivateUserDialog";
 import { ResetUserPasswordDialog } from "../components/ResetUserPasswordDialog";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import { SearchField } from "../components/SearchField";
+import { StatusPill } from "../components/StatusPill";
 import { StatusSwitch } from "../components/StatusSwitch";
 import { UnlockUserDialog } from "../components/UnlockUserDialog";
 import {
@@ -199,14 +200,6 @@ const notLockedUnlockExplanation = "Nalog nije zaključan.";
 /** The reason the reactivate action is blocked at the active-account limit; the API rejects it as well. */
 const reactivateLimitExplanation =
   "Nalog nije moguće ponovo aktivirati jer je dostignut najveći dozvoljeni broj aktivnih naloga (6).";
-
-function StatusPill({ isActive }: { isActive: boolean }) {
-  return isActive ? (
-    <span className="status-pill status-pill--active">Aktivan</span>
-  ) : (
-    <span className="status-pill status-pill--inactive user-flag user-flag--inactive">Neaktivan</span>
-  );
-}
 
 function UserFlags({ user }: { user: UserListItem }) {
   if (!user.isLockedOut && !user.mustChangePassword) {
