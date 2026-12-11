@@ -498,6 +498,11 @@
     margin-top: 10px;
   }
 
+  .contact {
+    color: $c-muted;
+    overflow-wrap: anywhere;
+  }
+
   &__actions {
     display: flex;
     flex-wrap: wrap;
@@ -542,8 +547,6 @@
 
   .contact {
     margin-top: 8px;
-    color: $c-muted;
-    overflow-wrap: anywhere;
   }
 
   // As in the mockup, an inactive account's name is muted.
