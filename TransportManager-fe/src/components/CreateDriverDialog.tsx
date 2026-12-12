@@ -4,35 +4,12 @@ import { useForm, type FieldPath } from "react-hook-form";
 import { createDriver, driverQueryKeys } from "../api/drivers";
 import { usePopUps } from "../context/PopUpContextDefinition";
 import { useVehicleDriverWriteOutcome } from "../utils/useVehicleDriverWriteOutcome";
-import { firstNameMessage, lastNameMessage, notBlank } from "../utils/userForm";
 import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
-
-type CreateDriverForm = {
-  firstName: string;
-  lastName: string;
-  phoneNumber: string;
-  note: string;
-};
-
-const fieldNames: FieldPath<CreateDriverForm>[] = ["firstName", "lastName", "phoneNumber", "note"];
-
-// The server's messages and limits (docs/DESIGN.md, "Vehicle and driver field limits" and
-// "Vehicle and driver field error messages"); the server stays the authority.
-const phoneNumberMessage = "Broj telefona može imati najviše 32 karaktera.";
-const noteMessage = "Napomena može imati najviše 1000 karaktera.";
-const nameMaxLength = 100;
-const phoneNumberMaxLength = 32;
-const noteMaxLength = 1000;
+import { driverFieldNames, emptyDriverForm, type DriverForm } from "../utils/driverForm";
+import { DriverFormFields } from "./DriverFormFields";
 
 const genericFailureMessage = "Vozač nije sačuvan. Pokušajte ponovo.";
-
-/** The server's whitespace normalization: trimmed, with every inner run of whitespace one space. */
-const normalizeWhitespace = (value: string) => value.trim().split(/\s+/).join(" ");
-
-/** A React Hook Form rule: at most `maximum` characters once `normalize` has run. */
-const atMost = (maximum: number, normalize: (value: string) => string, message: string) => (value: string) =>
-  normalize(value).length <= maximum || message;
 
 export function CreateDriverDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -44,11 +21,9 @@ export function CreateDriverDialog({ onClose }: { onClose: () => void }) {
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm<CreateDriverForm>({
-    defaultValues: { firstName: "", lastName: "", phoneNumber: "", note: "" },
-  });
+  } = useForm<DriverForm>({ defaultValues: emptyDriverForm });
 
-  const onSubmit = async (values: CreateDriverForm) => {
+  const onSubmit = async (values: DriverForm) => {
     setFormMessages([]);
     try {
       const created = await createDriver(values);
@@ -63,8 +38,8 @@ export function CreateDriverDialog({ onClose }: { onClose: () => void }) {
       switch (failure.kind) {
         case "validation":
           for (const [key, fieldErrors] of Object.entries(failure.errors)) {
-            if ((fieldNames as string[]).includes(key)) {
-              setError(key as FieldPath<CreateDriverForm>, { type: "server", message: fieldErrors.join(" ") });
+            if ((driverFieldNames as string[]).includes(key)) {
+              setError(key as FieldPath<DriverForm>, { type: "server", message: fieldErrors.join(" ") });
             } else {
               form.push(genericFailureMessage);
             }
@@ -91,54 +66,7 @@ export function CreateDriverDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Novi vozač" variant="panel" onEscape={close}>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <label htmlFor="create-driver-first-name">Ime</label>
-        <input
-          id="create-driver-first-name"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.firstName)}
-          {...register("firstName", {
-            validate: {
-              required: notBlank(firstNameMessage),
-              length: atMost(nameMaxLength, normalizeWhitespace, firstNameMessage),
-            },
-          })}
-        />
-        {errors.firstName && <p className="field-error">{errors.firstName.message}</p>}
-
-        <label htmlFor="create-driver-last-name">Prezime</label>
-        <input
-          id="create-driver-last-name"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.lastName)}
-          {...register("lastName", {
-            validate: {
-              required: notBlank(lastNameMessage),
-              length: atMost(nameMaxLength, normalizeWhitespace, lastNameMessage),
-            },
-          })}
-        />
-        {errors.lastName && <p className="field-error">{errors.lastName.message}</p>}
-
-        <label htmlFor="create-driver-phone">Broj telefona</label>
-        <input
-          id="create-driver-phone"
-          type="tel"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.phoneNumber)}
-          {...register("phoneNumber", {
-            validate: atMost(phoneNumberMaxLength, normalizeWhitespace, phoneNumberMessage),
-          })}
-        />
-        {errors.phoneNumber && <p className="field-error">{errors.phoneNumber.message}</p>}
-
-        <label htmlFor="create-driver-note">Napomena</label>
-        <textarea
-          id="create-driver-note"
-          rows={4}
-          aria-invalid={Boolean(errors.note)}
-          {...register("note", { validate: atMost(noteMaxLength, (value) => value.trim(), noteMessage) })}
-        />
-        {errors.note && <p className="field-error">{errors.note.message}</p>}
+        <DriverFormFields idPrefix="create-driver" register={register} errors={errors} />
 
         {formMessages.length > 0 && (
           <div className="alert" role="alert">

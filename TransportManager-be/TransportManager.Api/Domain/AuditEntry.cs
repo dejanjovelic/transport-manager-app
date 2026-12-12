@@ -55,6 +55,8 @@ public static class AuditOperations
     public const string UserUnlocked = "UserUnlocked";
 
     public const string DriverCreated = "DriverCreated";
+
+    public const string DriverUpdated = "DriverUpdated";
 }
 
 public static class AuditEntityTypes

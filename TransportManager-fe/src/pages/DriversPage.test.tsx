@@ -99,6 +99,31 @@ describe("driver list page", () => {
     expect(screen.queryByText("Vozi noću.")).not.toBeInTheDocument();
   });
 
+  it("hides the row-actions column from a Viewer, so the list has no empty column", async () => {
+    start("/vozaci", { role: "Viewer" });
+
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(3);
+    expect(within(table).queryByRole("columnheader", { name: "Radnje" })).not.toBeInTheDocument();
+    expect(within(within(table).getAllByRole("row")[1]).getAllByRole("cell")).toHaveLength(3);
+    expect(within(table).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it.each(["Operator", "Administrator"])("shows the row-actions column with Izmeni podatke to an %s", async (role) => {
+    start("/vozaci", { role });
+
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Prezime i ime",
+      "Broj telefona",
+      "Status",
+      "Radnje",
+    ]);
+    const cells = within(within(table).getAllByRole("row")[1]).getAllByRole("cell");
+    expect(cells).toHaveLength(4);
+    expect(within(cells[3]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni podatke"]);
+  });
+
   it("requests the default first page", async () => {
     const { server } = start("/vozaci");
 

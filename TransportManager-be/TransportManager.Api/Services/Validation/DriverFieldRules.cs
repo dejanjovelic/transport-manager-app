@@ -12,6 +12,8 @@ public static class DriverFieldMessages
     public const string PhoneNumber = UserFieldMessages.PhoneNumber;
 
     public const string Note = "Napomena može imati najviše 1000 karaktera.";
+
+    public const string Version = "Verzija vozača je obavezna.";
 }
 
 /// <summary>Driver field limits (docs/DESIGN.md, "Vehicle and driver field limits").</summary>

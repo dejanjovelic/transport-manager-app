@@ -22,4 +22,16 @@ public interface IDriverService
         ClaimsPrincipal actor,
         CreateDriverRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves the driver's names, phone, and note when <see cref="UpdateDriverRequestDto.Version"/>
+    /// is current: an unknown identifier is <c>DRIVER_NOT_FOUND</c> and a stale version
+    /// <c>DRIVER_VERSION_CONFLICT</c>. A change raises the version by 1 and adds one
+    /// <c>DriverUpdated</c> audit entry in the same transaction; an unchanged save writes nothing.
+    /// </summary>
+    Task<DriverDto> UpdateDriverAsync(
+        ClaimsPrincipal actor,
+        int id,
+        UpdateDriverRequestDto request,
+        CancellationToken cancellationToken = default);
 }

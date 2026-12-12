@@ -53,4 +53,20 @@ public sealed class DriversController(IDriverService driverService) : Controller
         var created = await driverService.CreateDriverAsync(User, request, cancellationToken);
         return CreatedAtAction(nameof(GetDriver), new { id = created.Id }, created);
     }
+
+    [HttpPut("{id:int}")]
+    [Authorize(Policy = AuthenticationPolicies.OperatorOrAdministrator)]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<DriverDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<DriverDto>> UpdateDriver(
+        int id,
+        UpdateDriverRequestDto request,
+        CancellationToken cancellationToken) =>
+        await driverService.UpdateDriverAsync(User, id, request, cancellationToken);
 }

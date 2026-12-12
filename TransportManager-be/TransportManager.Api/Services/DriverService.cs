@@ -64,14 +64,7 @@ public sealed class DriverService(
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(request);
 
-        // The authorization policy has already checked the role on claims that the security
-        // stamp validator rebuilt for this request; the actor is recorded from them.
-        var actorUserId = actor.FindFirstValue(ClaimTypes.NameIdentifier);
-        var actorName = actor.Identity?.Name;
-        if (actorUserId is null || actorName is null)
-        {
-            throw new UnauthorizedException();
-        }
+        var (actorUserId, actorName) = ReadActor(actor);
 
         // The request attributes have already validated the format; the values are normalized
         // here so that what is stored never depends on how the client formatted them.
@@ -151,12 +144,157 @@ public sealed class DriverService(
         }
     }
 
+    public async Task<DriverDto> UpdateDriverAsync(
+        ClaimsPrincipal actor,
+        int id,
+        UpdateDriverRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+
+        // Normalized the same way as on create, so an unchanged save is recognized whatever the
+        // formatting of the request.
+        var values = new DriverValues(
+            UserFieldNormalization.NormalizeWhitespace(request.FirstName)
+                ?? throw new ArgumentException("The first name was not validated before the service ran.", nameof(request)),
+            UserFieldNormalization.NormalizeWhitespace(request.LastName)
+                ?? throw new ArgumentException("The last name was not validated before the service ran.", nameof(request)),
+            UserFieldNormalization.NormalizeWhitespace(request.PhoneNumber),
+            UserFieldNormalization.TrimToNull(request.Note));
+        var sentVersion = request.Version
+            ?? throw new ArgumentException("The version was not validated before the service ran.", nameof(request));
+
+        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+            "DriverUpdateTransaction",
+            retryCancellationToken => UpdateOnceAsync(
+                actorUserId,
+                actorName,
+                id,
+                sentVersion,
+                values,
+                retryCancellationToken),
+            cancellationToken);
+
+        if (changed)
+        {
+            logger.LogInformation("Driver {DriverId} updated by user {ActorUserId}", updated.Id, actorUserId);
+        }
+
+        return updated;
+    }
+
+    private async Task<(DriverDto Driver, bool Changed)> UpdateOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        int sentVersion,
+        DriverValues values,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: driver exists, then the version. The
+            // transaction holds the write lock, so nothing changes between this read and the save.
+            var driver = await driverRepository.FindForUpdateAsync(id, cancellationToken) ?? throw DriverNotFound();
+
+            // The version the client sent is compared, never the one just loaded.
+            if (driver.Version != sentVersion)
+            {
+                throw new ConflictException(
+                    "DRIVER_VERSION_CONFLICT",
+                    "Vozač je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.");
+            }
+
+            // Checked explicitly, not through EF Core change tracking (docs/DESIGN.md, "Unchanged save").
+            var changes = new Dictionary<string, object>(StringComparer.Ordinal);
+            AddChange(changes, nameof(Driver.FirstName), driver.FirstName, values.FirstName);
+            AddChange(changes, nameof(Driver.LastName), driver.LastName, values.LastName);
+            AddChange(changes, nameof(Driver.PhoneNumber), driver.PhoneNumber, values.PhoneNumber);
+            AddChange(changes, nameof(Driver.Note), driver.Note, values.Note);
+
+            if (changes.Count == 0)
+            {
+                // The same values with a current version: nothing is written and nothing audited.
+                var unchanged = mapper.Map<DriverDto>(driver);
+                await unitOfWork.CommitAsync(cancellationToken);
+                return (unchanged, false);
+            }
+
+            driver.FirstName = values.FirstName;
+            driver.LastName = values.LastName;
+            driver.PhoneNumber = values.PhoneNumber;
+            driver.Note = values.Note;
+            driver.Version++;
+
+            // The driver is saved before the audit entry is added, so the order of the writes is
+            // fixed (one save may order them either way); both commit together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = AuditOperations.DriverUpdated,
+                EntityType = AuditEntityTypes.Driver,
+                EntityId = driver.Id.ToString(CultureInfo.InvariantCulture),
+                // The name after the change; an old name stays in Changes.
+                EntityKey = EntityKey(driver),
+                Changes = JsonSerializer.Serialize(changes)
+            });
+
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var updated = mapper.Map<DriverDto>(driver);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (updated, true);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The acting user's identifier and username. The authorization policy has already checked the
+    /// role on claims that the security stamp validator rebuilt for this request.
+    /// </summary>
+    private static (string UserId, string Name) ReadActor(ClaimsPrincipal actor)
+    {
+        var actorUserId = actor.FindFirstValue(ClaimTypes.NameIdentifier);
+        var actorName = actor.Identity?.Name;
+        return actorUserId is null || actorName is null
+            ? throw new UnauthorizedException()
+            : (actorUserId, actorName);
+    }
+
+    private static void AddChange(Dictionary<string, object> changes, string field, string? old, string? @new)
+    {
+        if (!string.Equals(old, @new, StringComparison.Ordinal))
+        {
+            changes[field] = new { Old = old, New = @new };
+        }
+    }
+
     /// <summary>The driver's <c>Prezime Ime</c>, for example <c>Petrović Marko</c>.</summary>
     private static string EntityKey(Driver driver) => $"{driver.LastName} {driver.FirstName}";
 
     private static object Created<T>(T value) => new { Old = (object?)null, New = value };
 
     private static NotFoundException DriverNotFound() => new("DRIVER_NOT_FOUND", "Vozač nije pronađen.");
+
+    /// <summary>The driver's editable fields after normalization.</summary>
+    private sealed record DriverValues(string FirstName, string LastName, string? PhoneNumber, string? Note);
 
     private async Task<T> ExecuteWithBusyRetryAsync<T>(
         string operationName,

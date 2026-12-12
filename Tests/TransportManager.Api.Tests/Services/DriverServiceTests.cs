@@ -36,6 +36,9 @@ public sealed class DriverServiceTests
         public Task<Driver?> FindAsync(int id, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<Driver?> FindForUpdateAsync(int id, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public void Add(Driver driver) => throw new NotSupportedException();
     }
 }

@@ -5,6 +5,7 @@ export type DriverList = components["schemas"]["DriverListDto"];
 export type Driver = components["schemas"]["DriverDto"];
 export type DriverListParams = NonNullable<paths["/api/drivers"]["get"]["parameters"]["query"]>;
 export type CreateDriverRequest = components["schemas"]["CreateDriverRequestDto"];
+export type UpdateDriverRequest = components["schemas"]["UpdateDriverRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 /** Query keys of driver server state; `all` prefixes every driver query, `list` every page. */
@@ -19,10 +20,30 @@ export async function getDrivers(params: DriverListParams): Promise<DriverList> 
   return response.data;
 }
 
+/** Reads one driver with its current version. */
+export async function getDriver(id: number): Promise<Driver> {
+  const response = await api.get<Driver>(`/drivers/${id}`);
+  return response.data;
+}
+
 /** Creates an active driver and returns it with its identifier and version. */
 export async function createDriver(request: CreateDriverRequest): Promise<Driver> {
   const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
   const response = await api.post<Driver>("/drivers", request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
+ * Saves a driver's names, phone, and note when `version` is still current, and returns the driver
+ * with its new version (the same version after a save that changed nothing).
+ */
+export async function updateDriver(id: number, request: UpdateDriverRequest): Promise<Driver> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.put<Driver>(`/drivers/${id}`, request, {
     headers: {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },
