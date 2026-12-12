@@ -391,11 +391,13 @@ Services/Mappings/
 
 Prefer AutoMapper when mapping consists mainly of property-to-property transformations.
 
+When only some fields need calculation or a business rule, still map the plain fields with AutoMapper and set the calculated fields in the service after mapping. Do not switch the whole DTO to manual mapping because of a few calculated fields.
+
 Explicit manual mapping is acceptable when:
 
 - mapping requires substantial business logic;
 - values come from multiple unrelated sources;
-- fields require conditional calculations;
+- most fields require conditional calculations;
 - manual mapping is significantly clearer than AutoMapper configuration.
 
 Do not manually map every ordinary DTO without a reason.
