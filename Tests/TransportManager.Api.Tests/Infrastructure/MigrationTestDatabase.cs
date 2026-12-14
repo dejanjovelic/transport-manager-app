@@ -18,6 +18,7 @@ internal static class MigrationTestDatabase
     public const string InitialMigration = "20260930195404_InitialIdentitySchema";
     public const string AuditMigration = "20261019191007_AddAuditEntries";
     public const string DriversMigration = "20261120115904_AddDrivers";
+    public const string VehiclesMigration = "20261212201735_AddVehicles";
     public const string MarkerRoleName = "PreMigrationMarker";
 
     /// <summary>
@@ -99,6 +100,28 @@ internal static class MigrationTestDatabase
 
         return migrations;
     }
+
+    public static Task InsertVehicleStatusAsync(string databasePath, int id, string code) =>
+        ExecuteAsync(databasePath, $"INSERT INTO VehicleStatuses (Id, Code) VALUES ({id}, '{code}');");
+
+    /// <summary>Every vehicle status as <c>Id|Code</c>, sorted by code.</summary>
+    public static async Task<List<string>> VehicleStatusesAsync(string databasePath)
+    {
+        await using var connection = await OpenAsync(databasePath);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id || '|' || Code FROM VehicleStatuses ORDER BY Code;";
+        await using var reader = await command.ExecuteReaderAsync();
+        var statuses = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            statuses.Add(reader.GetString(0));
+        }
+
+        return statuses;
+    }
+
+    public static async Task<List<string>> VehicleStatusCodesAsync(string databasePath) =>
+        (await VehicleStatusesAsync(databasePath)).Select(status => status.Split('|')[1]).ToList();
 
     public static Task<long> TableCountAsync(string databasePath, string table) =>
         ScalarAsync(databasePath, $"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}';");

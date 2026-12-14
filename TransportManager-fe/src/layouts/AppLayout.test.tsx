@@ -36,6 +36,7 @@ function start(route: string, options: { role?: string; requiresPasswordChange?:
         }),
   );
   server.on("get /drivers", (config) => reply(config, { status: 200, data: emptyList }));
+  server.on("get /vehicles", (config) => reply(config, { status: 200, data: emptyList }));
   server.on("get /users", (config) => reply(config, { status: 200, data: { ...emptyList, activeAccountCount: 1 } }));
   server.on("post /auth/sign-out", (config) => reply(config, { status: 204 }));
   api.defaults.adapter = server.adapter;
@@ -131,22 +132,26 @@ describe("shared layout with the side menu", () => {
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   });
 
-  it("shows Početna, Vozači, and Korisnici under their headings to an administrator", async () => {
+  it("shows Početna, Vozači, Vozila, and Korisnici under their headings to an administrator", async () => {
     start("/");
     await screen.findByText("Dobro došli, Petar.");
 
     const nav = menuNavigation();
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Početna", "Vozači", "Korisnici"]);
-    expect(within(nav).getByRole("list", { name: "Glavni meni" })).toBeInTheDocument();
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Početna", "Vozači", "Vozila", "Korisnici"]);
+    expect(within(within(nav).getByRole("list", { name: "Glavni meni" })).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Početna",
+      "Vozači",
+      "Vozila",
+    ]);
     expect(within(within(nav).getByRole("list", { name: "Administracija" })).getByRole("link")).toHaveTextContent("Korisnici");
   });
 
-  it.each(["Operator", "Viewer"])("shows only Početna and Vozači and no Administracija heading to a %s", async (role) => {
+  it.each(["Operator", "Viewer"])("shows only Početna, Vozači, and Vozila and no Administracija heading to a %s", async (role) => {
     start("/", { role });
     await screen.findByText("Dobro došli, Petar.");
 
     const nav = menuNavigation();
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Početna", "Vozači"]);
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Početna", "Vozači", "Vozila"]);
     expect(within(nav).queryByText("Administracija")).not.toBeInTheDocument();
   });
 
@@ -157,6 +162,7 @@ describe("shared layout with the side menu", () => {
     const nav = menuNavigation();
     expect(within(nav).getByRole("link", { name: "Vozači" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Početna" })).not.toHaveAttribute("aria-current");
+    expect(within(nav).getByRole("link", { name: "Vozila" })).not.toHaveAttribute("aria-current");
     expect(within(nav).getByRole("link", { name: "Korisnici" })).not.toHaveAttribute("aria-current");
   });
 
@@ -167,6 +173,10 @@ describe("shared layout with the side menu", () => {
 
     await user.click(within(menuNavigation()).getByRole("link", { name: "Vozači" }));
     expect(await screen.findByRole("heading", { name: "Vozači", level: 1 })).toBeInTheDocument();
+
+    await user.click(within(menuNavigation()).getByRole("link", { name: "Vozila" }));
+    expect(await screen.findByRole("heading", { name: "Vozila", level: 1 })).toBeInTheDocument();
+    expect(within(menuNavigation()).getByRole("link", { name: "Vozila" })).toHaveAttribute("aria-current", "page");
 
     await user.click(within(menuNavigation()).getByRole("link", { name: "Korisnici" }));
     expect(await screen.findByRole("heading", { name: "Korisnici", level: 1 })).toBeInTheDocument();
@@ -278,6 +288,7 @@ describe("shared layout with the side menu", () => {
         brandLink(),
         menu.getByRole("link", { name: "Početna" }),
         menu.getByRole("link", { name: "Vozači" }),
+        menu.getByRole("link", { name: "Vozila" }),
         menu.getByRole("link", { name: "Korisnici" }),
         menu.getByRole("link", { name: "Promeni lozinku" }),
         menu.getByRole("button", { name: "Odjavi se" }),

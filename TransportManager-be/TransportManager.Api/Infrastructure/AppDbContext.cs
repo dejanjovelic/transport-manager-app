@@ -11,6 +11,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<Driver> Drivers => Set<Driver>();
 
+    public DbSet<VehicleStatus> VehicleStatuses => Set<VehicleStatus>();
+
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -40,6 +44,32 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             driver.Property(entity => entity.DeactivatedByUserId).HasMaxLength(450);
             driver.Property(entity => entity.DeactivatedByName).HasMaxLength(256);
             driver.Property(entity => entity.Version).IsConcurrencyToken();
+        });
+
+        builder.Entity<VehicleStatus>(status =>
+        {
+            status.Property(entity => entity.Code).HasMaxLength(50);
+            status.HasIndex(entity => entity.Code).IsUnique();
+        });
+
+        // SQLite does not enforce the lengths; the API enforces the field limits.
+        builder.Entity<Vehicle>(vehicle =>
+        {
+            vehicle.Property(entity => entity.RegistrationPlate).HasMaxLength(15);
+            vehicle.Property(entity => entity.Make).HasMaxLength(50);
+            vehicle.Property(entity => entity.Model).HasMaxLength(50);
+            // At most 100 l/100 km with one decimal place.
+            vehicle.Property(entity => entity.ConsumptionNorm).HasPrecision(4, 1);
+            // A status that a vehicle uses cannot be deleted (docs/DESIGN.md, vehicle statuses).
+            vehicle.HasOne(entity => entity.Status)
+                .WithMany()
+                .HasForeignKey(entity => entity.StatusId)
+                .OnDelete(DeleteBehavior.Restrict);
+            vehicle.Property(entity => entity.DeactivationReason).HasMaxLength(500);
+            // Like AuditEntry.ActorUserId: a recorded identifier, not a relationship to the account.
+            vehicle.Property(entity => entity.DeactivatedByUserId).HasMaxLength(450);
+            vehicle.Property(entity => entity.DeactivatedByName).HasMaxLength(256);
+            vehicle.Property(entity => entity.Version).IsConcurrencyToken();
         });
     }
 }

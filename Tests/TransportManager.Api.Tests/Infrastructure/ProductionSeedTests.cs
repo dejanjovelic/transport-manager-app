@@ -9,6 +9,10 @@ public sealed class ProductionSeedTests
     private static readonly string[] SeededRoles =
         [UserRoles.Administrator, UserRoles.Operator, UserRoles.Viewer];
 
+    // Sorted by code, as MigrationTestDatabase reads them.
+    private static readonly string[] SeededVehicleStatuses =
+        [VehicleStatusCodes.Available, VehicleStatusCodes.InService, VehicleStatusCodes.OnTrip];
+
     [Fact]
     public async Task Seed_on_a_migrated_empty_database_creates_exactly_the_three_roles()
     {
@@ -75,5 +79,57 @@ public sealed class ProductionSeedTests
             environment.LoggerProvider.Entries,
             entry => entry.StartsWith("Production seed created roles", StringComparison.Ordinal));
         Assert.DoesNotContain(UserRoles.Operator, created, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Seed_on_a_migrated_empty_database_creates_exactly_the_three_vehicle_statuses()
+    {
+        await using var environment = await TestEnvironment.CreateAsync();
+
+        await environment.Services.SeedProductionDataAsync();
+
+        Assert.Equal(SeededVehicleStatuses, await MigrationTestDatabase.VehicleStatusCodesAsync(environment.DatabasePath));
+        var created = Assert.Single(
+            environment.LoggerProvider.Records,
+            record => record.Message.StartsWith("Production seed created vehicle statuses", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, created.Level);
+    }
+
+    [Fact]
+    public async Task Seeding_twice_leaves_exactly_the_three_vehicle_statuses_unchanged()
+    {
+        await using var environment = await TestEnvironment.CreateAsync();
+        await environment.Services.SeedProductionDataAsync();
+        var afterFirst = await MigrationTestDatabase.VehicleStatusesAsync(environment.DatabasePath);
+
+        await environment.Services.SeedProductionDataAsync();
+
+        Assert.Equal(afterFirst, await MigrationTestDatabase.VehicleStatusesAsync(environment.DatabasePath));
+        Assert.Equal(SeededVehicleStatuses, await MigrationTestDatabase.VehicleStatusCodesAsync(environment.DatabasePath));
+        Assert.Single(
+            environment.LoggerProvider.Entries,
+            entry => entry.StartsWith("Production seed created vehicle statuses", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Seed_keeps_an_existing_vehicle_status_and_any_other_status_and_adds_only_the_missing_ones()
+    {
+        await using var environment = await TestEnvironment.CreateAsync();
+        // Identifiers the seed would never choose itself, so a replaced row is visible.
+        await MigrationTestDatabase.InsertVehicleStatusAsync(environment.DatabasePath, 42, VehicleStatusCodes.InService);
+        await MigrationTestDatabase.InsertVehicleStatusAsync(environment.DatabasePath, 77, "LEGACY");
+
+        await environment.Services.SeedProductionDataAsync();
+
+        var statuses = await MigrationTestDatabase.VehicleStatusesAsync(environment.DatabasePath);
+        Assert.Equal(
+            [VehicleStatusCodes.Available, VehicleStatusCodes.InService, "LEGACY", VehicleStatusCodes.OnTrip],
+            statuses.Select(status => status.Split('|')[1]));
+        Assert.Contains($"42|{VehicleStatusCodes.InService}", statuses);
+        Assert.Contains("77|LEGACY", statuses);
+        var created = Assert.Single(
+            environment.LoggerProvider.Entries,
+            entry => entry.StartsWith("Production seed created vehicle statuses", StringComparison.Ordinal));
+        Assert.DoesNotContain(VehicleStatusCodes.InService, created, StringComparison.Ordinal);
     }
 }

@@ -1,0 +1,283 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { InternalAxiosRequestConfig } from "axios";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { api } from "../api/api";
+import type { Vehicle, VehicleList } from "../api/vehicles";
+import { renderApp } from "../test/renderApp";
+import { setScreen } from "../test/screenWidth";
+import { defaultLifetime } from "../test/sessionFixtures";
+import { createSessionServer, reply, testUser, type Reply } from "../test/sessionTestServer";
+
+const roles = ["Administrator", "Operator", "Viewer"];
+
+function vehicle(overrides: Partial<Vehicle> & Pick<Vehicle, "id" | "plate">): Vehicle {
+  return {
+    make: "Marka",
+    model: "Model",
+    startingMileage: 1000,
+    estimatedMileage: 1000,
+    registrationExpiresOn: null,
+    registrationExpiryWarning: "none",
+    nextInspectionOn: null,
+    nextInspectionWarning: "none",
+    consumptionNorm: null,
+    status: "AVAILABLE",
+    isActive: true,
+    deactivation: null,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function list(items: Vehicle[], overrides: Partial<VehicleList> = {}): VehicleList {
+  return {
+    items,
+    page: 1,
+    pageSize: 25,
+    totalCount: items.length,
+    totalPages: items.length === 0 ? 0 : 1,
+    ...overrides,
+  };
+}
+
+// One vehicle per status, with every display case: both badges, a date without a badge, absent
+// dates, a decimal and a whole norm, and no norm.
+const sample = [
+  vehicle({
+    id: 1,
+    plate: "BG 253-KL",
+    make: "Volvo",
+    model: "FH16",
+    startingMileage: 125000,
+    estimatedMileage: 125000,
+    registrationExpiresOn: "2026-12-20",
+    registrationExpiryWarning: "expiringSoon",
+    nextInspectionOn: "2026-11-02",
+    nextInspectionWarning: "expired",
+    consumptionNorm: 32.5,
+    status: "AVAILABLE",
+  }),
+  vehicle({
+    id: 2,
+    plate: "NS 101-AB",
+    make: "Iveco",
+    model: "Daily",
+    estimatedMileage: 0,
+    registrationExpiresOn: "2027-05-01",
+    consumptionNorm: 30,
+    status: "IN_SERVICE",
+  }),
+  vehicle({ id: 3, plate: "ČA 123-AB", make: "MAN", model: "TGX", estimatedMileage: 9999999, status: "ON_TRIP" }),
+];
+
+function start(route: string, options: { role?: string; vehicles?: (config: InternalAxiosRequestConfig) => Reply } = {}) {
+  const server = createSessionServer();
+  const role = options.role ?? "Viewer";
+  server.on("get /auth/session", (config) =>
+    reply(config, {
+      status: 200,
+      data: { ...testUser, role, requiresPasswordChange: false, ...defaultLifetime },
+    }),
+  );
+  const vehicles = options.vehicles ?? (() => ({ status: 200, data: list([vehicle({ id: 1, plate: "BG 253-KL" })]) }));
+  server.on("get /vehicles", (config) => reply(config, vehicles(config)));
+  api.defaults.adapter = server.adapter;
+  return { server, ...renderApp(route) };
+}
+
+function rowTexts(): string[][] {
+  return screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent ?? ""));
+}
+
+describe("vehicle list page", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  it.each(roles)("shows the list to a normal %s session", async (role) => {
+    const { server } = start("/vozila", { role });
+
+    const heading = await screen.findByRole("heading", { name: "Vozila", level: 1 });
+    expect(heading.parentElement).toHaveClass("page-head");
+    expect(await screen.findByRole("cell", { name: "BG 253-KL" })).toBeInTheDocument();
+    expect(server.calls("get", "/vehicles")).toBe(1);
+  });
+
+  it.each(roles)("opens the vehicle list from the side menu for a %s, with the entry highlighted", async (role) => {
+    start("/", { role });
+
+    const link = await screen.findByRole("link", { name: "Vozila" });
+    expect(link).toHaveAttribute("href", "/vozila");
+    await userEvent.click(link);
+    expect(await screen.findByRole("heading", { name: "Vozila", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Vozila" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows the columns with the status pills, the estimate label, the norm, the deadlines with their badges, and the state", async () => {
+    start("/vozila", { vehicles: () => ({ status: 200, data: list(sample) }) });
+
+    await screen.findByRole("cell", { name: "BG 253-KL" });
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Registarska oznaka",
+      "Marka i model",
+      "Status",
+      "Kilometraža",
+      "Normativ potrošnje",
+      "Rokovi",
+      "Stanje",
+    ]);
+    expect(rowTexts()).toEqual([
+      [
+        "BG 253-KL",
+        "Volvo FH16",
+        "Slobodno",
+        "125.000 km procena",
+        "32,5 l/100 km",
+        "Reg. 20.12.2026. Uskoro ističe Teh. 02.11.2026. Isteklo",
+        "Aktivno",
+      ],
+      ["NS 101-AB", "Iveco Daily", "Na servisu", "0 km procena", "30 l/100 km", "Reg. 01.05.2027. Teh. —", "Aktivno"],
+      ["ČA 123-AB", "MAN TGX", "Na turi", "9.999.999 km procena", "—", "Reg. — Teh. —", "Aktivno"],
+    ]);
+    expect(screen.getByText("Uskoro ističe")).toHaveClass("expiry-badge", "expiry-badge--soon");
+    expect(screen.getByText("Isteklo")).toHaveClass("expiry-badge", "expiry-badge--expired");
+    expect(screen.queryByRole("columnheader", { name: "Radnje" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Novo vozilo" })).not.toBeInTheDocument();
+  });
+
+  it("styles the values: coloured status pills, make over model, right-aligned numbers with muted units, and muted empty values", async () => {
+    start("/vozila", { vehicles: () => ({ status: 200, data: list([...sample, vehicle({ id: 4, plate: "SU 1-AA", status: "LEGACY" })]) }) });
+
+    await screen.findByRole("cell", { name: "BG 253-KL" });
+    expect(screen.getByText("Slobodno")).toHaveClass("status-pill", "status-pill--green");
+    expect(screen.getByText("Na servisu")).toHaveClass("status-pill", "status-pill--grey");
+    expect(screen.getByText("Na turi")).toHaveClass("status-pill", "status-pill--blue");
+    for (const pill of document.querySelectorAll("td .status-pill")) {
+      if (pill.textContent !== "Aktivno") {
+        expect(pill).not.toHaveClass("status-pill--active", "status-pill--inactive");
+      }
+    }
+
+    for (const plate of ["BG 253-KL", "NS 101-AB", "ČA 123-AB", "SU 1-AA"]) {
+      expect(screen.getByRole("cell", { name: plate })).toHaveClass("vehicle-plate");
+    }
+    expect(screen.getByText("Volvo")).toHaveClass("vehicle-name__make");
+    expect(screen.getByText("FH16")).toHaveClass("vehicle-name__model");
+
+    for (const name of ["Kilometraža", "Normativ potrošnje"]) {
+      expect(screen.getByRole("columnheader", { name })).toHaveClass("data-table__number");
+    }
+    const firstRow = screen.getAllByRole("row")[1];
+    const cells = within(firstRow).getAllByRole("cell");
+    expect(cells[3]).toHaveClass("data-table__number");
+    expect(cells[4]).toHaveClass("data-table__number");
+    expect(within(cells[3]).getByText("125.000")).toHaveClass("quantity__number");
+    expect(within(cells[3]).getByText("km")).toHaveClass("quantity__unit");
+    expect(within(cells[3]).getByText("procena")).toHaveClass("quantity__note");
+    expect(within(cells[4]).getByText("32,5")).toHaveClass("quantity__number");
+    expect(within(cells[4]).getByText("l/100 km")).toHaveClass("quantity__unit");
+    expect(within(cells[5]).getByText("Reg.")).toHaveClass("expiry-date__prefix");
+    expect(within(cells[5]).getByText("Teh.")).toHaveClass("expiry-date__prefix");
+
+    // The second vehicle's inspection, the third's norm and dates, and the fourth's norm, dates, and unknown status.
+    const dashes = screen.getAllByText("—");
+    expect(dashes).toHaveLength(8);
+    for (const dash of dashes) {
+      expect(dash).toHaveClass("empty-value");
+    }
+    expect(within(screen.getAllByRole("row")[4]).getAllByRole("cell")[2].textContent).toBe("—");
+  });
+
+  it("shows the pager line with the shown and total counts", async () => {
+    start("/vozila", { vehicles: () => ({ status: 200, data: list(sample.slice(0, 2), { totalCount: 27, totalPages: 2 }) }) });
+
+    await screen.findByRole("table");
+    expect(document.querySelector(".pager__summary")).toHaveTextContent("Prikazano 2 od 27");
+    expect(screen.getByText("Strana 1 od 2")).toBeInTheDocument();
+  });
+
+  it("asks for the next page with the page navigation", async () => {
+    const pages: number[] = [];
+    start("/vozila", {
+      vehicles: (config) => {
+        const page = Number(config.params.page);
+        pages.push(page);
+        return { status: 200, data: list([vehicle({ id: page, plate: `BG ${page}-AA` })], { page, totalCount: 26, totalPages: 2 }) };
+      },
+    });
+
+    await screen.findByRole("cell", { name: "BG 1-AA" });
+    await userEvent.click(screen.getByRole("button", { name: "Sledeća" }));
+    expect(await screen.findByRole("cell", { name: "BG 2-AA" })).toBeInTheDocument();
+    expect(pages).toEqual([1, 2]);
+  });
+
+  it("shows the empty-list text in place of the table", async () => {
+    start("/vozila", { vehicles: () => ({ status: 200, data: list([]) }) });
+
+    expect(await screen.findByText("Nema vozila za prikaz.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(document.querySelector(".pager__summary")).toHaveTextContent("Prikazano 0 od 0");
+  });
+
+  it("says the list is unavailable when the server fails", async () => {
+    start("/vozila", { vehicles: () => ({ status: 500, data: {} }) });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lista vozila trenutno nije dostupna.");
+  });
+
+  describe("on a narrow screen", () => {
+    beforeEach(() => {
+      setScreen("narrow");
+    });
+
+    it("shows one card per vehicle with the plate as heading and the styled values, without a table, state pill, or actions", async () => {
+      start("/vozila", { vehicles: () => ({ status: 200, data: list(sample) }) });
+
+      await screen.findByRole("heading", { name: "BG 253-KL" });
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      const cards = Array.from(document.querySelectorAll<HTMLElement>(".card-list > .record-card"));
+      expect(cards.map((card) => within(card).getByRole("heading").textContent)).toEqual(["BG 253-KL", "NS 101-AB", "ČA 123-AB"]);
+
+      const middle = cards[0].querySelector<HTMLElement>(".record-card__middle");
+      expect(middle).not.toBeNull();
+      expect(middle!.firstElementChild).toHaveTextContent("Volvo FH16");
+      expect(within(middle!).getByText("Volvo")).toHaveClass("vehicle-name__make");
+      expect(within(middle!).getByText("FH16")).toHaveClass("vehicle-name__model");
+      const facts = Array.from(middle!.querySelectorAll("dl > div")).map((fact) => [
+        fact.querySelector("dt")?.textContent,
+        fact.querySelector("dd")?.textContent,
+      ]);
+      expect(facts).toEqual([
+        ["Status", "Slobodno"],
+        ["Kilometraža", "125.000 km (procena)"],
+        ["Normativ potrošnje", "32,5 l/100 km"],
+        ["Registracija ističe", "20.12.2026. Uskoro ističe"],
+        ["Tehnički pregled", "02.11.2026. Isteklo"],
+      ]);
+      expect(within(cards[0]).getByText("Slobodno")).toHaveClass("status-pill--green");
+      expect(within(cards[0]).getByText("km")).toHaveClass("quantity__unit");
+      expect(within(cards[0]).getByText("(procena)")).toHaveClass("quantity__unit");
+      expect(cards[0].querySelector(".quantity__note")).toBeNull();
+      expect(within(cards[1]).getByText("Na servisu")).toHaveClass("status-pill--grey");
+      expect(within(cards[2]).getByText("Na turi")).toHaveClass("status-pill--blue");
+      const thirdCardDashes = within(cards[2]).getAllByText("—");
+      expect(thirdCardDashes).toHaveLength(3);
+      for (const dash of thirdCardDashes) {
+        expect(dash).toHaveClass("empty-value");
+      }
+      for (const card of cards) {
+        expect(within(card).queryByText(/^(Aktivno|Neaktivno)$/)).not.toBeInTheDocument();
+        expect(card.querySelector(".status-pill--active, .status-pill--inactive")).toBeNull();
+        expect(within(card).queryByRole("button")).not.toBeInTheDocument();
+        expect(card.querySelector(".record-card__actions")).toBeNull();
+      }
+    });
+  });
+});

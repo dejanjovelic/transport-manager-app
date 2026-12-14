@@ -8,6 +8,7 @@ import { PasswordChangePage } from "./pages/PasswordChangePage";
 import { PasswordChangeRequiredPage } from "./pages/PasswordChangeRequiredPage";
 import { PrivateHomePage } from "./pages/PrivateHomePage";
 import { UsersPage } from "./pages/UsersPage";
+import { VehiclesPage } from "./pages/VehiclesPage";
 import { AdministratorRoute, NormalSessionRoute, RestrictedSessionRoute } from "./routes/AuthRoutes";
 
 export function App() {
@@ -23,6 +24,7 @@ export function App() {
               <Route path="/" element={<PrivateHomePage />} />
               <Route path="/lozinka" element={<PasswordChangePage />} />
               <Route path="/vozaci" element={<DriversPage />} />
+              <Route path="/vozila" element={<VehiclesPage />} />
               <Route element={<AdministratorRoute />}>
                 <Route path="/korisnici" element={<UsersPage />} />
               </Route>

@@ -15,7 +15,7 @@ public sealed class StartupMigrationTests
 
         // No request has been sent yet, and the schema is already current.
         Assert.Equal(
-            [MigrationTestDatabase.InitialMigration, MigrationTestDatabase.AuditMigration, MigrationTestDatabase.DriversMigration],
+            [MigrationTestDatabase.InitialMigration, MigrationTestDatabase.AuditMigration, MigrationTestDatabase.DriversMigration, MigrationTestDatabase.VehiclesMigration],
             await MigrationTestDatabase.AppliedMigrationsAsync(factory.DatabasePath));
         var backup = Assert.Single(folder.BackupFiles());
         Assert.EndsWith($"-{MigrationTestDatabase.InitialMigration}.db", backup, StringComparison.Ordinal);

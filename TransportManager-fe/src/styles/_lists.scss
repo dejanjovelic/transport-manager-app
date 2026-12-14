@@ -287,6 +287,16 @@
     background: #fafcff;
   }
 
+  // Numbers and their headings are right-aligned, with digits of equal width so they line up.
+  th.data-table__number,
+  td.data-table__number {
+    text-align: right;
+  }
+
+  td.data-table__number {
+    font-variant-numeric: tabular-nums;
+  }
+
   &__actions {
     text-align: right;
 
@@ -417,16 +427,24 @@
     background: currentColor;
   }
 
-  &--active {
+  &--active,
+  &--green {
     border-color: $c-success-border;
     color: $c-success;
     background: $c-success-soft;
   }
 
-  &--inactive {
+  &--inactive,
+  &--grey {
     border-color: $c-border;
     color: $c-muted;
     background: $c-surface-muted;
+  }
+
+  &--blue {
+    border-color: $c-primary-border;
+    color: $c-primary-hover;
+    background: $c-primary-soft;
   }
 }
 
@@ -636,4 +654,111 @@
     justify-content: center;
     text-align: center;
   }
+}
+
+// The expiry badge after a vehicle's registration or inspection date: amber while the date is
+// near, red once it has passed.
+.expiry-date {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.expiry-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid;
+  border-radius: $radius-sm;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+
+  &--soon {
+    border-color: $c-warn-border;
+    color: $c-warn;
+    background: $c-warn-soft;
+  }
+
+  &--expired {
+    border-color: $c-danger-border;
+    color: $c-danger;
+    background: $c-danger-soft;
+  }
+}
+
+// Labeled values in a card's middle area, one per line.
+.record-facts {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+
+  > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  dt {
+    color: $c-muted;
+
+    &::after {
+      content: ":";
+    }
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+// An absent value, `—`.
+.empty-value {
+  color: $c-muted;
+}
+
+// A vehicle's plate in the table, which identifies the row.
+.vehicle-plate {
+  color: $c-text;
+  font-weight: 600;
+}
+
+// A vehicle's make, with its model below it.
+.vehicle-name {
+  &__make {
+    color: $c-text;
+    font-weight: 600;
+  }
+
+  &__model {
+    color: $c-muted;
+    font-size: 12px;
+  }
+}
+
+// A number with its unit, and an optional note line under it (the mileage's `procena`).
+.quantity {
+  white-space: nowrap;
+
+  &__number {
+    color: $c-text;
+  }
+
+  &__unit,
+  &__note {
+    color: $c-muted;
+    font-size: 12px;
+  }
+}
+
+// The `Rokovi` cell: the registration line above the inspection line.
+.deadlines {
+  display: grid;
+  gap: 4px;
+}
+
+.expiry-date__prefix {
+  color: $c-muted;
 }

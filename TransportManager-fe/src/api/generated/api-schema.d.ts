@@ -1600,6 +1600,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["VehicleListDto"];
+                        "application/json": components["schemas"]["VehicleListDto"];
+                        "text/json": components["schemas"]["VehicleListDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ValidationProblemDetails"];
+                        "application/json": components["schemas"]["ValidationProblemDetails"];
+                        "text/json": components["schemas"]["ValidationProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiErrorDto"];
+                        "application/json": components["schemas"]["ApiErrorDto"];
+                        "text/json": components["schemas"]["ApiErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1675,6 +1758,8 @@ export interface components {
             /** Format: int32 */
             totalPages: number | string;
         };
+        /** @enum {unknown} */
+        ExpiryWarning: "none" | "expiringSoon" | "expired";
         MandatoryPasswordChangeRequestDto: {
             newPassword: string;
             confirmNewPassword: string;
@@ -1773,6 +1858,41 @@ export interface components {
             errors?: {
                 [key: string]: string[];
             };
+        };
+        VehicleDto: {
+            /** Format: int32 */
+            id: number | string;
+            plate: string;
+            make: string;
+            model: string;
+            /** Format: int32 */
+            startingMileage: number | string;
+            /** Format: int32 */
+            estimatedMileage: number | string;
+            /** Format: date */
+            registrationExpiresOn: null | string;
+            registrationExpiryWarning: components["schemas"]["ExpiryWarning"];
+            /** Format: date */
+            nextInspectionOn: null | string;
+            nextInspectionWarning: components["schemas"]["ExpiryWarning"];
+            /** Format: double */
+            consumptionNorm: null | number | string;
+            status: string;
+            isActive: boolean;
+            deactivation: null | components["schemas"]["DeactivationDto"];
+            /** Format: int32 */
+            version: number | string;
+        };
+        VehicleListDto: {
+            items: components["schemas"]["VehicleDto"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            totalCount: number | string;
+            /** Format: int32 */
+            totalPages: number | string;
         };
     };
     responses: never;
