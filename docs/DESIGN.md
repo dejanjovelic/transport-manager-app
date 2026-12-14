@@ -421,6 +421,7 @@ The context of the data-retention decision is described in [ADR-0003](adr/0003-a
   - Until trips exist, the displayed estimated mileage equals the starting mileage and is still labeled as estimated; trip distances are added when the trips feature is implemented.
   - The vehicle operational statuses are the three seeded values only. This feature adds no administrator screen for managing status definitions.
   - Deferred to later features: Excel export and print views of the vehicle and driver lists (to be designed once for all business lists), expiration warnings on the dashboard (with the dashboard feature), and administrator management of vehicle-status definitions.
+  - Deferred to the trips and expenses design (requested in the fleet manager's prototype, 2026-12-13): mileage-based service reminders that show the distance to the next service from a per-vehicle service interval and the mileage at the last service. They wait for trips because the estimated mileage grows only with trip distances.
 - The driver (`Driver`, displayed in the Serbian UI as `Vozač`) is a separate entity and can be active or inactive.
 - A driver has separate required `Ime` and `Prezime` text fields, optional `Broj telefona` and `Napomena` fields, and a system-internal identifier.
 - First name and last name are not unique; different drivers may have the same name and are distinguished by the internal identifier.

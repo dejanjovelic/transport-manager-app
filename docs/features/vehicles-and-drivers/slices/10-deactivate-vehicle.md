@@ -65,6 +65,7 @@ This is not an implementation checklist.
 
 - Integration tests for authorization, reason rules, each rejection, the stored data and audit entry with and without a driver, the race, `VEHICLE_INACTIVE` on the three actions with its check order, the `409` of earlier-opened dialogs, and the plate of an inactive vehicle.
 - Frontend tests for the slot by role on a row and a card, the reason dialog, the tooltip text and its tap opening, the blocked `Izmeni podatke`, the greyed `Još` items with their visible reason, the state pill on the card, and the pop-up.
+- A check that the deactivated row and card grey out every value, including the plate, the make, the numbers, and the dates, which Slice 04 shows in their own text colours (noted in the Slice 04 implementation and review).
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions
