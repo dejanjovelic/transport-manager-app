@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import { CardList, type RecordCard } from "../components/CardList";
+import { CreateVehicleDialog } from "../components/CreateVehicleDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue, ExpiryDate } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
@@ -9,6 +11,7 @@ import { getVehicles, vehicleQueryKeys, type Vehicle, type VehicleListParams } f
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
 import { formatConsumptionNorm, formatMileage, vehicleStatusDisplay } from "../utils/vehicleDisplay";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
+import { useAuth } from "../context/AuthContextDefinition";
 
 const vehicleStateLabels = { active: "Aktivno", inactive: "Neaktivno" };
 
@@ -118,6 +121,10 @@ function ListFailure({ error }: { error: unknown }) {
 
 export function VehiclesPage() {
   const [page, setPage] = useState(1);
+  const [creating, setCreating] = useState(false);
+  // A Viewer never changes vehicles, so the button is hidden rather than disabled.
+  const role = useAuth().session?.role;
+  const canChangeVehicles = role === "Operator" || role === "Administrator";
   const narrow = useNarrowLayout();
   const params: VehicleListParams = { page };
   const vehicles = useQuery({
@@ -133,7 +140,14 @@ export function VehiclesPage() {
       <section>
         <div className="page-head">
           <h1>Vozila</h1>
+          {canChangeVehicles && (
+            <button type="button" onClick={() => setCreating(true)}>
+              <Plus aria-hidden="true" />
+              Novo vozilo
+            </button>
+          )}
         </div>
+        {creating && <CreateVehicleDialog onClose={() => setCreating(false)} />}
         <div className="list-panel">
           <div className="list-panel__body">
             {vehicles.isPending && <p className="list-panel__status">Učitavanje vozila...</p>}

@@ -12,6 +12,13 @@ public sealed class Vehicle
     /// <summary>The normalized registration plate, for example <c>BG 253-KL</c>.</summary>
     public required string RegistrationPlate { get; set; }
 
+    /// <summary>
+    /// The plate's comparison key: the normalized plate with every space and hyphen removed, for
+    /// example <c>BG253KL</c>. The database computes it and keeps it unique, so the application
+    /// never writes it (docs/DESIGN.md, plate uniqueness).
+    /// </summary>
+    public string RegistrationPlateKey { get; private set; } = string.Empty;
+
     public required string Make { get; set; }
 
     public required string Model { get; set; }

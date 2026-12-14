@@ -7,4 +7,16 @@ public interface IVehicleRepository
     /// tracking and in no defined order.
     /// </summary>
     Task<List<Vehicle>> ListAllAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Reads one vehicle with its operational status, without change tracking.</summary>
+    Task<Vehicle?> FindAsync(int id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads the vehicle, active or inactive, whose plate comparison key equals
+    /// <paramref name="registrationPlateKey"/>, without change tracking.
+    /// </summary>
+    Task<Vehicle?> FindByPlateKeyAsync(string registrationPlateKey, CancellationToken cancellationToken = default);
+
+    /// <summary>Adds a new vehicle; it is written by the next save of the unit of work.</summary>
+    void Add(Vehicle vehicle);
 }

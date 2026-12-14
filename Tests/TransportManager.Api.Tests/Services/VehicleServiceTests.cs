@@ -120,5 +120,13 @@ public sealed class VehicleServiceTests
     {
         public Task<List<Vehicle>> ListAllAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(vehicles.ToList());
+
+        public Task<Vehicle?> FindAsync(int id, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Vehicle?> FindByPlateKeyAsync(string registrationPlateKey, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public void Add(Vehicle vehicle) => throw new NotSupportedException();
     }
 }

@@ -56,6 +56,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<Vehicle>(vehicle =>
         {
             vehicle.Property(entity => entity.RegistrationPlate).HasMaxLength(15);
+            // The stored plate is already uppercased with sr-Latn-RS rules, so removing the ASCII
+            // space and hyphen is enough for Serbian letters too. Must match VehiclePlate.Key.
+            vehicle.Property(entity => entity.RegistrationPlateKey)
+                .HasMaxLength(15)
+                .HasComputedColumnSql("replace(replace(\"RegistrationPlate\", ' ', ''), '-', '')", stored: false);
+            // Catches two saves of one plate that race past the service's check.
+            vehicle.HasIndex(entity => entity.RegistrationPlateKey).IsUnique();
             vehicle.Property(entity => entity.Make).HasMaxLength(50);
             vehicle.Property(entity => entity.Model).HasMaxLength(50);
             // At most 100 l/100 km with one decimal place.

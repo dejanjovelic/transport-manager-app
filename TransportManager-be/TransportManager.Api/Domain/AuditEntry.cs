@@ -57,6 +57,8 @@ public static class AuditOperations
     public const string DriverCreated = "DriverCreated";
 
     public const string DriverUpdated = "DriverUpdated";
+
+    public const string VehicleCreated = "VehicleCreated";
 }
 
 public static class AuditEntityTypes
@@ -64,4 +66,6 @@ public static class AuditEntityTypes
     public const string User = "User";
 
     public const string Driver = "Driver";
+
+    public const string Vehicle = "Vehicle";
 }

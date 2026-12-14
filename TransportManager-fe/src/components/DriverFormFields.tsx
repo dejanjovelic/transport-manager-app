@@ -1,6 +1,6 @@
 import type { FieldErrors, UseFormRegister } from "react-hook-form";
 import type { DriverForm } from "../utils/driverForm";
-import { firstNameMessage, lastNameMessage, notBlank } from "../utils/userForm";
+import { atMost, firstNameMessage, lastNameMessage, normalizeWhitespace, notBlank } from "../utils/userForm";
 
 // The server's messages and limits (docs/DESIGN.md, "Vehicle and driver field limits" and
 // "Vehicle and driver field error messages"); the server stays the authority.
@@ -9,13 +9,6 @@ const noteMessage = "Napomena može imati najviše 1000 karaktera.";
 const nameMaxLength = 100;
 const phoneNumberMaxLength = 32;
 const noteMaxLength = 1000;
-
-/** The server's whitespace normalization: trimmed, with every inner run of whitespace one space. */
-const normalizeWhitespace = (value: string) => value.trim().split(/\s+/).join(" ");
-
-/** A React Hook Form rule: at most `maximum` characters once `normalize` has run. */
-const atMost = (maximum: number, normalize: (value: string) => string, message: string) => (value: string) =>
-  normalize(value).length <= maximum || message;
 
 /**
  * The four driver fields with their labels, checks, and field errors. `idPrefix` keeps the ids of

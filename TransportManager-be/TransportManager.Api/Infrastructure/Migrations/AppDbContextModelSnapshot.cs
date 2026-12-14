@@ -377,6 +377,13 @@ namespace TransportManager.Api.Infrastructure.Migrations
                         .HasMaxLength(15)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("RegistrationPlateKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(15)
+                        .HasColumnType("TEXT")
+                        .HasComputedColumnSql("replace(replace(\"RegistrationPlate\", ' ', ''), '-', '')", false);
+
                     b.Property<int>("StartingMileage")
                         .HasColumnType("INTEGER");
 
@@ -388,6 +395,9 @@ namespace TransportManager.Api.Infrastructure.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RegistrationPlateKey")
+                        .IsUnique();
 
                     b.HasIndex("StatusId");
 
