@@ -109,7 +109,7 @@ describe("driver list page", () => {
     expect(within(table).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it.each(["Operator", "Administrator"])("shows the row-actions column with Izmeni podatke to an %s", async (role) => {
+  it.each(["Operator", "Administrator"])("shows the row-actions column with Izmeni to an %s", async (role) => {
     start("/vozaci", { role });
 
     const table = await screen.findByRole("table");
@@ -121,7 +121,11 @@ describe("driver list page", () => {
     ]);
     const cells = within(within(table).getAllByRole("row")[1]).getAllByRole("cell");
     expect(cells).toHaveLength(4);
-    expect(within(cells[3]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni podatke"]);
+    expect(within(cells[3]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni"]);
+    // The visible label is short; the accessible name is the full action with the driver's name.
+    const edit = within(cells[3]).getByRole("button");
+    expect(edit).toHaveAccessibleName(`Izmeni podatke vozača ${cells[0].textContent}`);
+    expect(edit.querySelector("svg.lucide-pencil")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("requests the default first page", async () => {

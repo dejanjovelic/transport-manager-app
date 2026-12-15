@@ -112,7 +112,7 @@ describe("user-management dialogs and the session UI", { timeout: 20_000 }, () =
   async function openDialogSteps(kind: DialogKind, user: ReturnType<typeof userEvent.setup>) {
     if (kind === "edit") {
       const markoRow = getUserRow("marko");
-      await user.click(within(markoRow).getByRole("button", { name: "Izmeni podatke" }));
+      await user.click(within(markoRow).getByRole("button", { name: "Izmeni podatke korisnika marko" }));
       const edit = screen.getByRole("dialog", { name: dialogNames.edit });
       await user.type(await within(edit).findByLabelText("Ime"), "ja");
       return edit;

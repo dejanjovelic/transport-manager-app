@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { UserPlus } from "lucide-react";
+import { Pencil, UserPlus } from "lucide-react";
 import { CardList, type RecordCard } from "../components/CardList";
 import { CreateDriverDialog } from "../components/CreateDriverDialog";
 import { EditDriverDialog } from "../components/EditDriverDialog";
@@ -18,8 +18,14 @@ import { useNarrowLayout } from "../utils/useNarrowLayout";
  */
 function DriverActions({ driver, onEdit }: { driver: Driver; onEdit: (driver: Driver) => void }) {
   return (
-    <button type="button" className="secondary" onClick={() => onEdit(driver)}>
-      Izmeni podatke
+    <button
+      type="button"
+      className="secondary"
+      aria-label={`Izmeni podatke vozača ${driver.lastName} ${driver.firstName}`}
+      onClick={() => onEdit(driver)}
+    >
+      <Pencil aria-hidden="true" />
+      Izmeni
     </button>
   );
 }

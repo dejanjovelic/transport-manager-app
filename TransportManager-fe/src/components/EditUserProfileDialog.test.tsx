@@ -83,7 +83,7 @@ const hiddenMarkoRow = () => getUserRow("marko", { hidden: true });
 
 /** Opens the dialog and waits until the fresh read has filled the form. */
 async function openDialog() {
-  await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+  await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" }));
   const dialog = screen.getByRole("dialog", { name: dialogName });
   await within(dialog).findByLabelText("Ime");
   return dialog;
@@ -112,7 +112,7 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     const { server } = await start({});
     server.state.latencyMs = 100;
 
-    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" }));
     const dialog = screen.getByRole("dialog", { name: dialogName });
 
     expect(dialog).toHaveClass("dialog--panel");
@@ -126,7 +126,7 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
   it("moves focus to Ime without scrolling when the form appears", async () => {
     const { server } = await start({});
     server.state.latencyMs = 100;
-    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" }));
     const dialog = screen.getByRole("dialog", { name: dialogName });
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
 
@@ -153,7 +153,7 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
   it("closes on ✕ while the account is still loading", async () => {
     const { server } = await start({});
     server.state.latencyMs = 200;
-    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" }));
     const dialog = screen.getByRole("dialog", { name: dialogName });
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Zatvori" }));
@@ -192,7 +192,7 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     const { server } = await start({});
     server.state.latencyMs = 100;
 
-    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" }));
     const dialog = screen.getByRole("dialog", { name: dialogName });
     expect(within(dialog).getByText("Učitavanje podataka korisnika...")).toBeInTheDocument();
     expect(within(dialog).queryByLabelText("Ime")).not.toBeInTheDocument();
@@ -209,7 +209,7 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
     const { server } = await start({});
     server.state.latencyMs = 100;
 
-    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" }));
     const dialog = screen.getByRole("dialog", { name: dialogName });
 
     const firstName = await within(dialog).findByLabelText("Ime");
@@ -467,7 +467,7 @@ describe("edit profile dialog", { timeout: 20_000 }, () => {
   it("offers a retry when the account cannot be read", async () => {
     const { server } = await start({ reads: [{ status: 500 }, { status: 200, data: account() }] });
 
-    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke" }));
+    await userEvent.click(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" }));
     const dialog = screen.getByRole("dialog", { name: dialogName });
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(loadFailure);
     expect(within(dialog).queryByLabelText("Ime")).not.toBeInTheDocument();

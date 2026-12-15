@@ -66,7 +66,7 @@ async function start(saveReplies: Reply[], options: { role?: string; reloadReply
 }
 
 async function openPanel(title = panelTitle) {
-  await userEvent.click(screen.getByRole("button", { name: "Izmeni podatke" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Izmeni podatke vozača / }));
   return screen.getByRole("dialog", { name: title });
 }
 
@@ -92,11 +92,11 @@ describe("edit driver panel", { timeout: 20_000 }, () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  it.each(["Operator", "Administrator"])("shows Izmeni podatke on the row to an %s, without a Još button", async (role) => {
+  it.each(["Operator", "Administrator"])("shows Izmeni on the row to an %s, without a Još button", async (role) => {
     await start([], { role });
 
     const cells = within(screen.getByRole("row", { name: /Petrović Marko/ })).getAllByRole("cell");
-    expect(within(cells[cells.length - 1]).getByRole("button", { name: "Izmeni podatke" })).toBeInTheDocument();
+    expect(within(cells[cells.length - 1]).getByRole("button", { name: "Izmeni podatke vozača Petrović Marko" })).toHaveTextContent(/^Izmeni$/);
     expect(screen.queryByRole("button", { name: /Još/ })).not.toBeInTheDocument();
   });
 
@@ -293,13 +293,13 @@ describe("edit driver panel", { timeout: 20_000 }, () => {
   });
 
   describe("on a narrow screen", () => {
-    it("opens the prefilled panel from Izmeni podatke at the bottom of the card", async () => {
+    it("opens the prefilled panel from Izmeni at the bottom of the card", async () => {
       setScreen("narrow");
       await start([saved({ lastName: "Jović", version: 5 })]);
       const card = screen.getByRole("heading", { name: "Petrović Marko" }).closest("li")!;
       const actions = card.querySelector<HTMLElement>(".record-card__actions")!;
 
-      await userEvent.click(within(actions).getByRole("button", { name: "Izmeni podatke" }));
+      await userEvent.click(within(actions).getByRole("button", { name: "Izmeni podatke vozača Petrović Marko" }));
 
       const panel = screen.getByRole("dialog", { name: panelTitle });
       expect(within(panel).getByLabelText("Prezime")).toHaveValue("Petrović");

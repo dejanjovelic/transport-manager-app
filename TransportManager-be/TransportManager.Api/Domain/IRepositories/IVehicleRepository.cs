@@ -12,6 +12,12 @@ public interface IVehicleRepository
     Task<Vehicle?> FindAsync(int id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Reads one vehicle with its operational status and with change tracking, so changes to it are
+    /// written by the next save of the unit of work; null when no vehicle has the identifier.
+    /// </summary>
+    Task<Vehicle?> FindForUpdateAsync(int id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Reads the vehicle, active or inactive, whose plate comparison key equals
     /// <paramref name="registrationPlateKey"/>, without change tracking.
     /// </summary>

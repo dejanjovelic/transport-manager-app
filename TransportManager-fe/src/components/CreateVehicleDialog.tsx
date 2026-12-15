@@ -3,25 +3,11 @@ import { useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
 import { createVehicle, vehicleQueryKeys } from "../api/vehicles";
 import { usePopUps } from "../context/PopUpContextDefinition";
-import { atMost, normalizeWhitespace, notBlank } from "../utils/userForm";
 import { useVehicleDriverWriteOutcome } from "../utils/useVehicleDriverWriteOutcome";
-import {
-  consumptionNormMessage,
-  emptyVehicleForm,
-  isValidPlate,
-  makeMessage,
-  makeModelMaxLength,
-  modelMessage,
-  parseConsumptionNorm,
-  parseStartingMileage,
-  plateMessage,
-  startingMileageMessage,
-  toCreateVehicleRequest,
-  vehicleFieldNames,
-  type VehicleForm,
-} from "../utils/vehicleForm";
+import { emptyVehicleForm, toCreateVehicleRequest, vehicleFieldNames, type VehicleForm } from "../utils/vehicleForm";
 import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
+import { VehicleFormFields } from "./VehicleFormFields";
 
 const genericFailureMessage = "Vozilo nije sačuvano. Pokušajte ponovo.";
 
@@ -84,78 +70,7 @@ export function CreateVehicleDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Novo vozilo" variant="panel" onEscape={close}>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <label htmlFor="create-vehicle-plate">Registarska oznaka</label>
-        <input
-          id="create-vehicle-plate"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.plate)}
-          {...register("plate", {
-            validate: {
-              required: notBlank(plateMessage),
-              format: (value) => isValidPlate(value) || plateMessage,
-            },
-          })}
-        />
-        {errors.plate && <p className="field-error">{errors.plate.message}</p>}
-
-        <label htmlFor="create-vehicle-make">Marka</label>
-        <input
-          id="create-vehicle-make"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.make)}
-          {...register("make", {
-            validate: {
-              required: notBlank(makeMessage),
-              length: atMost(makeModelMaxLength, normalizeWhitespace, makeMessage),
-            },
-          })}
-        />
-        {errors.make && <p className="field-error">{errors.make.message}</p>}
-
-        <label htmlFor="create-vehicle-model">Model</label>
-        <input
-          id="create-vehicle-model"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.model)}
-          {...register("model", {
-            validate: {
-              required: notBlank(modelMessage),
-              length: atMost(makeModelMaxLength, normalizeWhitespace, modelMessage),
-            },
-          })}
-        />
-        {errors.model && <p className="field-error">{errors.model.message}</p>}
-
-        {/* Text with a number keypad, not type="number", so that 125.000 is never read as 125. */}
-        <label htmlFor="create-vehicle-starting-mileage">Početna kilometraža (km)</label>
-        <input
-          id="create-vehicle-starting-mileage"
-          inputMode="numeric"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.startingMileage)}
-          {...register("startingMileage", {
-            validate: (value) => parseStartingMileage(value) !== null || startingMileageMessage,
-          })}
-        />
-        {errors.startingMileage && <p className="field-error">{errors.startingMileage.message}</p>}
-
-        <label htmlFor="create-vehicle-consumption-norm">Normativ potrošnje (l/100 km)</label>
-        <input
-          id="create-vehicle-consumption-norm"
-          inputMode="decimal"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.consumptionNorm)}
-          {...register("consumptionNorm", {
-            validate: (value) => parseConsumptionNorm(value) !== undefined || consumptionNormMessage,
-          })}
-        />
-        {errors.consumptionNorm && <p className="field-error">{errors.consumptionNorm.message}</p>}
-
-        <label htmlFor="create-vehicle-registration">Registracija ističe</label>
-        <input id="create-vehicle-registration" type="date" {...register("registrationExpiresOn")} />
-
-        <label htmlFor="create-vehicle-inspection">Tehnički pregled</label>
-        <input id="create-vehicle-inspection" type="date" {...register("nextInspectionOn")} />
+        <VehicleFormFields idPrefix="create-vehicle" register={register} errors={errors} />
 
         {formMessages.length > 0 && (
           <div className="alert" role="alert">

@@ -12,11 +12,14 @@ export function RuleBlockedButton({
   reasonId,
   tooltipSide = "start",
   className,
+  ariaLabel,
   disabled,
   onClick,
   children,
 }: {
   blockedReason: string | null;
+  /** The accessible name when it is longer than the visible label, for example with the record's name. */
+  ariaLabel?: string;
   reasonId: string;
   /** The side of the button the bubble prefers; `end` where there is usually no room before it. */
   tooltipSide?: "start" | "end";
@@ -33,6 +36,7 @@ export function RuleBlockedButton({
       <button
         type="button"
         className={className}
+        aria-label={ariaLabel}
         disabled={disabled}
         aria-disabled={blocked ? true : undefined}
         {...bubble.triggerProps}

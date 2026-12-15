@@ -124,6 +124,9 @@ public sealed class VehicleServiceTests
         public Task<Vehicle?> FindAsync(int id, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<Vehicle?> FindForUpdateAsync(int id, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<Vehicle?> FindByPlateKeyAsync(string registrationPlateKey, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

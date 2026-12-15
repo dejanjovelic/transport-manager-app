@@ -24,4 +24,18 @@ public interface IVehicleService
         ClaimsPrincipal actor,
         CreateVehicleRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves the vehicle's plate, make, model, starting mileage, dates, and consumption norm when
+    /// <see cref="UpdateVehicleRequestDto.Version"/> is current: an unknown identifier is
+    /// <c>VEHICLE_NOT_FOUND</c>, a stale version <c>VEHICLE_VERSION_CONFLICT</c>, and a plate that
+    /// is the same as another vehicle's <c>VEHICLE_PLATE_TAKEN</c>. A change raises the version by
+    /// 1 and adds one <c>VehicleUpdated</c> audit entry in the same transaction; an unchanged save
+    /// writes nothing. The status and the driver are never changed.
+    /// </summary>
+    Task<VehicleDto> UpdateVehicleAsync(
+        ClaimsPrincipal actor,
+        int id,
+        UpdateVehicleRequestDto request,
+        CancellationToken cancellationToken = default);
 }

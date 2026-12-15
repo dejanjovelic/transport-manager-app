@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, KeyRound, Lock, LockOpen, PencilLine, Shield, TriangleAlert, UserPlus } from "lucide-react";
+import { Eye, KeyRound, Lock, LockOpen, Pencil, PencilLine, Shield, TriangleAlert, UserCheck, UserMinus, UserPlus } from "lucide-react";
 import { ActiveAccountsCard } from "../components/ActiveAccountsCard";
 import { CardList, type RecordCard } from "../components/CardList";
 import { ChangeUserRoleDialog } from "../components/ChangeUserRoleDialog";
@@ -270,9 +270,11 @@ function UserActions({
         className="secondary"
         blockedReason={user.isActive ? null : inactiveEditExplanation}
         reasonId={`${idPrefix}edit-disabled-${user.id}`}
+        ariaLabel={`Izmeni podatke korisnika ${user.username}`}
         onClick={() => onEdit(user.id)}
       >
-        Izmeni podatke
+        <Pencil aria-hidden="true" />
+        Izmeni
       </RuleBlockedButton>
       {/* One place for the status action: an active account can be deactivated, a deactivated one reactivated. */}
       {user.isActive ? (
@@ -282,6 +284,7 @@ function UserActions({
           reasonId={`${idPrefix}deactivate-disabled-${user.id}`}
           onClick={() => onDeactivate(user)}
         >
+          <UserMinus aria-hidden="true" />
           Deaktiviraj
         </RuleBlockedButton>
       ) : (
@@ -291,6 +294,7 @@ function UserActions({
           reasonId={`${idPrefix}reactivate-disabled-${user.id}`}
           onClick={() => onReactivate(user)}
         >
+          <UserCheck aria-hidden="true" />
           Ponovo aktiviraj
         </RuleBlockedButton>
       )}

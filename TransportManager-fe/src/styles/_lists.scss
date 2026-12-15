@@ -297,8 +297,15 @@
     font-variant-numeric: tabular-nums;
   }
 
+  // A heading that may wrap onto two lines when the table needs the room; its values stay on one line.
+  th.data-table__wrapping-heading {
+    white-space: normal;
+  }
+
+  // The row's buttons stay on one line (docs/DESIGN.md, "Row action buttons").
   &__actions {
     text-align: right;
+    white-space: nowrap;
 
     .blocked-action,
     button {
@@ -545,6 +552,15 @@
   }
 }
 
+// The action buttons of a table row and of a card are the mockup's small buttons: 30 px high,
+// 13 px text (the button default), an icon before the text (docs/DESIGN.md, "Row action buttons").
+// The items of an open `Još` menu, which sits next to its button, keep their own size.
+.data-table__actions button:not(.more-actions__item),
+.record-card__actions button:not(.more-actions__item) {
+  height: 30px;
+  padding: 0 10px;
+}
+
 // Touch screens: as the dialog buttons and the ✕ of the panel and the pop-ups, a card's action
 // buttons and the items of its `Još` menu are at least 44 px tall (decided by the user on
 // 2026-12-10, restyle Slice 09). The item selector must outrank the menu's own item rule.
@@ -723,6 +739,7 @@
 .vehicle-plate {
   color: $c-text;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 // A vehicle's make, with its model below it.
@@ -754,9 +771,14 @@
 }
 
 // The `Rokovi` cell: the registration line above the inspection line.
+// Each deadline stays on one line: prefix, date, and badge.
 .deadlines {
   display: grid;
   gap: 4px;
+
+  .expiry-date {
+    flex-wrap: nowrap;
+  }
 }
 
 .expiry-date__prefix {

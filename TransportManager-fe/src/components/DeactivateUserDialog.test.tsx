@@ -155,7 +155,7 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
     // The row's edit action is blocked at once, and the status action becomes the reactivation.
     expect(within(markoRow()).queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
     expect(within(markoRow()).getByRole("button", { name: "Ponovo aktiviraj" })).not.toHaveAttribute("aria-disabled");
-    expect(within(markoRow()).getByRole("button", { name: "Izmeni podatke" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it.each([

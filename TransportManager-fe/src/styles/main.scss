@@ -644,8 +644,9 @@ $reason-bubble-arrow: 7px;
   grid-template-columns: minmax(0, 1fr);
 }
 
+// A list page uses the full width of the content area (docs/DESIGN.md, "List page width").
 .users-page > section {
-  width: min(100%, 72rem);
+  width: 100%;
   min-width: 0;
 }
 

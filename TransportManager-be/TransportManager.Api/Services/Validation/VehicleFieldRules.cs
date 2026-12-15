@@ -17,6 +17,8 @@ public static class VehicleFieldMessages
 
     public const string ConsumptionNorm =
         "Normativ potrošnje mora biti veći od 0 i najviše 100 l/100 km, sa najviše jednom decimalom.";
+
+    public const string Version = "Verzija vozila je obavezna.";
 }
 
 /// <summary>Vehicle field limits (docs/DESIGN.md, "Vehicle and driver field limits").</summary>

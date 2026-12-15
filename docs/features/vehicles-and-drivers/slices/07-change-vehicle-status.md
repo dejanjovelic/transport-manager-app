@@ -11,7 +11,7 @@ An operator or administrator can set a vehicle to `Slobodno`, `Na servisu`, or `
 Checks: request format, vehicle exists (`404`), version current (`409`). On success the status changes, the version rises by 1, and one `VehicleStatusChanged` entry records `Status: { Old, New }` as codes. Choosing the current status returns `200` without a version change or entry; a stale one gets `409`. The reply is `200` with the full vehicle. The write runs inside the busy retry policy.
 
 **Frontend.**
-- The vehicle row, and the bottom area of the vehicle card on a narrow screen, gain the shared `Još ▾` menu (hidden for a `Viewer`) with `Promeni status`. An `Operator` now sees `Izmeni podatke` and `Još ▾`.
+- The vehicle row, and the bottom area of the vehicle card on a narrow screen, gain the shared `Još ▾` menu (hidden for a `Viewer`) with `Promeni status`. An `Operator` now sees `Izmeni` and `Još ▾`.
 - Shared `Još` menu: when the menu closes for any reason while focus is inside it, focus returns to `Još`. Today a scroll that moves `Još`, a window resize, or a reason bubble opening closes the menu and leaves focus on the page itself. The fix is in the shared component, so it also applies to the user list. A press on another control still reaches that control, as `docs/DESIGN.md` already requires (decided by the user on 2026-12-09 in the review of UI restyle Slice 06).
 - `Promeni status` opens a small centred dialog with one choice of status, opened directly from the row and its version. The row updates in place.
 - After a successful change the pop-up `Status vozila {plate} je promenjen.` appears. When the chosen status equals the existing one (the reply carries the same version that was sent), the dialog closes without a pop-up.

@@ -13,11 +13,11 @@ An administrator can deactivate a vehicle with a required reason, for example wh
 - A plate held by an inactive vehicle stays taken for create and edit.
 
 **Frontend.**
-- For an `Administrator`, the status-action slot on the row and on the card shows `Deaktiviraj` on an active vehicle, between `Izmeni podatke` and `Još ▾`; it is hidden for an `Operator` and a `Viewer`. It opens a centred dialog with the required reason field.
+- For an `Administrator`, the status-action slot on the row and on the card shows `Deaktiviraj` on an active vehicle, between `Izmeni` and `Još ▾`; it is hidden for an `Operator` and a `Viewer`. It opens a centred dialog with the required reason field.
 - The vehicle card's top area gains the `Aktivno`/`Neaktivno` pill.
 - After success the row and card update in place:
   - the `Neaktivno` label, whose deactivation tooltip `Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato 15.11.2026.` opens on hover, keyboard focus, and a tap, with the shared reason bubble's rules;
-  - `Izmeni podatke` stays on the row, blocked, with `Neaktivno vozilo se ne može menjati.` in its tap-opened reason bubble;
+  - `Izmeni` stays on the row, blocked, with `Neaktivno vozilo se ne može menjati.` in its tap-opened reason bubble;
   - `Promeni status` and `Dodeli vozača` stay in the `Još` menu, greyed out, with `Neaktivno vozilo se ne može menjati.` as visible second-line text;
   - `Deaktiviraj` is no longer shown;
   - the pop-up `Vozilo {plate} je deaktivirano.` appears.
@@ -32,7 +32,7 @@ An administrator can deactivate a vehicle with a required reason, for example wh
 - Of two concurrent deactivations, one succeeds and the other gets `VEHICLE_ALREADY_INACTIVE`.
 - An edit form, status dialog, or assign dialog opened before the deactivation gets `409` on save; with the current version it gets `VEHICLE_INACTIVE`.
 - Creating a vehicle or editing another vehicle with the plate of an inactive vehicle returns `VEHICLE_PLATE_TAKEN`.
-- The deactivated row and card show `Neaktivno` with its tooltip, which a tap opens; `Izmeni podatke` is blocked with its reason in the bubble; the two `Još` items are greyed out with the visible reason; `Deaktiviraj` is hidden for an `Operator`.
+- The deactivated row and card show `Neaktivno` with its tooltip, which a tap opens; `Izmeni` is blocked with its reason in the bubble; the two `Još` items are greyed out with the visible reason; `Deaktiviraj` is hidden for an `Operator`.
 - Active vehicle cards show the `Aktivno` pill.
 - After success the pop-up `Vozilo {plate} je deaktivirano.` appears once.
 - The removed driver no longer shows a vehicle in the driver list once read again.
@@ -64,7 +64,7 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for authorization, reason rules, each rejection, the stored data and audit entry with and without a driver, the race, `VEHICLE_INACTIVE` on the three actions with its check order, the `409` of earlier-opened dialogs, and the plate of an inactive vehicle.
-- Frontend tests for the slot by role on a row and a card, the reason dialog, the tooltip text and its tap opening, the blocked `Izmeni podatke`, the greyed `Još` items with their visible reason, the state pill on the card, and the pop-up.
+- Frontend tests for the slot by role on a row and a card, the reason dialog, the tooltip text and its tap opening, the blocked `Izmeni`, the greyed `Još` items with their visible reason, the state pill on the card, and the pop-up.
 - A check that the deactivated row and card grey out every value, including the plate, the make, the numbers, and the dates, which Slice 04 shows in their own text colours (noted in the Slice 04 implementation and review).
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CardList } from "../components/CardList";
 import { MoreActionsMenu } from "../components/MoreActionsMenu";
+import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import mainCss from "./main.scss?inline";
 
 // jsdom applies no styles, so the list styles are checked on the compiled CSS.
@@ -66,6 +67,61 @@ function contrast(foreground: string, background: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/**
+ * The value of `property` that the cascade gives `element` on a narrow screen, with or without a
+ * touch screen: among the base, narrow, and (for touch) `any-pointer: coarse` rules whose selector
+ * matches, the most specific wins, and the later one on a tie.
+ */
+function cascaded(element: Element, property: string, touch: boolean): string {
+  const sheet = Array.from(document.styleSheets).at(-1)!;
+  const applies = (rule: CSSRule): CSSStyleRule[] => {
+    if (rule instanceof CSSStyleRule) {
+      return [rule];
+    }
+    if (rule instanceof CSSMediaRule) {
+      const condition = rule.conditionText;
+      if (condition.includes("max-width: 860px") || (touch && condition.includes("any-pointer: coarse"))) {
+        return styleRules(rule.cssRules);
+      }
+    }
+    return [];
+  };
+  const specificity = (selector: string): number => {
+    const plain = selector.replace(/:where\([^)]*\)/g, "");
+    const ids = (plain.match(/#[\w-]+/g) ?? []).length;
+    // `:not()` itself adds nothing; the selector inside it counts.
+  const classes = (plain.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)(?!not\()[\w-]+/g) ?? []).length;
+    const elements = (plain.match(/(^|[\s>+~])[a-z]+/g) ?? []).length;
+    return ids * 10000 + classes * 100 + elements;
+  };
+  const matches = (selector: string) => {
+    try {
+      return element.matches(selector);
+    } catch {
+      return false;
+    }
+  };
+  let best: { weight: number; value: string } | null = null;
+  for (const rule of Array.from(sheet.cssRules).flatMap(applies)) {
+    const value = rule.style.getPropertyValue(property);
+    const matching = selectors(rule).filter(matches);
+    if (value === "" || matching.length === 0) {
+      continue;
+    }
+    const weight = Math.max(...matching.map(specificity));
+    if (best === null || weight >= best.weight) {
+      best = { weight, value };
+    }
+  }
+  return best?.value ?? "";
+}
+
+
+/** The `min-height` the cascade gives `element` on a narrow screen, with or without a touch screen. */
+function minHeight(element: Element, touch: boolean): string {
+  return cascaded(element, "min-height", touch);
+}
+
 describe("list styles", () => {
   it("gives inputs and selects at least 16 px text on a narrow screen, through the global rule", () => {
     const global = narrowRules.find((rule) => ["input", "select", "textarea"].every((tag) => selectors(rule).includes(tag)));
@@ -107,55 +163,89 @@ describe("list styles", () => {
     expect(narrowSwitch?.style.getPropertyValue("width")).toBe("100%");
   });
 
-  describe("card actions on touch screens and with a mouse", () => {
-    /**
-     * The `min-height` the cascade gives `element` on a narrow screen, with or without a touch
-     * screen: among the base, narrow, and (for touch) `any-pointer: coarse` rules whose selector
-     * matches, the most specific wins, and the later one on a tie.
-     */
-    function minHeight(element: Element, touch: boolean): string {
-      const sheet = Array.from(document.styleSheets).at(-1)!;
-      const applies = (rule: CSSRule): CSSStyleRule[] => {
-        if (rule instanceof CSSStyleRule) {
-          return [rule];
-        }
-        if (rule instanceof CSSMediaRule) {
-          const condition = rule.conditionText;
-          if (condition.includes("max-width: 860px") || (touch && condition.includes("any-pointer: coarse"))) {
-            return styleRules(rule.cssRules);
-          }
-        }
-        return [];
-      };
-      const specificity = (selector: string): number => {
-        const plain = selector.replace(/:where\([^)]*\)/g, "");
-        const ids = (plain.match(/#[\w-]+/g) ?? []).length;
-        const classes = (plain.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) ?? []).length;
-        const elements = (plain.match(/(^|[\s>+~])[a-z]+/g) ?? []).length;
-        return ids * 10000 + classes * 100 + elements;
-      };
-      const matches = (selector: string) => {
-        try {
-          return element.matches(selector);
-        } catch {
-          return false;
-        }
-      };
-      let best: { weight: number; value: string } | null = null;
-      for (const rule of Array.from(sheet.cssRules).flatMap(applies)) {
-        const value = rule.style.getPropertyValue("min-height");
-        const matching = selectors(rule).filter(matches);
-        if (value === "" || matching.length === 0) {
-          continue;
-        }
-        const weight = Math.max(...matching.map(specificity));
-        if (best === null || weight >= best.weight) {
-          best = { weight, value };
-        }
-      }
-      return best?.value ?? "";
+  it("lets a list page use the full width of the content area", () => {
+    const sectionRules = rules.filter((rule) =>
+      selectors(rule).some((selector) => selector.endsWith(".users-page > section")) && rule.style.getPropertyValue("width") !== "");
+    expect(sectionRules.length).toBeGreaterThan(0);
+    for (const rule of sectionRules) {
+      expect(rule.style.getPropertyValue("width"), rule.selectorText).toBe("100%");
     }
+  });
 
+  describe("the vehicle table", () => {
+    it("keeps each deadline on one line in the table, and lets it wrap in a card", () => {
+      render(
+        <>
+          <div className="deadlines"><span className="expiry-date" data-testid="row" /></div>
+          <dd><span className="expiry-date" data-testid="card" /></dd>
+        </>,
+      );
+      expect(cascaded(screen.getByTestId("row"), "flex-wrap", false)).toBe("nowrap");
+      expect(cascaded(screen.getByTestId("card"), "flex-wrap", false)).toBe("wrap");
+    });
+
+    it("lets only a marked heading wrap, and keeps the plate on one line", () => {
+      render(
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Registarska oznaka</th>
+              <th className="data-table__number data-table__wrapping-heading">Normativ potrošnje</th>
+            </tr>
+          </thead>
+          <tbody><tr><td className="vehicle-plate">BG 253-KL</td><td /></tr></tbody>
+        </table>,
+      );
+      expect(cascaded(screen.getByText("Registarska oznaka"), "white-space", false)).toBe("nowrap");
+      expect(cascaded(screen.getByText("Normativ potrošnje"), "white-space", false)).toBe("normal");
+      expect(cascaded(screen.getByText("BG 253-KL"), "white-space", false)).toBe("nowrap");
+    });
+  });
+
+  describe("row and card action buttons", () => {
+    it("makes them 30 px high with 13 px text on one line, and keeps a row's buttons on one line", async () => {
+      render(
+        <>
+          <table className="data-table">
+            <tbody>
+              <tr>
+                <td className="data-table__actions" data-testid="cell">
+                  <button type="button" className="secondary">Izmeni</button>
+                  <RuleBlockedButton className="secondary" blockedReason="Razlog." reasonId="reason" onClick={() => undefined}>
+                    Deaktiviraj
+                  </RuleBlockedButton>
+                  <MoreActionsMenu menuId="row-menu" items={[{ label: "Promeni ulogu", blockedReason: null, onSelect: () => undefined }]} />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <CardList
+            items={[{ id: "a" }]}
+            getKey={(item) => item.id}
+            renderCard={() => ({ heading: "Marko Marković", actions: <button type="button" className="secondary">Kartica</button> })}
+          />
+        </>,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Još" }));
+      const buttons = [
+        screen.getByRole("button", { name: "Izmeni" }),
+        screen.getByRole("button", { name: "Deaktiviraj" }),
+        screen.getByRole("button", { name: "Još" }),
+        screen.getByRole("button", { name: "Kartica" }),
+      ];
+      for (const button of buttons) {
+        expect(cascaded(button, "height", false), button.textContent ?? "").toBe("30px");
+        expect(cascaded(button, "padding", false), button.textContent ?? "").toBe("0px 10px");
+        expect(cascaded(button, "font-size", false), button.textContent ?? "").toBe("13px");
+        expect(cascaded(button, "white-space", false), button.textContent ?? "").toBe("nowrap");
+      }
+      expect(cascaded(screen.getByTestId("cell"), "white-space", false)).toBe("nowrap");
+      // The open menu's items sit next to its button but keep their own size.
+      expect(cascaded(screen.getByRole("menuitem", { name: "Promeni ulogu" }), "height", false)).not.toBe("30px");
+    });
+  });
+
+  describe("card actions on touch screens and with a mouse", () => {
     async function openCardMenu() {
       render(
         <CardList
@@ -165,7 +255,7 @@ describe("list styles", () => {
             heading: "Marko Marković",
             actions: (
               <>
-                <button type="button" className="secondary">Izmeni podatke</button>
+                <button type="button" className="secondary">Izmeni</button>
                 <MoreActionsMenu menuId="card-menu" items={[{ label: "Promeni ulogu", blockedReason: null, onSelect: () => undefined }]} />
               </>
             ),
@@ -174,7 +264,7 @@ describe("list styles", () => {
       );
       await userEvent.click(screen.getByRole("button", { name: "Još" }));
       return {
-        button: screen.getByRole("button", { name: "Izmeni podatke" }),
+        button: screen.getByRole("button", { name: "Izmeni" }),
         more: screen.getByRole("button", { name: "Još" }),
         item: screen.getByRole("menuitem", { name: "Promeni ulogu" }),
       };
@@ -188,7 +278,7 @@ describe("list styles", () => {
       }
     });
 
-    it("keeps the normal control height with a mouse only", async () => {
+    it("adds no minimum height to a card's action buttons with a mouse only", async () => {
       const { button, more, item } = await openCardMenu();
 
       expect(minHeight(button, false)).toBe("");

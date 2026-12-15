@@ -14,6 +14,11 @@ public sealed class VehicleRepository(AppDbContext dbContext) : IVehicleReposito
             .Include(vehicle => vehicle.Status)
             .FirstOrDefaultAsync(vehicle => vehicle.Id == id, cancellationToken);
 
+    public Task<Vehicle?> FindForUpdateAsync(int id, CancellationToken cancellationToken = default) =>
+        dbContext.Vehicles
+            .Include(vehicle => vehicle.Status)
+            .FirstOrDefaultAsync(vehicle => vehicle.Id == id, cancellationToken);
+
     public Task<Vehicle?> FindByPlateKeyAsync(string registrationPlateKey, CancellationToken cancellationToken = default) =>
         dbContext.Vehicles.AsNoTracking()
             .FirstOrDefaultAsync(vehicle => vehicle.RegistrationPlateKey == registrationPlateKey, cancellationToken);

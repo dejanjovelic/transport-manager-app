@@ -69,22 +69,14 @@ public sealed class VehicleService(
         ArgumentNullException.ThrowIfNull(request);
 
         var (actorUserId, actorName) = ReadActor(actor);
-
-        // The request attributes have already validated the format; the values are normalized
-        // here so that what is stored never depends on how the client formatted them. 32.50 and
-        // 32.5 are the same norm; the stored, returned, and audited form is 32.5.
-        var values = new NewVehicleValues(
-            VehiclePlate.Normalize(request.Plate)
-                ?? throw new ArgumentException("The plate was not validated before the service ran.", nameof(request)),
-            UserFieldNormalization.NormalizeWhitespace(request.Make)
-                ?? throw new ArgumentException("The make was not validated before the service ran.", nameof(request)),
-            UserFieldNormalization.NormalizeWhitespace(request.Model)
-                ?? throw new ArgumentException("The model was not validated before the service ran.", nameof(request)),
-            request.StartingMileage
-                ?? throw new ArgumentException("The starting mileage was not validated before the service ran.", nameof(request)),
+        var values = Normalize(
+            request.Plate,
+            request.Make,
+            request.Model,
+            request.StartingMileage,
             request.RegistrationExpiresOn,
             request.NextInspectionOn,
-            request.ConsumptionNorm is { } norm ? decimal.Round(norm, 1) : null);
+            request.ConsumptionNorm);
 
         var created = await ExecuteWithBusyRetryAsync(
             "VehicleCreateTransaction",
@@ -98,7 +90,7 @@ public sealed class VehicleService(
     private async Task<VehicleDto> CreateOnceAsync(
         string actorUserId,
         string actorName,
-        NewVehicleValues values,
+        VehicleValues values,
         CancellationToken cancellationToken)
     {
         // No transaction is open yet, so this only clears the change tracker: a retry starts fresh.
@@ -191,6 +183,181 @@ public sealed class VehicleService(
         }
     }
 
+    public async Task<VehicleDto> UpdateVehicleAsync(
+        ClaimsPrincipal actor,
+        int id,
+        UpdateVehicleRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+        // Normalized the same way as on create, so an unchanged save is recognized whatever the
+        // formatting of the request.
+        var values = Normalize(
+            request.Plate,
+            request.Make,
+            request.Model,
+            request.StartingMileage,
+            request.RegistrationExpiresOn,
+            request.NextInspectionOn,
+            request.ConsumptionNorm);
+        var sentVersion = request.Version
+            ?? throw new ArgumentException("The version was not validated before the service ran.", nameof(request));
+
+        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+            "VehicleUpdateTransaction",
+            retryCancellationToken => UpdateOnceAsync(actorUserId, actorName, id, sentVersion, values, retryCancellationToken),
+            cancellationToken);
+
+        if (changed)
+        {
+            logger.LogInformation("Vehicle {VehicleId} updated by user {ActorUserId}", updated.Id, actorUserId);
+        }
+
+        return updated;
+    }
+
+    private async Task<(VehicleDto Vehicle, bool Changed)> UpdateOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        int sentVersion,
+        VehicleValues values,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        var plateKey = VehiclePlate.Key(values.Plate);
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: vehicle exists, version, then the plate.
+            // The transaction holds the write lock, so nothing changes between these reads and the save.
+            var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
+
+            // The version the client sent is compared, never the one just loaded.
+            if (vehicle.Version != sentVersion)
+            {
+                throw new ConflictException(
+                    "VEHICLE_VERSION_CONFLICT",
+                    "Vozilo je u međuvremenu izmenjeno. Učitajte ponovo i ponovite izmenu.");
+            }
+
+            // Checked explicitly, not through EF Core change tracking (docs/DESIGN.md, "Unchanged
+            // save"). Make and model keep their letter case, so a case change is a change.
+            var changes = new Dictionary<string, object>(StringComparer.Ordinal);
+            AddChange(changes, nameof(Vehicle.RegistrationPlate), vehicle.RegistrationPlate, values.Plate);
+            AddChange(changes, nameof(Vehicle.Make), vehicle.Make, values.Make);
+            AddChange(changes, nameof(Vehicle.Model), vehicle.Model, values.Model);
+            AddChange(changes, nameof(Vehicle.StartingMileage), vehicle.StartingMileage, values.StartingMileage);
+            AddChange(changes, nameof(Vehicle.RegistrationExpiresOn), vehicle.RegistrationExpiresOn, values.RegistrationExpiresOn);
+            AddChange(changes, nameof(Vehicle.NextInspectionOn), vehicle.NextInspectionOn, values.NextInspectionOn);
+            AddChange(changes, nameof(Vehicle.ConsumptionNorm), vehicle.ConsumptionNorm, values.ConsumptionNorm);
+
+            if (changes.Count == 0)
+            {
+                // The same values with a current version: nothing is written and nothing audited.
+                var unchanged = ToDto(vehicle, Today());
+                await unitOfWork.CommitAsync(cancellationToken);
+                return (unchanged, false);
+            }
+
+            // The vehicle's own plate never conflicts with itself, also when typed in another format.
+            var plateHolder = await vehicleRepository.FindByPlateKeyAsync(plateKey, cancellationToken);
+            if (plateHolder is not null && plateHolder.Id != vehicle.Id)
+            {
+                throw PlateTaken(plateHolder.RegistrationPlate);
+            }
+
+            // The status and the driver are never changed by an edit.
+            vehicle.RegistrationPlate = values.Plate;
+            vehicle.Make = values.Make;
+            vehicle.Model = values.Model;
+            vehicle.StartingMileage = values.StartingMileage;
+            vehicle.RegistrationExpiresOn = values.RegistrationExpiresOn;
+            vehicle.NextInspectionOn = values.NextInspectionOn;
+            vehicle.ConsumptionNorm = values.ConsumptionNorm;
+            vehicle.Version++;
+
+            // The vehicle is saved before the audit entry is added, so the order of the writes is
+            // fixed (one save may order them either way); both commit together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = AuditOperations.VehicleUpdated,
+                EntityType = AuditEntityTypes.Vehicle,
+                EntityId = vehicle.Id.ToString(CultureInfo.InvariantCulture),
+                // The plate after the change; an old plate stays in Changes.
+                EntityKey = vehicle.RegistrationPlate,
+                Changes = JsonSerializer.Serialize(changes)
+            });
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var updated = ToDto(vehicle, Today());
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (updated, true);
+        }
+        catch (DbUpdateException exception) when (IsPlateKeyUniqueViolation(exception))
+        {
+            // The check above runs under the write lock, so this guards only against a plate
+            // written past it; nothing of this attempt was committed.
+            unitOfWork.DiscardFailedAttempt();
+            var holder = await vehicleRepository.FindByPlateKeyAsync(plateKey, cancellationToken)
+                ?? throw new InvalidOperationException(
+                    "The plate key index rejected the update, but no vehicle holds the key.", exception);
+            throw PlateTaken(holder.RegistrationPlate);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The request attributes have already validated the format; the values are normalized here so
+    /// that what is stored never depends on how the client formatted them. Only the plate is
+    /// uppercased; make and model keep their letter case. 32.50 and 32.5 are the same norm; the
+    /// stored, returned, and audited form is 32.5.
+    /// </summary>
+    private static VehicleValues Normalize(
+        string plate,
+        string make,
+        string model,
+        int? startingMileage,
+        DateOnly? registrationExpiresOn,
+        DateOnly? nextInspectionOn,
+        decimal? consumptionNorm) =>
+        new(
+            VehiclePlate.Normalize(plate)
+                ?? throw new ArgumentException("The plate was not validated before the service ran.", nameof(plate)),
+            UserFieldNormalization.NormalizeWhitespace(make)
+                ?? throw new ArgumentException("The make was not validated before the service ran.", nameof(make)),
+            UserFieldNormalization.NormalizeWhitespace(model)
+                ?? throw new ArgumentException("The model was not validated before the service ran.", nameof(model)),
+            startingMileage
+                ?? throw new ArgumentException("The starting mileage was not validated before the service ran.", nameof(startingMileage)),
+            registrationExpiresOn,
+            nextInspectionOn,
+            consumptionNorm is { } norm ? decimal.Round(norm, 1) : null);
+
+    private static void AddChange<T>(Dictionary<string, object> changes, string field, T old, T @new)
+    {
+        if (!EqualityComparer<T>.Default.Equals(old, @new))
+        {
+            changes[field] = new { Old = old, New = @new };
+        }
+    }
+
     /// <summary>The server's local calendar date: "today" for the expiry warnings.</summary>
     private DateOnly Today() => DateOnly.FromDateTime(timeProvider.GetLocalNow().DateTime);
 
@@ -225,8 +392,8 @@ public sealed class VehicleService(
 
     private static NotFoundException VehicleNotFound() => new("VEHICLE_NOT_FOUND", "Vozilo nije pronađeno.");
 
-    /// <summary>The fields of a new vehicle after normalization.</summary>
-    private sealed record NewVehicleValues(
+    /// <summary>The editable fields of a vehicle after normalization.</summary>
+    private sealed record VehicleValues(
         string Plate,
         string Make,
         string Model,

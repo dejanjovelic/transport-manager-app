@@ -53,4 +53,20 @@ public sealed class VehiclesController(IVehicleService vehicleService) : Control
         var created = await vehicleService.CreateVehicleAsync(User, request, cancellationToken);
         return CreatedAtAction(nameof(GetVehicle), new { id = created.Id }, created);
     }
+
+    [HttpPut("{id:int}")]
+    [Authorize(Policy = AuthenticationPolicies.OperatorOrAdministrator)]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<VehicleDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<VehicleDto>> UpdateVehicle(
+        int id,
+        UpdateVehicleRequestDto request,
+        CancellationToken cancellationToken) =>
+        await vehicleService.UpdateVehicleAsync(User, id, request, cancellationToken);
 }

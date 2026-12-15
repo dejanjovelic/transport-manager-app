@@ -1,6 +1,7 @@
 import type { FieldPath } from "react-hook-form";
-import type { CreateVehicleRequest } from "../api/vehicles";
+import type { CreateVehicleRequest, Vehicle } from "../api/vehicles";
 import { normalizeWhitespace } from "./userForm";
+import { formatConsumptionNorm, formatMileage } from "./vehicleDisplay";
 
 /** The vehicle form's fields as typed; the numbers and dates are converted on save. */
 export type VehicleForm = {
@@ -106,5 +107,21 @@ export function toCreateVehicleRequest(form: VehicleForm): CreateVehicleRequest 
     registrationExpiresOn: form.registrationExpiresOn === "" ? null : form.registrationExpiresOn,
     nextInspectionOn: form.nextInspectionOn === "" ? null : form.nextInspectionOn,
     consumptionNorm: parseConsumptionNorm(form.consumptionNorm) ?? null,
+  };
+}
+
+/**
+ * The edit form filled from a vehicle: the numbers as the list shows them (`125.000`, `32,5`),
+ * which the form reads back as the same values, and the dates as the date fields expect them.
+ */
+export function toVehicleForm(vehicle: Vehicle): VehicleForm {
+  return {
+    plate: vehicle.plate,
+    make: vehicle.make,
+    model: vehicle.model,
+    startingMileage: formatMileage(vehicle.startingMileage),
+    consumptionNorm: vehicle.consumptionNorm === null ? "" : formatConsumptionNorm(vehicle.consumptionNorm),
+    registrationExpiresOn: vehicle.registrationExpiresOn ?? "",
+    nextInspectionOn: vehicle.nextInspectionOn ?? "",
   };
 }

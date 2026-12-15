@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { CardList, type RecordCard } from "../components/CardList";
 import { CreateVehicleDialog } from "../components/CreateVehicleDialog";
+import { EditVehicleDialog } from "../components/EditVehicleDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue, ExpiryDate } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
@@ -61,8 +62,26 @@ function ConsumptionNorm({ norm }: { norm: number | string | null }) {
   return norm === null ? <EmptyValue /> : <Quantity number={formatConsumptionNorm(norm)} unit="l/100 km" />;
 }
 
-/** Row actions and their column come with the vehicle write slices. */
-function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
+/**
+ * The actions of one vehicle, the same on its table row and its card. The `Još` menu comes with
+ * vehicles-and-drivers Slices 07 and 08, the administrator's status action with Slice 10.
+ */
+function VehicleActions({ vehicle, onEdit }: { vehicle: Vehicle; onEdit: (vehicle: Vehicle) => void }) {
+  return (
+    <button
+      type="button"
+      className="secondary"
+      aria-label={`Izmeni podatke vozila ${vehicle.plate}`}
+      onClick={() => onEdit(vehicle)}
+    >
+      <Pencil aria-hidden="true" />
+      Izmeni
+    </button>
+  );
+}
+
+/** `onEdit` is absent for a role that can never change vehicles, so the row has no actions cell. */
+function VehicleRow({ vehicle, onEdit }: { vehicle: Vehicle; onEdit?: (vehicle: Vehicle) => void }) {
   return (
     <tr className={vehicle.isActive ? undefined : "users-table__row--inactive"}>
       <td className="vehicle-plate">{vehicle.plate}</td>
@@ -77,6 +96,11 @@ function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
         </div>
       </td>
       <td><StatusPill isActive={vehicle.isActive} labels={vehicleStateLabels} /></td>
+      {onEdit && (
+        <td className="data-table__actions">
+          <VehicleActions vehicle={vehicle} onEdit={onEdit} />
+        </td>
+      )}
     </tr>
   );
 }
@@ -84,9 +108,10 @@ function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
 /**
  * The card of one vehicle in the narrow layout: the plate as the heading, the other values as
  * labeled lines (so the two dates can be told apart). The state pill comes with
- * vehicles-and-drivers Slice 10, once inactive vehicles can exist; the actions with the write slices.
+ * vehicles-and-drivers Slice 10, once inactive vehicles can exist. A role that can never change
+ * vehicles gets no actions.
  */
-function vehicleCard(vehicle: Vehicle): RecordCard {
+function vehicleCard(vehicle: Vehicle, onEdit?: (vehicle: Vehicle) => void): RecordCard {
   return {
     heading: vehicle.plate,
     middle: (
@@ -107,6 +132,7 @@ function vehicleCard(vehicle: Vehicle): RecordCard {
         </dl>
       </>
     ),
+    actions: onEdit ? <VehicleActions vehicle={vehicle} onEdit={onEdit} /> : undefined,
   };
 }
 
@@ -122,9 +148,11 @@ function ListFailure({ error }: { error: unknown }) {
 export function VehiclesPage() {
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
-  // A Viewer never changes vehicles, so the button is hidden rather than disabled.
+  const [editing, setEditing] = useState<Vehicle | null>(null);
+  // A Viewer never changes vehicles, so the buttons and the actions column are hidden rather than disabled.
   const role = useAuth().session?.role;
   const canChangeVehicles = role === "Operator" || role === "Administrator";
+  const onEdit = canChangeVehicles ? setEditing : undefined;
   const narrow = useNarrowLayout();
   const params: VehicleListParams = { page };
   const vehicles = useQuery({
@@ -148,6 +176,9 @@ export function VehiclesPage() {
           )}
         </div>
         {creating && <CreateVehicleDialog onClose={() => setCreating(false)} />}
+        {editing !== null && (
+          <EditVehicleDialog key={editing.id} vehicle={editing} onClose={() => setEditing(null)} />
+        )}
         <div className="list-panel">
           <div className="list-panel__body">
             {vehicles.isPending && <p className="list-panel__status">Učitavanje vozila...</p>}
@@ -157,7 +188,7 @@ export function VehiclesPage() {
                 {list.items.length === 0 ? (
                   <EmptyState text="Nema vozila za prikaz." />
                 ) : narrow ? (
-                  <CardList items={list.items} getKey={(vehicle) => String(vehicle.id)} renderCard={vehicleCard} />
+                  <CardList items={list.items} getKey={(vehicle) => String(vehicle.id)} renderCard={(vehicle) => vehicleCard(vehicle, onEdit)} />
                 ) : (
                   <div className="table-scroll">
                     <table className="data-table">
@@ -167,14 +198,15 @@ export function VehiclesPage() {
                           <th scope="col">Marka i model</th>
                           <th scope="col">Status</th>
                           <th scope="col" className="data-table__number">Kilometraža</th>
-                          <th scope="col" className="data-table__number">Normativ potrošnje</th>
+                          <th scope="col" className="data-table__number data-table__wrapping-heading">Normativ potrošnje</th>
                           <th scope="col">Rokovi</th>
                           <th scope="col">Stanje</th>
+                          {canChangeVehicles && <th scope="col" className="data-table__actions">Radnje</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {list.items.map((vehicle) => (
-                          <VehicleRow key={vehicle.id} vehicle={vehicle} />
+                          <VehicleRow key={vehicle.id} vehicle={vehicle} onEdit={onEdit} />
                         ))}
                       </tbody>
                     </table>
