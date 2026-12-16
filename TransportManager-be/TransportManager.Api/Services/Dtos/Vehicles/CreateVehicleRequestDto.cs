@@ -33,4 +33,7 @@ public sealed record CreateVehicleRequestDto
     /// <summary>Liters per 100 km; null when unknown.</summary>
     [ConsumptionNorm(ErrorMessage = VehicleFieldMessages.ConsumptionNorm)]
     public decimal? ConsumptionNorm { get; init; }
+
+    /// <summary>The driver of the new vehicle; null (or absent) creates it without a driver.</summary>
+    public int? DriverId { get; init; }
 }

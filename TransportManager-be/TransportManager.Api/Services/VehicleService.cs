@@ -81,10 +81,14 @@ public sealed class VehicleService(
 
         var created = await ExecuteWithBusyRetryAsync(
             "VehicleCreateTransaction",
-            retryCancellationToken => CreateOnceAsync(actorUserId, actorName, values, retryCancellationToken),
+            retryCancellationToken => CreateOnceAsync(actorUserId, actorName, values, request.DriverId, retryCancellationToken),
             cancellationToken);
 
-        logger.LogInformation("Vehicle {VehicleId} created by user {ActorUserId}", created.Id, actorUserId);
+        logger.LogInformation(
+            "Vehicle {VehicleId} created with driver {DriverId} by user {ActorUserId}",
+            created.Id,
+            created.CurrentDriver?.Id,
+            actorUserId);
         return created;
     }
 
@@ -92,18 +96,39 @@ public sealed class VehicleService(
         string actorUserId,
         string actorName,
         VehicleValues values,
+        int? driverId,
         CancellationToken cancellationToken)
     {
         // No transaction is open yet, so this only clears the change tracker: a retry starts fresh.
         unitOfWork.DiscardFailedAttempt();
         var plateKey = VehiclePlate.Key(values.Plate);
 
+        // Checks run in the order of docs/DESIGN.md, "Vehicle creation check order": the driver
+        // exists (404), the plate is free, then the driver is on no other vehicle (both 400).
+        // Read without change tracking, so that the insert below writes only the new vehicle.
+        Driver? driver = null;
+        if (driverId is { } chosenDriverId)
+        {
+            driver = await driverRepository.FindAsync(chosenDriverId, cancellationToken)
+                ?? throw new NotFoundException("DRIVER_NOT_FOUND", "Vozač nije pronađen.");
+        }
+
         // Checked before the transaction, like the username on user creation. Two creates that
-        // pass this check at the same moment are stopped by the unique index on the plate key.
+        // pass these checks at the same moment are stopped by the unique indexes on the plate key
+        // and on the current driver.
         var existing = await vehicleRepository.FindByPlateKeyAsync(plateKey, cancellationToken);
         if (existing is not null)
         {
             throw PlateTaken(existing.RegistrationPlate);
+        }
+
+        if (driver is not null)
+        {
+            var holder = await vehicleRepository.FindByCurrentDriverAsync(driver.Id, cancellationToken);
+            if (holder is not null)
+            {
+                throw DriverAlreadyAssigned(holder.RegistrationPlate);
+            }
         }
 
         await unitOfWork.BeginTransactionAsync(cancellationToken);
@@ -125,6 +150,8 @@ public sealed class VehicleService(
                 ConsumptionNorm = values.ConsumptionNorm,
                 StatusId = available.Id,
                 Status = available,
+                // Only the foreign key: the driver read above is not tracked.
+                CurrentDriverId = driver?.Id,
                 IsActive = true,
                 Version = 1
             };
@@ -155,27 +182,43 @@ public sealed class VehicleService(
                     NextInspectionOn = Created(vehicle.NextInspectionOn),
                     ConsumptionNorm = Created(vehicle.ConsumptionNorm),
                     Status = Created(available.Code),
-                    // A new vehicle has no driver until Slice 09 lets one be chosen on creation.
-                    CurrentDriver = Created<object?>(null),
+                    // The driver's name as it is now: a later rename does not change this entry.
+                    CurrentDriver = Created(DriverReference(driver)),
                     IsActive = Created(vehicle.IsActive)
                 })
             });
             await unitOfWork.SaveAsync(cancellationToken);
 
-            // Built before commit: no database operation follows a successful commit.
-            var created = ToDto(vehicle, Today());
+            // Built before commit: no database operation follows a successful commit. The driver is
+            // not tracked, so the reply takes it from the driver read above.
+            var created = ToDto(vehicle, Today()) with
+            {
+                CurrentDriver = driver is null ? null : mapper.Map<VehicleCurrentDriverDto>(driver)
+            };
             await unitOfWork.CommitAsync(cancellationToken);
             return created;
         }
-        catch (DbUpdateException exception) when (IsPlateKeyUniqueViolation(exception))
+        catch (DbUpdateException exception)
+            when (IsPlateKeyUniqueViolation(exception) || (driver is not null && IsCurrentDriverUniqueViolation(exception)))
         {
-            // Another create committed the same plate between the check above and this insert.
-            // Nothing of this attempt was committed; the error names the plate as it was stored.
+            // Another create committed the same plate or the same driver between the checks above
+            // and this insert; nothing of this attempt was committed. SQLite reports only one of the
+            // two indexes, so both are read again, the plate first, to keep the agreed check order.
+            // The error names the plate as it was stored.
             unitOfWork.DiscardFailedAttempt();
-            var winner = await vehicleRepository.FindByPlateKeyAsync(plateKey, cancellationToken)
-                ?? throw new InvalidOperationException(
-                    "The plate key index rejected the insert, but no vehicle holds the key.", exception);
-            throw PlateTaken(winner.RegistrationPlate);
+            var plateHolder = await vehicleRepository.FindByPlateKeyAsync(plateKey, cancellationToken);
+            if (plateHolder is not null)
+            {
+                throw PlateTaken(plateHolder.RegistrationPlate);
+            }
+
+            var driverHolder = driver is null
+                ? null
+                : await vehicleRepository.FindByCurrentDriverAsync(driver.Id, cancellationToken);
+            throw driverHolder is not null
+                ? DriverAlreadyAssigned(driverHolder.RegistrationPlate)
+                : new InvalidOperationException(
+                    "A unique index rejected the insert, but no vehicle holds the plate key or the driver.", exception);
         }
         catch
         {

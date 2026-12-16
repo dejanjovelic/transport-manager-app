@@ -674,6 +674,248 @@ public sealed class VehicleCreateTests
         await AssertNothingWrittenAsync(factory);
     }
 
+    // The driver list shows the new plate once it is read again (docs/DESIGN.md, driver list `Vozilo`).
+    [Theory]
+    [InlineData(UserRoles.Operator)]
+    [InlineData(UserRoles.Administrator)]
+    public async Task Create_with_a_free_driver_returns_201_with_that_driver_and_the_driver_list_shows_the_plate(string role)
+    {
+        await using var factory = await CreateFactoryAsync();
+        var marko = await SeedDriverAsync(factory, "Marko", "Petrović");
+        await SeedDriverAsync(factory, "Ana", "Ilić");
+        using var client = await SignInNewUserAsync(factory, role);
+        var request = ValidRequest();
+        request["driverId"] = marko.Id;
+
+        var response = await PostCreateAsync(client, request);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var body = await ReadJsonAsync(response);
+        AssertCurrentDriver(body.RootElement, marko.Id, "Marko", "Petrović");
+        Assert.Equal("AVAILABLE", body.RootElement.GetProperty("status").GetString());
+        Assert.Equal(1, body.RootElement.GetProperty("version").GetInt32());
+        var stored = Assert.Single(await VehiclesAsync(factory));
+        Assert.Equal(marko.Id, stored.CurrentDriverId);
+
+        using var read = await ReadJsonAsync(await client.GetAsync($"/api/vehicles/{stored.Id}"));
+        AssertCurrentDriver(read.RootElement, marko.Id, "Marko", "Petrović");
+        using var drivers = await ReadJsonAsync(await client.GetAsync("/api/drivers"));
+        var items = drivers.RootElement.GetProperty("items").EnumerateArray().ToList();
+        var markoRow = items.Single(item => item.GetProperty("id").GetInt32() == marko.Id);
+        Assert.Equal("BG 253-KL", markoRow.GetProperty("currentVehicle").GetProperty("plate").GetString());
+        var anaRow = items.Single(item => item.GetProperty("id").GetInt32() != marko.Id);
+        Assert.Equal(JsonValueKind.Null, anaRow.GetProperty("currentVehicle").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("absent")]
+    public async Task Create_without_a_driver_returns_201_without_a_driver(string driverId)
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedDriverAsync(factory, "Marko", "Petrović");
+        using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
+        var request = ValidRequest();
+        if (driverId == "null")
+        {
+            request["driverId"] = null;
+        }
+
+        var response = await PostCreateAsync(client, request);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var body = await ReadJsonAsync(response);
+        Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("currentDriver").ValueKind);
+        Assert.Null(Assert.Single(await VehiclesAsync(factory)).CurrentDriverId);
+    }
+
+    // The driver is never moved automatically: the other vehicle keeps the driver.
+    [Fact]
+    public async Task Driver_on_another_vehicle_returns_driver_already_assigned_naming_its_plate_and_creates_nothing()
+    {
+        await using var factory = await CreateFactoryAsync();
+        var marko = await SeedDriverAsync(factory, "Marko", "Petrović");
+        var other = await SeedVehicleAsync(factory, "BG 253-KL", currentDriverId: marko.Id);
+        using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
+        var request = ValidRequest();
+        request["plate"] = "NS 101-AB";
+        request["driverId"] = marko.Id;
+
+        var response = await PostCreateAsync(client, request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        AssertNoStore(response);
+        await AssertApiErrorAsync(response, "DRIVER_ALREADY_ASSIGNED", "Vozač je već dodeljen vozilu BG 253-KL.");
+        var stored = Assert.Single(await VehiclesAsync(factory));
+        Assert.Equal((other.Id, marko.Id), (stored.Id, stored.CurrentDriverId));
+        Assert.Empty(await RecoveryTestData.AuditEntriesAsync(factory.Services));
+        // The ordinary check refuses it before any write, so no database error is logged.
+        Assert.DoesNotContain(
+            factory.LoggerProvider.Records,
+            record => record.Level >= Microsoft.Extensions.Logging.LogLevel.Error
+                && record.Category.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Unknown_driver_returns_404_driver_not_found_and_creates_nothing()
+    {
+        await using var factory = await CreateFactoryAsync();
+        var marko = await SeedDriverAsync(factory, "Marko", "Petrović");
+        using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
+        var request = ValidRequest();
+        request["driverId"] = marko.Id + 1000;
+
+        var response = await PostCreateAsync(client, request);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        AssertNoStore(response);
+        await AssertApiErrorAsync(response, "DRIVER_NOT_FOUND", "Vozač nije pronađen.");
+        await AssertNothingWrittenAsync(factory);
+    }
+
+    // docs/DESIGN.md, "Vehicle creation check order": the taken plate comes before the driver on
+    // another vehicle, and an unknown driver (404) comes before both.
+    [Fact]
+    public async Task Taken_plate_with_a_driver_on_another_vehicle_returns_plate_taken()
+    {
+        await using var factory = await CreateFactoryAsync();
+        var marko = await SeedDriverAsync(factory, "Marko", "Petrović");
+        await SeedVehicleAsync(factory, "BG 253-KL");
+        await SeedVehicleAsync(factory, "NS 101-AB", currentDriverId: marko.Id);
+        using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
+        var request = ValidRequest();
+        request["driverId"] = marko.Id;
+
+        var response = await PostCreateAsync(client, request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await AssertApiErrorAsync(response, "VEHICLE_PLATE_TAKEN", "Vozilo sa registarskom oznakom BG 253-KL već postoji.");
+        Assert.Equal(2, (await VehiclesAsync(factory)).Count);
+        Assert.Empty(await RecoveryTestData.AuditEntriesAsync(factory.Services));
+    }
+
+    [Fact]
+    public async Task Unknown_driver_with_a_taken_plate_returns_404_driver_not_found()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedVehicleAsync(factory, "BG 253-KL");
+        using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
+        var request = ValidRequest();
+        request["driverId"] = 999;
+
+        var response = await PostCreateAsync(client, request);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await AssertApiErrorAsync(response, "DRIVER_NOT_FOUND", "Vozač nije pronađen.");
+        Assert.Single(await VehiclesAsync(factory));
+        Assert.Empty(await RecoveryTestData.AuditEntriesAsync(factory.Services));
+    }
+
+    // Both requests pass the driver check, which runs before the transaction, before either
+    // transaction begins: only the unique index on the current driver can stop the second insert.
+    [Fact]
+    public async Task Concurrent_creates_with_one_driver_produce_one_201_and_one_driver_already_assigned()
+    {
+        await using var factory = await CreateFactoryAsync();
+        var marko = await SeedDriverAsync(factory, "Marko", "Petrović");
+        using var firstClient = await SignInNewUserAsync(factory, UserRoles.Operator);
+        await SeedUserAsync(factory, "drugi", [UserRoles.Administrator]);
+        using var secondClient = factory.CreateHttpsClient();
+        await SignInAsync(secondClient, "drugi");
+        var firstToken = await GetTokenAsync(firstClient);
+        var secondToken = await GetTokenAsync(secondClient);
+        var firstRequest = ValidRequest();
+        firstRequest["driverId"] = marko.Id;
+        var secondRequest = ValidRequest();
+        secondRequest["plate"] = "NS 101-AB";
+        secondRequest["driverId"] = marko.Id;
+
+        factory.TransactionBarrier.Arm(participantCount: 2);
+        var responses = await Task.WhenAll(
+            PostCreateAsync(firstClient, firstRequest, firstToken),
+            PostCreateAsync(secondClient, secondRequest, secondToken));
+
+        Assert.True(factory.TransactionBarrier.Released);
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.BadRequest],
+            responses.Select(response => response.StatusCode).Order());
+        var stored = Assert.Single(await VehiclesAsync(factory));
+        Assert.Equal(marko.Id, stored.CurrentDriverId);
+        await AssertApiErrorAsync(
+            responses.Single(response => response.StatusCode == HttpStatusCode.BadRequest),
+            "DRIVER_ALREADY_ASSIGNED",
+            $"Vozač je već dodeljen vozilu {stored.RegistrationPlate}.");
+        Assert.Single(await RecoveryTestData.AuditEntriesAsync(factory.Services));
+        Assert.DoesNotContain(
+            factory.LoggerProvider.Records,
+            record => record.Level >= Microsoft.Extensions.Logging.LogLevel.Error
+                && record.Category.EndsWith("ApiExceptionHandler", StringComparison.Ordinal));
+    }
+
+    // The same plate and the same driver race: SQLite reports one of the two indexes, and the
+    // loser still gets the plate error first, as the ordinary checks would give it.
+    [Fact]
+    public async Task Concurrent_creates_with_one_plate_and_one_driver_give_the_loser_plate_taken()
+    {
+        await using var factory = await CreateFactoryAsync();
+        var marko = await SeedDriverAsync(factory, "Marko", "Petrović");
+        using var firstClient = await SignInNewUserAsync(factory, UserRoles.Operator);
+        await SeedUserAsync(factory, "drugi", [UserRoles.Administrator]);
+        using var secondClient = factory.CreateHttpsClient();
+        await SignInAsync(secondClient, "drugi");
+        var firstToken = await GetTokenAsync(firstClient);
+        var secondToken = await GetTokenAsync(secondClient);
+        var request = ValidRequest();
+        request["driverId"] = marko.Id;
+
+        factory.TransactionBarrier.Arm(participantCount: 2);
+        var responses = await Task.WhenAll(
+            PostCreateAsync(firstClient, request, firstToken),
+            PostCreateAsync(secondClient, request, secondToken));
+
+        Assert.True(factory.TransactionBarrier.Released);
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.BadRequest],
+            responses.Select(response => response.StatusCode).Order());
+        await AssertApiErrorAsync(
+            responses.Single(response => response.StatusCode == HttpStatusCode.BadRequest),
+            "VEHICLE_PLATE_TAKEN",
+            "Vozilo sa registarskom oznakom BG 253-KL već postoji.");
+        Assert.Equal(marko.Id, Assert.Single(await VehiclesAsync(factory)).CurrentDriverId);
+        Assert.Single(await RecoveryTestData.AuditEntriesAsync(factory.Services));
+    }
+
+    // The name as it was when the vehicle was created: a later rename does not change the entry.
+    [Fact]
+    public async Task Audit_entry_records_the_chosen_driver_reference()
+    {
+        await using var factory = await CreateFactoryAsync();
+        var marko = await SeedDriverAsync(factory, "Marko", "Petrović");
+        using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
+        var request = ValidRequest();
+        request["driverId"] = marko.Id;
+
+        Assert.Equal(HttpStatusCode.Created, (await PostCreateAsync(client, request)).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var driver = await dbContext.Drivers.SingleAsync(candidate => candidate.Id == marko.Id);
+            driver.LastName = "Marković";
+            await dbContext.SaveChangesAsync();
+        }
+
+        var entry = Assert.Single(await RecoveryTestData.AuditEntriesAsync(factory.Services));
+        Assert.Equal("VehicleCreated", entry.Operation);
+        using var changes = JsonDocument.Parse(entry.Changes);
+        var currentDriver = changes.RootElement.GetProperty("CurrentDriver");
+        Assert.Equal(JsonValueKind.Null, currentDriver.GetProperty("Old").ValueKind);
+        var reference = currentDriver.GetProperty("New");
+        Assert.Equal(["Id", "Name"], reference.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(marko.Id, reference.GetProperty("Id").GetInt32());
+        Assert.Equal("Petrović Marko", reference.GetProperty("Name").GetString());
+        Assert.Equal("\"AVAILABLE\"", New(changes.RootElement, "Status"));
+    }
+
     private static Dictionary<string, object?> ValidRequest() => new()
     {
         ["plate"] = "BG 253-KL",
@@ -789,8 +1031,31 @@ public sealed class VehicleCreateTests
         return factory;
     }
 
+    // Written directly, so the driver checks are tested without the driver endpoints.
+    private static async Task<Driver> SeedDriverAsync(AuthenticationWebApplicationFactory factory, string firstName, string lastName)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var driver = new Driver { FirstName = firstName, LastName = lastName };
+        dbContext.Drivers.Add(driver);
+        await dbContext.SaveChangesAsync();
+        return driver;
+    }
+
+    private static void AssertCurrentDriver(JsonElement vehicle, int id, string firstName, string lastName)
+    {
+        var driver = vehicle.GetProperty("currentDriver");
+        Assert.Equal(["id", "firstName", "lastName"], driver.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(id, driver.GetProperty("id").GetInt32());
+        Assert.Equal(firstName, driver.GetProperty("firstName").GetString());
+        Assert.Equal(lastName, driver.GetProperty("lastName").GetString());
+    }
+
     // Written directly, so the read endpoint is tested without the create endpoint.
-    private static async Task<Vehicle> SeedVehicleAsync(AuthenticationWebApplicationFactory factory, string plate)
+    private static async Task<Vehicle> SeedVehicleAsync(
+        AuthenticationWebApplicationFactory factory,
+        string plate,
+        int? currentDriverId = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -801,7 +1066,8 @@ public sealed class VehicleCreateTests
             Make = "Marka",
             Model = "Model",
             StartingMileage = 1000,
-            Status = status
+            Status = status,
+            CurrentDriverId = currentDriverId
         };
         dbContext.Vehicles.Add(vehicle);
         await dbContext.SaveChangesAsync();

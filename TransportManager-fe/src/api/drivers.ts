@@ -14,6 +14,8 @@ export const driverQueryKeys = {
   list: ["drivers", "list"] as const,
   /** The driver picker of one vehicle. */
   assignable: (vehicleId: number) => ["drivers", "assignable", vehicleId] as const,
+  /** The driver picker of the `Novo vozilo` panel: drivers without a vehicle. */
+  unassigned: ["drivers", "assignable", "unassigned"] as const,
 };
 
 /** Reads one page (from 1) of the driver list. */
@@ -23,10 +25,11 @@ export async function getDrivers(params: DriverListParams): Promise<DriverList> 
 }
 
 /**
- * Reads the drivers the picker of `Dodeli vozača` offers: every driver without a vehicle plus the
- * vehicle's own driver, sorted by last name, first name, and identifier.
+ * Reads the drivers a driver picker offers, sorted by last name, first name, and identifier: every
+ * driver without a vehicle, plus the vehicle's own driver when `vehicleId` is given (`Dodeli
+ * vozača`). Without it (`Novo vozilo`), only the drivers without a vehicle.
  */
-export async function getAssignableDrivers(vehicleId: number): Promise<Driver[]> {
+export async function getAssignableDrivers(vehicleId?: number): Promise<Driver[]> {
   const response = await api.get<Driver[]>("/drivers/assignable", { params: { vehicleId } });
   return response.data;
 }

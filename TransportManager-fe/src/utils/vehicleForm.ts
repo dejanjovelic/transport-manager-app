@@ -12,6 +12,11 @@ export type VehicleForm = {
   consumptionNorm: string;
   registrationExpiresOn: string;
   nextInspectionOn: string;
+  /**
+   * Only in the create form: the chosen driver's identifier, empty for no driver. The create panel
+   * sends it itself; `toCreateVehicleRequest` serves the edit form too and leaves it out.
+   */
+  driverId?: string;
 };
 
 /**

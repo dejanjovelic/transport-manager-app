@@ -140,7 +140,10 @@ export function AssignVehicleDriverDialog({ vehicle, onClose }: { vehicle: Vehic
       }
       setFormMessages([...new Set([...form, ...messages])]);
       if (failure.kind === "rejection" && failure.code === "DRIVER_ALREADY_ASSIGNED") {
-        // Someone gave the driver another vehicle after the picker loaded.
+        // Someone gave the driver another vehicle after the picker loaded. The choice goes back to
+        // the vehicle's own driver before the reload, so a failed reload cannot leave the refused
+        // driver chosen in a disabled picker. Not to `— bez vozača —`: saving that removes the driver.
+        setValue("driverId", toForm(loaded).driverId);
         await reloadPicker();
       } else if (failure.kind === "rejection" && failure.code === "VEHICLE_VERSION_CONFLICT") {
         // The dialog shows the vehicle's newer driver with its version; the user chooses again.

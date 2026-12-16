@@ -2304,6 +2304,8 @@ export interface components {
             nextInspectionOn?: null | string;
             /** Format: double */
             consumptionNorm?: null | number | string;
+            /** Format: int32 */
+            driverId?: null | number | string;
         };
         CurrentSessionDto: {
             username: string;

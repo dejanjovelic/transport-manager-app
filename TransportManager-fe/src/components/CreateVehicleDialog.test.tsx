@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import type { InternalAxiosRequestConfig } from "axios";
+import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
+import type { Driver, DriverList } from "../api/drivers";
 import type { Vehicle, VehicleList } from "../api/vehicles";
 import { renderApp } from "../test/renderApp";
 import { expectNoPopUp, popUpTexts } from "../test/popUps";
@@ -22,6 +24,10 @@ const unknownOutcomeMessage =
   "Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje vozila u listi pre ponovnog pokušaja.";
 const rememberedOutcomeHint = "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje vozila u listi.";
 const genericFailureMessage = "Vozilo nije sačuvano. Pokušajte ponovo.";
+const pickerHint = "Prikazani su samo aktivni vozači koji nisu dodeljeni drugom vozilu.";
+const pickerFailureMessage = "Lista vozača trenutno nije dostupna.";
+const alreadyAssignedMessage = "Vozač je već dodeljen vozilu NS 101-AB.";
+const noDriver = "— bez vozača —";
 
 function vehicle(overrides: Partial<Vehicle> & Pick<Vehicle, "id" | "plate">): Vehicle {
   return {
@@ -59,8 +65,26 @@ function list(items: Vehicle[]): VehicleList {
   return { items, page: 1, pageSize: 25, totalCount: items.length, totalPages: 1 };
 }
 
-/** Answers each create with the next reply in order; the last one repeats. */
-async function start(createReplies: Reply[], role = "Operator") {
+function driver(id: number, firstName: string, lastName: string): Driver {
+  return { id, firstName, lastName, phoneNumber: null, note: null, currentVehicle: null, isActive: true, deactivation: null, version: 1 };
+}
+
+const ana = driver(9, "Ana", "Ilić");
+const marko = driver(7, "Marko", "Petrović");
+
+function driverList(items: Driver[]): DriverList {
+  return { items, page: 1, pageSize: 25, totalCount: items.length, totalPages: 1 };
+}
+
+/**
+ * Answers each create with the next reply in order; the last one repeats. Each read of the driver
+ * picker gets the next of `pickerReplies` in order, the last one repeating.
+ */
+async function start(
+  createReplies: Reply[],
+  role = "Operator",
+  pickerReplies: (Reply | Promise<Reply>)[] = [{ status: 200, data: [ana, marko] }],
+) {
   const server = createSessionServer();
   server.on("get /auth/session", (config) =>
     reply(config, { status: 200, data: { ...testUser, role, requiresPasswordChange: false, ...defaultLifetime } }),
@@ -73,11 +97,20 @@ async function start(createReplies: Reply[], role = "Operator") {
     const next = replies.length > 1 ? replies.shift()! : replies[0];
     return reply(config, next);
   });
+  const pickers = [...pickerReplies];
+  const pickerParams: unknown[] = [];
+  server.on("get /drivers/assignable", async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+    pickerParams.push(config.params);
+    const next = pickers.length > 1 ? pickers.shift()! : pickers[0];
+    return reply(config, await next);
+  });
   api.defaults.adapter = server.adapter;
   const rendered = renderApp("/vozila");
   // The first render of a test file can be slow; this waits for the loaded list, not a fixed time.
   await screen.findByRole("cell", { name: "NS 101-AB" }, { timeout: 10_000 });
-  return { server, bodies, ...rendered };
+  // A driver list page as the driver page would have cached it, to see whether a create marks it stale.
+  rendered.queryClient.setQueryData(["drivers", "list", { page: 1 }], driverList([ana, marko]));
+  return { server, bodies, pickerParams, ...rendered };
 }
 
 async function openPanel() {
@@ -107,6 +140,23 @@ async function save(panel: HTMLElement) {
 }
 
 const rejection = (status: number, code: string, message: string): Reply => ({ status, data: { code, message } });
+
+/** Waits until the driver picker has its list: it is enabled only then. */
+async function pickerOf(panel: HTMLElement) {
+  const picker = field(panel, "Vozač");
+  await waitFor(() => expect(picker).toBeEnabled());
+  return picker;
+}
+
+function optionTexts(picker: HTMLElement) {
+  return within(picker).getAllByRole("option").map((option) => option.textContent);
+}
+
+function driverListsStale(queryClient: ReturnType<typeof renderApp>["queryClient"]) {
+  const lists = queryClient.getQueryCache().findAll({ queryKey: ["drivers", "list"] });
+  expect(lists.length).toBeGreaterThan(0);
+  return lists.every((query) => query.state.isInvalidated);
+}
 
 // Each test drives the whole app through a form; on a slow machine that takes several seconds.
 describe("create vehicle panel", { timeout: 20_000 }, () => {
@@ -182,6 +232,7 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
         registrationExpiresOn: "2026-12-20",
         nextInspectionOn: "2025-01-31",
         consumptionNorm: 32.5,
+        driverId: null,
       },
     ]);
     const post = server.adapter.mock.calls.find(([config]) => config.method === "post" && config.url === "/vehicles");
@@ -201,8 +252,207 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
 
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual(
-      expect.objectContaining({ registrationExpiresOn: null, nextInspectionOn: null, consumptionNorm: null }),
+      expect.objectContaining({ registrationExpiresOn: null, nextInspectionOn: null, consumptionNorm: null, driverId: null }),
     );
+  });
+
+  describe("driver field", () => {
+    it("offers the drivers without a vehicle in the server's order after — bez vozača —, with the hint, and no driver chosen", async () => {
+      const { pickerParams } = await start([], "Operator", [{ status: 200, data: [ana, marko] }]);
+
+      const panel = await openPanel();
+
+      const picker = await pickerOf(panel);
+      expect(optionTexts(picker)).toEqual([noDriver, "Ilić Ana", "Petrović Marko"]);
+      expect(picker).toHaveValue("");
+      expect(picker).toHaveAccessibleDescription(pickerHint);
+      // Without vehicleId: only the drivers who have no vehicle.
+      expect(pickerParams).toEqual([{}]);
+      expect(field(panel, "Registarska oznaka")).toHaveFocus();
+    });
+
+    it("keeps the picker disabled while its list loads", async () => {
+      let answer!: (reply: Reply) => void;
+      const pending = new Promise<Reply>((resolve) => {
+        answer = resolve;
+      });
+      await start([], "Operator", [pending]);
+
+      const panel = await openPanel();
+
+      const picker = field(panel, "Vozač");
+      expect(picker).toBeDisabled();
+      expect(within(panel).getByText("Učitavanje vozača...")).toBeInTheDocument();
+      answer({ status: 200, data: [ana] });
+      await waitFor(() => expect(picker).toBeEnabled());
+      expect(optionTexts(picker)).toEqual([noDriver, "Ilić Ana"]);
+      expect(within(panel).queryByText("Učitavanje vozača...")).not.toBeInTheDocument();
+    });
+
+    it("sends the chosen driver, closes with the same pop-up, and marks the driver list stale", async () => {
+      const { bodies, queryClient } = await start([
+        { status: 201, data: { ...created, currentDriver: { id: 9, firstName: "Ana", lastName: "Ilić" } } },
+      ]);
+      const panel = await openPanel();
+      await fill(panel);
+      expect(driverListsStale(queryClient)).toBe(false);
+      await userEvent.selectOptions(await pickerOf(panel), "Ilić Ana");
+
+      await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo vozilo" })).not.toBeInTheDocument());
+      expect(bodies).toEqual([expect.objectContaining({ plate: "bg 253-kl", driverId: 9 })]);
+      expect(popUpTexts()).toEqual(["Vozilo BG 253-KL je dodato."]);
+      expect(driverListsStale(queryClient)).toBe(true);
+    });
+
+    it("does not mark the driver list stale after a create without a driver", async () => {
+      const { queryClient } = await start([{ status: 201, data: created }]);
+      const panel = await openPanel();
+      await fill(panel);
+      await pickerOf(panel);
+
+      await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo vozilo" })).not.toBeInTheDocument());
+      expect(driverListsStale(queryClient)).toBe(false);
+    });
+
+    it("on DRIVER_ALREADY_ASSIGNED shows the message, stays open, keeps the input, reloads the picker, and goes back to no driver", async () => {
+      const { bodies, pickerParams } = await start(
+        [rejection(400, "DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage), { status: 201, data: created }],
+        "Operator",
+        [{ status: 200, data: [ana, marko] }, { status: 200, data: [marko] }],
+      );
+      const panel = await openPanel();
+      await fill(panel);
+      await userEvent.selectOptions(await pickerOf(panel), "Ilić Ana");
+
+      await save(panel);
+
+      expect(within(panel).getByRole("alert")).toHaveTextContent(alreadyAssignedMessage);
+      expect(screen.getByRole("dialog", { name: "Novo vozilo" })).toBeInTheDocument();
+      expect(field(panel, "Registarska oznaka")).toHaveValue("bg 253-kl");
+      expect(field(panel, "Početna kilometraža (km)")).toHaveValue("125.000");
+      await waitFor(() => expect(pickerParams).toHaveLength(2));
+      const picker = field(panel, "Vozač");
+      await waitFor(() => expect(optionTexts(picker)).toEqual([noDriver, "Petrović Marko"]));
+      expect(picker).toHaveValue("");
+      expect(bodies).toEqual([expect.objectContaining({ driverId: 9 })]);
+      expectNoPopUp();
+
+      // What the picker shows is what the save sends.
+      await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]).toEqual(expect.objectContaining({ driverId: null }));
+    });
+
+    it("on DRIVER_ALREADY_ASSIGNED goes back to no driver before the reload answers, and stays there when the reload fails", async () => {
+      let answerReload!: (reply: Reply) => void;
+      const reload = new Promise<Reply>((resolve) => {
+        answerReload = resolve;
+      });
+      const { bodies, pickerParams } = await start(
+        [rejection(400, "DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage), { status: 201, data: created }],
+        "Operator",
+        [{ status: 200, data: [ana, marko] }, reload],
+      );
+      const panel = await openPanel();
+      await fill(panel);
+      await userEvent.selectOptions(await pickerOf(panel), "Ilić Ana");
+
+      await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+
+      // The reload has been sent but not answered: the choice is already back to no driver.
+      await waitFor(() => expect(pickerParams).toHaveLength(2));
+      const picker = field(panel, "Vozač");
+      expect(picker).toHaveValue("");
+      answerReload({ status: 500 });
+      await within(panel).findByText(pickerFailureMessage);
+      expect(picker).toBeDisabled();
+      expect(picker).toHaveValue("");
+
+      // What the picker shows is what the save sends: the vehicle can be saved without a driver.
+      await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]).toEqual(expect.objectContaining({ driverId: null }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo vozilo" })).not.toBeInTheDocument());
+    });
+
+    it("says the list is unavailable when the reload after DRIVER_ALREADY_ASSIGNED fails", async () => {
+      await start(
+        [rejection(400, "DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage)],
+        "Operator",
+        [{ status: 200, data: [ana, marko] }, { status: 500 }],
+      );
+      const panel = await openPanel();
+      await fill(panel);
+      await userEvent.selectOptions(await pickerOf(panel), "Ilić Ana");
+
+      await save(panel);
+
+      const alerts = await waitFor(() => {
+        const texts = within(panel).getAllByRole("alert").map((alert) => alert.textContent);
+        expect(texts.join(" ")).toContain(pickerFailureMessage);
+        return texts;
+      });
+      expect(alerts.join(" ")).toContain(alreadyAssignedMessage);
+      // Shown once, inside the form messages.
+      expect(within(panel).getAllByText(pickerFailureMessage)).toHaveLength(1);
+    });
+
+    // A reload in the background could drop the chosen driver while the user looks at it.
+    it("does not reload the picker when the window regains focus", async () => {
+      const { pickerParams, queryClient } = await start([], "Operator", [
+        { status: 200, data: [ana, marko] },
+        { status: 200, data: [marko] },
+      ]);
+      const panel = await openPanel();
+      await userEvent.selectOptions(await pickerOf(panel), "Ilić Ana");
+
+      // The query client handles a focus change asynchronously; the async act waits for that work.
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+
+      expect(queryClient.isFetching({ queryKey: ["drivers", "assignable"] })).toBe(0);
+      expect(pickerParams).toHaveLength(1);
+      expect(field(panel, "Vozač")).toHaveValue("9");
+      act(() => {
+        focusManager.setFocused(undefined);
+      });
+    });
+
+    it("treats a connectivity failure as an unknown outcome and marks the vehicle and driver lists stale", async () => {
+      const { queryClient } = await start(["network-error"]);
+      const panel = await openPanel();
+      await fill(panel);
+      await userEvent.selectOptions(await pickerOf(panel), "Ilić Ana");
+
+      await save(panel);
+
+      expect(within(panel).getByRole("alert")).toHaveTextContent(unknownOutcomeMessage);
+      const vehicleLists = queryClient.getQueryCache().findAll({ queryKey: ["vehicles", "list"] });
+      expect(vehicleLists.length).toBeGreaterThan(0);
+      expect(vehicleLists.every((query) => query.state.isInvalidated)).toBe(true);
+      expect(driverListsStale(queryClient)).toBe(true);
+      expect(field(panel, "Vozač")).toHaveValue("9");
+    });
+
+    it("says the list is unavailable when it cannot be loaded, and still saves without a driver", async () => {
+      const { bodies } = await start([{ status: 201, data: created }], "Operator", [{ status: 500 }]);
+      const panel = await openPanel();
+
+      expect(await within(panel).findByText(pickerFailureMessage)).toHaveClass("alert");
+      expect(field(panel, "Vozač")).toBeDisabled();
+      await fill(panel);
+      await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo vozilo" })).not.toBeInTheDocument());
+      expect(bodies).toEqual([expect.objectContaining({ driverId: null })]);
+      expect(popUpTexts()).toEqual(["Vozilo BG 253-KL je dodato."]);
+    });
   });
 
   it("shows VEHICLE_PLATE_TAKEN beside the plate, keeps the panel open, and shows no pop-up", async () => {

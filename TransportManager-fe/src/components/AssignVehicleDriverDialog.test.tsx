@@ -314,19 +314,34 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
     });
   });
 
-  it("keeps a choice that the reloaded picker still offers after DRIVER_ALREADY_ASSIGNED", async () => {
-    const { pickerParams } = await start([rejection(400, "DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage)], {
-      pickerReplies: [{ status: 200, data: [ana, ownDriver] }, { status: 200, data: [ana, jovan, ownDriver] }],
+  // Not to `— bez vozača —`: saving that would remove the vehicle's driver.
+  it("on DRIVER_ALREADY_ASSIGNED goes back to the current driver before the reload answers, and stays there when the reload fails", async () => {
+    let answerReload!: (reply: Reply) => void;
+    const reload = new Promise<Reply>((resolve) => {
+      answerReload = resolve;
     });
+    const { bodies, pickerParams } = await start(
+      [rejection(400, "DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage), saved({})],
+      { pickerReplies: [{ status: 200, data: [ana, ownDriver] }, reload] },
+    );
     const dialog = await openDialog();
     await choose(dialog, "Ilić Ana");
 
-    await save(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sačuvaj" }));
 
+    // The reload has been sent but not answered: the choice is already back to the current driver.
     await waitFor(() => expect(pickerParams).toHaveLength(2));
     const picker = within(dialog).getByLabelText("Vozač");
-    await waitFor(() => expect(optionTexts(picker)).toEqual([noDriver, "Ilić Ana", "Jović Jovan", "Petrović Marko"]));
-    expect(picker).toHaveValue("9");
+    expect(picker).toHaveValue("7");
+    answerReload({ status: 500 });
+    await within(dialog).findByText(pickerFailureMessage);
+    expect(picker).toBeDisabled();
+    expect(picker).toHaveValue("7");
+
+    // What the picker shows is what the save sends: the current driver, not a removal.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sačuvaj" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ driverId: 7, version: 4 });
   });
 
   it("after a 409 shows the conflict message, reloads the vehicle and the picker, and resets the choice to the reloaded driver and version", async () => {
