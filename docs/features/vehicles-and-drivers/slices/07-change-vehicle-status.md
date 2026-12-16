@@ -20,7 +20,7 @@ Checks: request format, vehicle exists (`404`), version current (`409`). On succ
 ## Acceptance criteria
 
 - An `Operator` and an `Administrator` can change the status; the reply has the new status and `version` raised by 1. A `Viewer` gets `403`.
-- An unknown status value, a numeric value, or a missing status is rejected as a field error with the agreed message.
+- The status is accepted in any letter case, trimmed, and stored as its upper-case code, as the role in a role change. An unknown status value, a numeric value sent as text (`"1"`), a blank or null value, or a missing status is rejected as a field error with the agreed message; a JSON number keeps the framework's generic JSON error, as for roles. (Changed by the user on 2026-12-15, during the implementation of this slice.)
 - `404` for an unknown vehicle; `409` `VEHICLE_VERSION_CONFLICT` for a stale version, changing nothing.
 - The audit entry is `Status: { "Old": "AVAILABLE", "New": "IN_SERVICE" }` (codes, not labels).
 - Choosing the current status returns `200`, keeps the version, and writes no entry; the UI shows no pop-up.

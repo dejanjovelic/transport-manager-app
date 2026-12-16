@@ -241,9 +241,7 @@ public sealed class VehicleService(
             // The version the client sent is compared, never the one just loaded.
             if (vehicle.Version != sentVersion)
             {
-                throw new ConflictException(
-                    "VEHICLE_VERSION_CONFLICT",
-                    "Vozilo je u međuvremenu izmenjeno. Učitajte ponovo i ponovite izmenu.");
+                throw VersionConflict();
             }
 
             // Checked explicitly, not through EF Core change tracking (docs/DESIGN.md, "Unchanged
@@ -323,6 +321,114 @@ public sealed class VehicleService(
         }
     }
 
+    public async Task<VehicleDto> ChangeVehicleStatusAsync(
+        ClaimsPrincipal actor,
+        int id,
+        ChangeVehicleStatusRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+        // Normalized to the upper-case code first, so choosing the current status in another
+        // letter case is recognized as no change.
+        if (!VehicleStatusCodes.TryGetCode(request.Status, out var newCode))
+        {
+            throw new ArgumentException("The status was not validated before the service ran.", nameof(request));
+        }
+
+        var sentVersion = request.Version
+            ?? throw new ArgumentException("The version was not validated before the service ran.", nameof(request));
+
+        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+            "VehicleStatusChangeTransaction",
+            retryCancellationToken => ChangeStatusOnceAsync(actorUserId, actorName, id, sentVersion, newCode, retryCancellationToken),
+            cancellationToken);
+
+        if (changed)
+        {
+            logger.LogInformation(
+                "Vehicle {VehicleId} status changed to {Status} by user {ActorUserId}",
+                updated.Id,
+                updated.Status,
+                actorUserId);
+        }
+
+        return updated;
+    }
+
+    private async Task<(VehicleDto Vehicle, bool Changed)> ChangeStatusOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        int sentVersion,
+        string newCode,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: vehicle exists, then the version.
+            var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
+
+            // The version the client sent is compared, never the one just loaded.
+            if (vehicle.Version != sentVersion)
+            {
+                throw VersionConflict();
+            }
+
+            var oldCode = vehicle.Status.Code;
+            if (string.Equals(oldCode, newCode, StringComparison.Ordinal))
+            {
+                // The current status with a current version: nothing is written and nothing audited.
+                var unchanged = ToDto(vehicle, Today());
+                await unitOfWork.CommitAsync(cancellationToken);
+                return (unchanged, false);
+            }
+
+            var status = await vehicleStatusRepository.FindByCodeAsync(newCode, cancellationToken)
+                ?? throw new InvalidOperationException(
+                    $"The vehicle status {newCode} is missing; the production seed guarantees it.");
+
+            vehicle.StatusId = status.Id;
+            vehicle.Status = status;
+            vehicle.Version++;
+
+            // The vehicle is saved before the audit entry is added, so the order of the writes is
+            // fixed; both commit together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = AuditOperations.VehicleStatusChanged,
+                EntityType = AuditEntityTypes.Vehicle,
+                EntityId = vehicle.Id.ToString(CultureInfo.InvariantCulture),
+                EntityKey = vehicle.RegistrationPlate,
+                // Codes, not labels (docs/DESIGN.md, "Vehicle and driver audit entries").
+                Changes = JsonSerializer.Serialize(new { Status = new { Old = oldCode, New = newCode } })
+            });
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var updated = ToDto(vehicle, Today());
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (updated, true);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
     /// <summary>
     /// The request attributes have already validated the format; the values are normalized here so
     /// that what is stored never depends on how the client formatted them. Only the plate is
@@ -389,6 +495,9 @@ public sealed class VehicleService(
 
     private static BadRequestException PlateTaken(string existingPlate) =>
         new("VEHICLE_PLATE_TAKEN", $"Vozilo sa registarskom oznakom {existingPlate} već postoji.");
+
+    private static ConflictException VersionConflict() =>
+        new("VEHICLE_VERSION_CONFLICT", "Vozilo je u međuvremenu izmenjeno. Učitajte ponovo i ponovite izmenu.");
 
     private static NotFoundException VehicleNotFound() => new("VEHICLE_NOT_FOUND", "Vozilo nije pronađeno.");
 

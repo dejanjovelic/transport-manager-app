@@ -38,4 +38,17 @@ public interface IVehicleService
         int id,
         UpdateVehicleRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sets the vehicle's operational status when <see cref="ChangeVehicleStatusRequestDto.Version"/>
+    /// is current: an unknown identifier is <c>VEHICLE_NOT_FOUND</c> and a stale version
+    /// <c>VEHICLE_VERSION_CONFLICT</c>. A change raises the version by 1 and adds one
+    /// <c>VehicleStatusChanged</c> audit entry in the same transaction; choosing the current status
+    /// (in any letter case) writes nothing and returns the unchanged vehicle.
+    /// </summary>
+    Task<VehicleDto> ChangeVehicleStatusAsync(
+        ClaimsPrincipal actor,
+        int id,
+        ChangeVehicleStatusRequestDto request,
+        CancellationToken cancellationToken = default);
 }

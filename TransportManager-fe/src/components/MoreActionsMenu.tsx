@@ -19,6 +19,14 @@ export interface MoreActionsMenuItem {
   onSelect: () => void;
 }
 
+/** Whether a press on `target` moves focus there (or, for a label, to its control). */
+function takesFocusOnPress(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element
+    && target.closest("a[href], button, input, select, textarea, label, [tabindex], [contenteditable='true']") !== null
+  );
+}
+
 /** Which item gets focus when the menu opens, and whether its focus ring shows. */
 type Opening = { focus: "first" | "last"; input: "keyboard" | "pointer" };
 
@@ -39,6 +47,10 @@ type Opening = { focus: "first" | "last"; input: "keyboard" | "pointer" };
  * the tab order is the button's. Only one menu or reason bubble is open at a time. A press
  * elsewhere closes it without stopping that press (as with the reason bubble), and so do a
  * scroll that moves the button and a window resize.
+ *
+ * When the menu closes for any reason while focus is inside it (a scroll, a resize, a reason
+ * bubble opening, a press on the page), focus returns to the button; only a press on another
+ * control takes focus to that control, as the press itself would.
  */
 export function MoreActionsMenu({ menuId, items }: { menuId: string; items: MoreActionsMenuItem[] }) {
   const open = useIsOpenPopup(menuId);
@@ -52,6 +64,12 @@ export function MoreActionsMenu({ menuId, items }: { menuId: string; items: More
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const placedAt = useRef<{ left: number; top: number } | null>(null);
+  // Whether focus is on one of the items, so that closing the menu must put it back on Još.
+  const focusInMenu = useRef(false);
+  // Set by a press outside on a spot that takes no focus: the browser then blurs Još again after
+  // the menu has put focus there, and Još takes it back until that press has ended.
+  const holdButtonFocus = useRef(false);
+  const wasOpen = useRef(false);
   const buttonId = `${menuId}-button`;
 
   const show = (next: Opening) => {
@@ -63,6 +81,7 @@ export function MoreActionsMenu({ menuId, items }: { menuId: string; items: More
   const close = () => closePopup(menuId);
 
   const closeToButton = (byKey: boolean) => {
+    focusInMenu.current = false;
     buttonRef.current?.focus({ preventScroll: true });
     setButtonRing(byKey);
     close();
@@ -98,6 +117,16 @@ export function MoreActionsMenu({ menuId, items }: { menuId: string; items: More
     focusItem(opening.focus === "first" ? all[0] : all.at(-1));
   }, [open, opening]);
 
+  // Closed while focus was on an item (the items are gone now): focus goes back to Još.
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open && focusInMenu.current) {
+      focusInMenu.current = false;
+      setButtonRing(false);
+      buttonRef.current?.focus({ preventScroll: true });
+    }
+    wasOpen.current = open;
+  }, [open]);
+
   // The ways to close an open menu that start outside it.
   useEffect(() => {
     if (!open) {
@@ -105,6 +134,13 @@ export function MoreActionsMenu({ menuId, items }: { menuId: string; items: More
     }
     const closeOnOutsidePress = (event: Event) => {
       if (!(event.target instanceof Node) || !wrapperRef.current?.contains(event.target)) {
+        if (takesFocusOnPress(event.target)) {
+          // The pressed control takes focus, as the press itself would.
+          focusInMenu.current = false;
+        } else if (focusInMenu.current) {
+          holdButtonFocus.current = true;
+          document.addEventListener("click", () => (holdButtonFocus.current = false), { capture: true, once: true });
+        }
         close();
       }
     };
@@ -198,7 +234,14 @@ export function MoreActionsMenu({ menuId, items }: { menuId: string; items: More
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         data-focus-ring={buttonRing || undefined}
-        onBlur={() => setButtonRing(false)}
+        onBlur={(event) => {
+          setButtonRing(false);
+          if (holdButtonFocus.current && event.relatedTarget === null) {
+            event.currentTarget.focus({ preventScroll: true });
+          } else {
+            holdButtonFocus.current = false;
+          }
+        }}
         onClick={onButtonClick}
         onKeyDown={onButtonKeyDown}
       >
@@ -214,6 +257,14 @@ export function MoreActionsMenu({ menuId, items }: { menuId: string; items: More
           className="more-actions__menu"
           data-input={input}
           onKeyDown={onMenuKeyDown}
+          onFocus={() => (focusInMenu.current = true)}
+          onBlur={(event) => {
+            // Focus moved on to a control (Tab, Shift+Tab, a press). When the focused item is
+            // removed, or the window loses focus, there is no such control, and focus stays "inside".
+            if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+              focusInMenu.current = false;
+            }
+          }}
         >
           {items.map((item, index) => {
             const itemId = `${menuId}-item-${index}`;

@@ -14,7 +14,7 @@ An administrator can deactivate a driver with a required reason, for example whe
 - `GET /api/drivers/assignable` offers only active drivers, with and without `vehicleId`.
 
 **Frontend.**
-- For an `Administrator`, the driver row's and card's status-action slot shows `Deaktiviraj` on an active driver, after `Izmeni`; hidden for an `Operator` and a `Viewer`. It opens a centred dialog with the required reason.
+- For an `Administrator`, the driver row and card gain the `Još ▾` button after `Izmeni`, with a menu whose only item is the status action `Deaktiviraj` on an active driver (`docs/DESIGN.md`, "Row actions in lists", decided by the user on 2026-12-15). An `Operator` and a `Viewer` have no item in it, so they see no `Još ▾` button and only `Izmeni` (an `Operator`) or no actions (a `Viewer`). It opens a centred dialog with the required reason.
 - The driver card's top area gains the `Aktivan`/`Neaktivan` pill.
 - After success the row and card update in place: `Neaktivan`, whose deactivation tooltip in the agreed form opens on hover, keyboard focus, and a tap, with the shared reason bubble's rules; `Izmeni` blocked with `Neaktivan vozač se ne može menjati.` in its tap-opened reason bubble; `Deaktiviraj` no longer shown; the pop-up `Vozač {Prezime Ime} je deaktiviran.` When the driver had a vehicle, the vehicle list is marked stale.
 - The `Dodeli vozača` dialog and the `Novo vozilo` panel show `DRIVER_INACTIVE`, stay open, and reload the picker.
@@ -37,7 +37,7 @@ An administrator can deactivate a driver with a required reason, for example whe
 - API (deactivate endpoint, generated types)
 - Application services (deactivation, removal from the vehicle, inactive-driver rules, audit)
 - Persistence (driver, vehicle, audit entries)
-- Frontend (status-action slot on row and card, reason dialog, inactive row and card, state pill on the card, picker reload, pop-up)
+- Frontend (`Još` menu with the status action on row and card, reason dialog, inactive row and card, state pill on the card, picker reload, pop-up)
 
 This is not an implementation checklist.
 
@@ -57,7 +57,7 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for authorization, reason rules, each rejection, the stored data, the two audit entries and both versions, the race, the `409` of an earlier-opened vehicle dialog, both `DRIVER_INACTIVE` messages with their check order, and the assignable list.
-- Frontend tests for the slot by role on a row and a card, the reason dialog, the tooltip and its tap opening, the blocked `Izmeni`, the state pill on the card, the picker reload on `DRIVER_INACTIVE`, and the pop-up.
+- Frontend tests for the `Još` menu and its status action by role on a row and a card, the reason dialog, the tooltip and its tap opening, the blocked `Izmeni`, the state pill on the card, the picker reload on `DRIVER_INACTIVE`, and the pop-up.
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions

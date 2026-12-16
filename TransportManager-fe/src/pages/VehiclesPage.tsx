@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, Plus } from "lucide-react";
+import { ArrowRightLeft, Pencil, Plus } from "lucide-react";
 import { CardList, type RecordCard } from "../components/CardList";
+import { ChangeVehicleStatusDialog } from "../components/ChangeVehicleStatusDialog";
 import { CreateVehicleDialog } from "../components/CreateVehicleDialog";
 import { EditVehicleDialog } from "../components/EditVehicleDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue, ExpiryDate } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
+import { MoreActionsMenu } from "../components/MoreActionsMenu";
 import { StatusPill } from "../components/StatusPill";
 import { getVehicles, vehicleQueryKeys, type Vehicle, type VehicleListParams } from "../api/vehicles";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
@@ -62,26 +64,56 @@ function ConsumptionNorm({ norm }: { norm: number | string | null }) {
   return norm === null ? <EmptyValue /> : <Quantity number={formatConsumptionNorm(norm)} unit="l/100 km" />;
 }
 
+/** What the actions of a vehicle open; absent for a role that can never change vehicles. */
+type VehicleActionHandlers = {
+  onEdit: (vehicle: Vehicle) => void;
+  onChangeStatus: (vehicle: Vehicle) => void;
+};
+
 /**
- * The actions of one vehicle, the same on its table row and its card. The `Još` menu comes with
- * vehicles-and-drivers Slices 07 and 08, the administrator's status action with Slice 10.
+ * The actions of one vehicle, the same on its table row and its card: `Izmeni` and the `Još`
+ * menu. `Dodeli vozača` joins the menu with vehicles-and-drivers Slice 08, and the administrator's
+ * `Deaktiviraj` and `Ponovo aktiviraj` with Slices 10 and 12, as its last items. `idPrefix` keeps a
+ * card's menu id apart from the row's, so a card drawn when the screen narrows never inherits the
+ * open menu of the row it replaces.
  */
-function VehicleActions({ vehicle, onEdit }: { vehicle: Vehicle; onEdit: (vehicle: Vehicle) => void }) {
+function VehicleActions({
+  vehicle,
+  idPrefix,
+  actions,
+}: {
+  vehicle: Vehicle;
+  idPrefix: string;
+  actions: VehicleActionHandlers;
+}) {
   return (
-    <button
-      type="button"
-      className="secondary"
-      aria-label={`Izmeni podatke vozila ${vehicle.plate}`}
-      onClick={() => onEdit(vehicle)}
-    >
-      <Pencil aria-hidden="true" />
-      Izmeni
-    </button>
+    <>
+      <button
+        type="button"
+        className="secondary"
+        aria-label={`Izmeni podatke vozila ${vehicle.plate}`}
+        onClick={() => actions.onEdit(vehicle)}
+      >
+        <Pencil aria-hidden="true" />
+        Izmeni
+      </button>
+      <MoreActionsMenu
+        menuId={`${idPrefix}vehicle-more-actions-${vehicle.id}`}
+        items={[
+          {
+            label: "Promeni status",
+            icon: ArrowRightLeft,
+            blockedReason: null,
+            onSelect: () => actions.onChangeStatus(vehicle),
+          },
+        ]}
+      />
+    </>
   );
 }
 
-/** `onEdit` is absent for a role that can never change vehicles, so the row has no actions cell. */
-function VehicleRow({ vehicle, onEdit }: { vehicle: Vehicle; onEdit?: (vehicle: Vehicle) => void }) {
+/** `actions` is absent for a role that can never change vehicles, so the row has no actions cell. */
+function VehicleRow({ vehicle, actions }: { vehicle: Vehicle; actions?: VehicleActionHandlers }) {
   return (
     <tr className={vehicle.isActive ? undefined : "users-table__row--inactive"}>
       <td className="vehicle-plate">{vehicle.plate}</td>
@@ -96,9 +128,9 @@ function VehicleRow({ vehicle, onEdit }: { vehicle: Vehicle; onEdit?: (vehicle: 
         </div>
       </td>
       <td><StatusPill isActive={vehicle.isActive} labels={vehicleStateLabels} /></td>
-      {onEdit && (
+      {actions && (
         <td className="data-table__actions">
-          <VehicleActions vehicle={vehicle} onEdit={onEdit} />
+          <VehicleActions vehicle={vehicle} idPrefix="" actions={actions} />
         </td>
       )}
     </tr>
@@ -111,7 +143,7 @@ function VehicleRow({ vehicle, onEdit }: { vehicle: Vehicle; onEdit?: (vehicle: 
  * vehicles-and-drivers Slice 10, once inactive vehicles can exist. A role that can never change
  * vehicles gets no actions.
  */
-function vehicleCard(vehicle: Vehicle, onEdit?: (vehicle: Vehicle) => void): RecordCard {
+function vehicleCard(vehicle: Vehicle, actions?: VehicleActionHandlers): RecordCard {
   return {
     heading: vehicle.plate,
     middle: (
@@ -132,7 +164,7 @@ function vehicleCard(vehicle: Vehicle, onEdit?: (vehicle: Vehicle) => void): Rec
         </dl>
       </>
     ),
-    actions: onEdit ? <VehicleActions vehicle={vehicle} onEdit={onEdit} /> : undefined,
+    actions: actions ? <VehicleActions vehicle={vehicle} idPrefix="card-" actions={actions} /> : undefined,
   };
 }
 
@@ -149,10 +181,13 @@ export function VehiclesPage() {
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
+  const [changingStatus, setChangingStatus] = useState<Vehicle | null>(null);
   // A Viewer never changes vehicles, so the buttons and the actions column are hidden rather than disabled.
   const role = useAuth().session?.role;
   const canChangeVehicles = role === "Operator" || role === "Administrator";
-  const onEdit = canChangeVehicles ? setEditing : undefined;
+  const actions: VehicleActionHandlers | undefined = canChangeVehicles
+    ? { onEdit: setEditing, onChangeStatus: setChangingStatus }
+    : undefined;
   const narrow = useNarrowLayout();
   const params: VehicleListParams = { page };
   const vehicles = useQuery({
@@ -179,6 +214,13 @@ export function VehiclesPage() {
         {editing !== null && (
           <EditVehicleDialog key={editing.id} vehicle={editing} onClose={() => setEditing(null)} />
         )}
+        {changingStatus !== null && (
+          <ChangeVehicleStatusDialog
+            key={changingStatus.id}
+            vehicle={changingStatus}
+            onClose={() => setChangingStatus(null)}
+          />
+        )}
         <div className="list-panel">
           <div className="list-panel__body">
             {vehicles.isPending && <p className="list-panel__status">Učitavanje vozila...</p>}
@@ -188,7 +230,7 @@ export function VehiclesPage() {
                 {list.items.length === 0 ? (
                   <EmptyState text="Nema vozila za prikaz." />
                 ) : narrow ? (
-                  <CardList items={list.items} getKey={(vehicle) => String(vehicle.id)} renderCard={(vehicle) => vehicleCard(vehicle, onEdit)} />
+                  <CardList items={list.items} getKey={(vehicle) => String(vehicle.id)} renderCard={(vehicle) => vehicleCard(vehicle, actions)} />
                 ) : (
                   <div className="table-scroll">
                     <table className="data-table">
@@ -206,7 +248,7 @@ export function VehiclesPage() {
                       </thead>
                       <tbody>
                         {list.items.map((vehicle) => (
-                          <VehicleRow key={vehicle.id} vehicle={vehicle} onEdit={onEdit} />
+                          <VehicleRow key={vehicle.id} vehicle={vehicle} actions={actions} />
                         ))}
                       </tbody>
                     </table>

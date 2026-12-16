@@ -13,7 +13,7 @@ An administrator can deactivate a vehicle with a required reason, for example wh
 - A plate held by an inactive vehicle stays taken for create and edit.
 
 **Frontend.**
-- For an `Administrator`, the status-action slot on the row and on the card shows `Deaktiviraj` on an active vehicle, between `Izmeni` and `Još ▾`; it is hidden for an `Operator` and a `Viewer`. It opens a centred dialog with the required reason field.
+- For an `Administrator`, the `Još` menu on the row and on the card gains the status action `Deaktiviraj` on an active vehicle, as its last item after `Promeni status` and `Dodeli vozača`, so the row still shows only `Izmeni` and `Još ▾` (`docs/DESIGN.md`, "Row actions in lists", decided by the user on 2026-12-15); the item is hidden for an `Operator` and a `Viewer`. It opens a centred dialog with the required reason field.
 - The vehicle card's top area gains the `Aktivno`/`Neaktivno` pill.
 - After success the row and card update in place:
   - the `Neaktivno` label, whose deactivation tooltip `Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato 15.11.2026.` opens on hover, keyboard focus, and a tap, with the shared reason bubble's rules;
@@ -42,7 +42,7 @@ An administrator can deactivate a vehicle with a required reason, for example wh
 - API (deactivate endpoint, generated types)
 - Application services (deactivation, inactive-state rule on three actions, audit)
 - Persistence (vehicle, audit entry)
-- Frontend (status-action slot on row and card, reason dialog, inactive row and card state, state pill on the card, pop-up)
+- Frontend (status action in the `Još` menu on row and card, reason dialog, inactive row and card state, state pill on the card, pop-up)
 
 This is not an implementation checklist.
 
@@ -64,14 +64,14 @@ This is not an implementation checklist.
 ## Verification
 
 - Integration tests for authorization, reason rules, each rejection, the stored data and audit entry with and without a driver, the race, `VEHICLE_INACTIVE` on the three actions with its check order, the `409` of earlier-opened dialogs, and the plate of an inactive vehicle.
-- Frontend tests for the slot by role on a row and a card, the reason dialog, the tooltip text and its tap opening, the blocked `Izmeni`, the greyed `Još` items with their visible reason, the state pill on the card, and the pop-up.
+- Frontend tests for the status action in the `Još` menu by role on a row and a card, the reason dialog, the tooltip text and its tap opening, the blocked `Izmeni`, the greyed `Još` items with their visible reason, the state pill on the card, and the pop-up.
 - A check that the deactivated row and card grey out every value, including the plate, the make, the numbers, and the dates, which Slice 04 shows in their own text colours (noted in the Slice 04 implementation and review).
 - Run `npm run generate:api`, the backend and frontend builds, the backend and frontend tests, `dotnet format --verify-no-changes`, and `npm run lint`.
 
 ## Source decisions
 
 - `docs/DESIGN.md` — "Lifecycle, audit, and concurrent changes": administrator only, required reason, stored deactivation data, no version, read-only inactive record, automatic driver removal, `Aktivno`/`Neaktivno` wording
-- `docs/DESIGN.md` — "Vehicle and driver pages and permissions" (status-action slot, hidden for Operator)
+- `docs/DESIGN.md` — "Vehicle and driver pages and permissions" (status-action slot, hidden for Operator); "Application look and navigation": "Row actions in lists" (the status action is the last item of the `Još` menu)
 - `docs/DESIGN.md` — "Vehicle and driver error codes"; "Vehicle and driver audit entries" (`VehicleDeactivated`)
 - `docs/DESIGN.md` — "Vehicle and driver planning decisions" (button explanation, cross-list staleness)
 - `docs/DESIGN.md` — "Application look and navigation": "Row actions in lists" (vehicle rows, blocked items, tap-opened bubbles, inactive-label tooltip), "Centred dialogs", "Success pop-ups"

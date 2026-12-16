@@ -7,6 +7,7 @@ export type ExpiryWarning = components["schemas"]["ExpiryWarning"];
 export type VehicleListParams = NonNullable<paths["/api/vehicles"]["get"]["parameters"]["query"]>;
 export type CreateVehicleRequest = components["schemas"]["CreateVehicleRequestDto"];
 export type UpdateVehicleRequest = components["schemas"]["UpdateVehicleRequestDto"];
+export type ChangeVehicleStatusRequest = components["schemas"]["ChangeVehicleStatusRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 /** Query keys of vehicle server state; `all` prefixes every vehicle query, `list` every page. */
@@ -46,6 +47,20 @@ export async function createVehicle(request: CreateVehicleRequest): Promise<Vehi
 export async function updateVehicle(id: number, request: UpdateVehicleRequest): Promise<Vehicle> {
   const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
   const response = await api.put<Vehicle>(`/vehicles/${id}`, request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
+ * Sets a vehicle's operational status when `version` is still current, and returns the vehicle with
+ * its new version (the same version when the status was already the chosen one).
+ */
+export async function changeVehicleStatus(id: number, request: ChangeVehicleStatusRequest): Promise<Vehicle> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.put<Vehicle>(`/vehicles/${id}/status`, request, {
     headers: {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },

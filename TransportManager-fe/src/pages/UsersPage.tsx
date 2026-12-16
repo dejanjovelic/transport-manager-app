@@ -238,7 +238,8 @@ type UserActionHandlers = {
 };
 
 /**
- * The actions of one account, the same on its table row and its card. `idPrefix` keeps the ids of
+ * The actions of one account, the same on its table row and its card: `Izmeni` and the `Još` menu,
+ * which also holds the status action. `idPrefix` keeps the ids of
  * a card's menu and reason bubbles apart from the row's, so a card drawn when the screen narrows
  * never inherits the open menu or bubble of the row it replaces.
  */
@@ -276,34 +277,27 @@ function UserActions({
         <Pencil aria-hidden="true" />
         Izmeni
       </RuleBlockedButton>
-      {/* One place for the status action: an active account can be deactivated, a deactivated one reactivated. */}
-      {user.isActive ? (
-        <RuleBlockedButton
-          className="secondary"
-          blockedReason={isOwn ? ownDeactivateExplanation : null}
-          reasonId={`${idPrefix}deactivate-disabled-${user.id}`}
-          onClick={() => onDeactivate(user)}
-        >
-          <UserMinus aria-hidden="true" />
-          Deaktiviraj
-        </RuleBlockedButton>
-      ) : (
-        <RuleBlockedButton
-          className="secondary"
-          blockedReason={limitReached ? reactivateLimitExplanation : null}
-          reasonId={`${idPrefix}reactivate-disabled-${user.id}`}
-          onClick={() => onReactivate(user)}
-        >
-          <UserCheck aria-hidden="true" />
-          Ponovo aktiviraj
-        </RuleBlockedButton>
-      )}
       <MoreActionsMenu
         menuId={`${idPrefix}more-actions-${user.id}`}
         items={[
           { label: "Promeni ulogu", icon: Shield, blockedReason: roleExplanation, onSelect: () => onChangeRole(user.id) },
           { label: "Resetuj lozinku", icon: KeyRound, blockedReason: resetExplanation, onSelect: () => onResetPassword(user) },
           { label: "Otključaj", icon: LockOpen, blockedReason: unlockExplanation, onSelect: () => onUnlock(user) },
+          // One place for the status action, last in the menu (docs/DESIGN.md, "Row actions in
+          // lists"): an active account can be deactivated, a deactivated one reactivated.
+          user.isActive
+            ? {
+                label: "Deaktiviraj",
+                icon: UserMinus,
+                blockedReason: isOwn ? ownDeactivateExplanation : null,
+                onSelect: () => onDeactivate(user),
+              }
+            : {
+                label: "Ponovo aktiviraj",
+                icon: UserCheck,
+                blockedReason: limitReached ? reactivateLimitExplanation : null,
+                onSelect: () => onReactivate(user),
+              },
         ]}
       />
     </>

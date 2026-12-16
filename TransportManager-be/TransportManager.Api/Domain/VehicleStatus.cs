@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace TransportManager.Api.Domain;
 
 /// <summary>
@@ -22,4 +24,16 @@ public static class VehicleStatusCodes
 
     /// <summary>Every code the production seed guarantees, in seeding order.</summary>
     public static IReadOnlyList<string> All { get; } = [Available, InService, OnTrip];
+
+    /// <summary>
+    /// The code that <paramref name="value"/> names, trimmed and in any letter case, as the role
+    /// in a role change (decided by the user on 2026-12-15, vehicles-and-drivers Slice 07).
+    /// </summary>
+    public static bool TryGetCode(string? value, [NotNullWhen(true)] out string? code)
+    {
+        var trimmed = value?.Trim();
+        code = All.FirstOrDefault(candidate =>
+            string.Equals(candidate, trimmed, StringComparison.OrdinalIgnoreCase));
+        return code is not null;
+    }
 }

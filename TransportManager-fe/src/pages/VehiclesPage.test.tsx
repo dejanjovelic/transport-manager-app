@@ -129,7 +129,7 @@ describe("vehicle list page", () => {
     expect(within(table).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it.each(["Operator", "Administrator"])("shows the row-actions column with Izmeni to an %s", async (role) => {
+  it.each(["Operator", "Administrator"])("shows the row-actions column with Izmeni and Još to an %s", async (role) => {
     start("/vozila", { role });
 
     const table = await screen.findByRole("table");
@@ -138,11 +138,18 @@ describe("vehicle list page", () => {
     expect(headers[7]).toBe("Radnje");
     const cells = within(within(table).getAllByRole("row")[1]).getAllByRole("cell");
     expect(cells).toHaveLength(8);
-    expect(within(cells[7]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni"]);
+    expect(within(cells[7]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni", "Još"]);
     // The visible label is short; the accessible name is the full action with the plate.
-    const edit = within(cells[7]).getByRole("button");
+    const edit = within(cells[7]).getAllByRole("button")[0];
     expect(edit).toHaveAccessibleName(`Izmeni podatke vozila ${cells[0].textContent}`);
     expect(edit.querySelector("svg.lucide-pencil")).toHaveAttribute("aria-hidden", "true");
+
+    // The Još menu holds Promeni status, allowed.
+    await userEvent.click(within(cells[7]).getByRole("button", { name: "Još" }));
+    const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Promeni status"]);
+    expect(items[0]).not.toHaveAttribute("aria-disabled");
+    expect(items[0].querySelector("svg.lucide-arrow-right-left")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("shows the columns with the status pills, the estimate label, the norm, the deadlines with their badges, and the state", async () => {
@@ -306,7 +313,7 @@ describe("vehicle list page", () => {
       }
     });
 
-    it.each(["Operator", "Administrator"])("shows Izmeni at the bottom of each card to an %s", async (role) => {
+    it.each(["Operator", "Administrator"])("shows Izmeni and Još at the bottom of each card to an %s", async (role) => {
       start("/vozila", { role, vehicles: () => ({ status: 200, data: list(sample) }) });
 
       await screen.findByRole("heading", { name: "BG 253-KL" });
@@ -315,10 +322,15 @@ describe("vehicle list page", () => {
       for (const card of cards) {
         const actions = card.querySelector<HTMLElement>(".record-card__actions");
         expect(actions).not.toBeNull();
-        expect(within(actions!).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni"]);
+        expect(within(actions!).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni", "Još"]);
         const plate = within(card).getByRole("heading").textContent;
-        expect(within(actions!).getByRole("button")).toHaveAccessibleName(`Izmeni podatke vozila ${plate}`);
+        expect(within(actions!).getAllByRole("button")[0]).toHaveAccessibleName(`Izmeni podatke vozila ${plate}`);
       }
+
+      await userEvent.click(within(cards[1]).getByRole("button", { name: "Još" }));
+      expect(within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+        "Promeni status",
+      ]);
     });
   });
 });

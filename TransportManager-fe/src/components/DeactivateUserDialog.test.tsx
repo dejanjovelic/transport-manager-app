@@ -6,7 +6,7 @@ import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
-import { getUserRow } from "../test/userRows";
+import { chooseRowMenuItem, getUserRow, openRowMenuItem } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
   rememberedOutcomeHint,
@@ -84,7 +84,7 @@ async function start({ saves = [] }: { saves?: Reply[] }) {
 const markoRow = () => getUserRow("marko");
 
 async function openDialog() {
-  await userEvent.click(within(markoRow()).getByRole("button", { name: "Deaktiviraj" }));
+  await chooseRowMenuItem(markoRow(), "Deaktiviraj");
   return screen.getByRole("dialog", { name: dialogName });
 }
 
@@ -152,10 +152,10 @@ describe("deactivate user dialog", { timeout: 20_000 }, () => {
     expect(shownActiveAccountCount()).toBe("1 / 6");
     expect(server.calls("get", "/users")).toBe(listReads);
     expect(queryClient.getQueryData(["users", "detail", "id-marko"])).toEqual(deactivatedAccount());
-    // The row's edit action is blocked at once, and the status action becomes the reactivation.
-    expect(within(markoRow()).queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
-    expect(within(markoRow()).getByRole("button", { name: "Ponovo aktiviraj" })).not.toHaveAttribute("aria-disabled");
+    // The row's edit action is blocked at once, and the status action in the menu becomes the reactivation.
     expect(within(markoRow()).getByRole("button", { name: "Izmeni podatke korisnika marko" })).toHaveAttribute("aria-disabled", "true");
+    expect(await openRowMenuItem(markoRow(), "Ponovo aktiviraj")).not.toHaveAttribute("aria-disabled");
+    expect(within(markoRow()).queryByRole("menuitem", { name: "Deaktiviraj" })).not.toBeInTheDocument();
   });
 
   it.each([

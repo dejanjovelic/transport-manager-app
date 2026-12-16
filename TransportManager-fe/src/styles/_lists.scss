@@ -264,9 +264,11 @@
   width: 100%;
   border-collapse: collapse;
 
+  // 12 px at the sides (16 px until 2026-12-15), so every list fits a 1536 px window with the side
+  // menu open (docs/DESIGN.md, "Table cell padding").
   th,
   td {
-    padding: 12px 16px;
+    padding: 12px;
     border-bottom: 1px solid $c-border;
     text-align: left;
     vertical-align: middle;

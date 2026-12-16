@@ -6,7 +6,7 @@ import { api } from "../api/api";
 import type { User, UserList, UserListItem } from "../api/users";
 import { expectDialogIcon } from "../test/dialogIcon";
 import { renderApp } from "../test/renderApp";
-import { getUserRow } from "../test/userRows";
+import { chooseRowMenuItem, getUserRow, openRowMenuItem } from "../test/userRows";
 import { createSessionServer, reply, type Reply } from "../test/sessionTestServer";
 import {
   rememberedOutcomeHint,
@@ -93,7 +93,7 @@ async function start({ saves = [], activeAccountCount = 1 }: { saves?: Reply[]; 
 const jovanRow = () => getUserRow("jovan");
 
 async function openDialog() {
-  await userEvent.click(within(jovanRow()).getByRole("button", { name: "Ponovo aktiviraj" }));
+  await chooseRowMenuItem(jovanRow(), "Ponovo aktiviraj");
   return screen.getByRole("dialog", { name: dialogName });
 }
 
@@ -170,9 +170,9 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
     expect(server.calls("get", "/users")).toBe(listReads);
     // The one-time dialog was the confirmation; no pop-up follows.
     expectNoPopUp();
-    // The status action of the now active row is the deactivation again.
-    expect(within(jovanRow()).queryByRole("button", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
-    expect(within(jovanRow()).getByRole("button", { name: "Deaktiviraj" })).toBeInTheDocument();
+    // The status action in the menu of the now active row is the deactivation again.
+    expect(await openRowMenuItem(jovanRow(), "Deaktiviraj")).toBeInTheDocument();
+    expect(within(jovanRow()).queryByRole("menuitem", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
   });
 
   it("blocks the reactivation of the other deactivated accounts at once when the success reaches six", async () => {
@@ -191,9 +191,9 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
     api.defaults.adapter = server.adapter;
     renderApp("/korisnici");
     await findActiveAccountCount(5, { timeout: 10_000 });
-    const milanReactivate = () =>
-      within(getUserRow("milan")).getByRole("button", { name: "Ponovo aktiviraj" });
-    expect(milanReactivate()).not.toHaveAttribute("aria-disabled");
+    const milanReactivate = () => openRowMenuItem(getUserRow("milan"), "Ponovo aktiviraj");
+    expect(await milanReactivate()).not.toHaveAttribute("aria-disabled");
+    await userEvent.keyboard("{Escape}");
 
     const dialog = await openDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "Aktiviraj" }));
@@ -201,9 +201,11 @@ describe("reactivate user dialog", { timeout: 20_000 }, () => {
     await userEvent.click(within(passwordDialog).getByRole("button", { name: "Lozinka je kopirana, zatvori" }));
 
     expect(shownActiveAccountCount()).toBe("6 / 6");
-    expect(milanReactivate()).toHaveAttribute("aria-disabled", "true");
-    expect(milanReactivate()).toHaveAccessibleDescription(limitExplanation);
     expect(screen.getByRole("button", { name: "Novi korisnik" })).toHaveAttribute("aria-disabled", "true");
+    // In the menu, the blocked item keeps its reason as visible text linked to it.
+    const blocked = await milanReactivate();
+    expect(blocked).toHaveAttribute("aria-disabled", "true");
+    expect(blocked).toHaveAccessibleDescription(limitExplanation);
   });
 
   it.each([

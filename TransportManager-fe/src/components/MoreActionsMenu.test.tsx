@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MoreActionsMenu, type MoreActionsMenuItem } from "./MoreActionsMenu";
 import { RuleBlockedButton } from "./RuleBlockedButton";
+import { setOpenPopup } from "../utils/openPopup";
 
 const blockedReason = "Radnja nije dozvoljena.";
 
@@ -331,6 +332,144 @@ describe("more-actions menu", () => {
     fireEvent(window, new Event("resize"));
     expect(openMenu()).not.toBeInTheDocument();
     rect.mockRestore();
+  });
+
+  describe("returns focus to Još when it closes while focus is inside it", () => {
+    function mockButtonTop(button: HTMLElement) {
+      const position = { top: 100 };
+      vi.spyOn(button, "getBoundingClientRect").mockImplementation(() => ({
+        left: 300,
+        top: position.top,
+        width: 60,
+        height: 34,
+        right: 360,
+        bottom: position.top + 34,
+        x: 300,
+        y: position.top,
+        toJSON: () => ({}),
+      }));
+      return position;
+    }
+
+    it("on a scroll that moves Još", async () => {
+      const { buttonA } = renderMenus();
+      const position = mockButtonTop(buttonA);
+      await userEvent.click(buttonA);
+      expect(menuItem("Prva")).toHaveFocus();
+
+      position.top = 80;
+      fireEvent.scroll(document);
+
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(buttonA).toHaveFocus();
+    });
+
+    it("on a window resize", async () => {
+      const { buttonA } = renderMenus();
+      await userEvent.keyboard("{Tab}{Tab}{Enter}");
+      expect(menuItem("Prva")).toHaveFocus();
+
+      fireEvent(window, new Event("resize"));
+
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(buttonA).toHaveFocus();
+    });
+
+    it("on a reason bubble opening under the mouse", async () => {
+      const { buttonA } = renderMenus();
+      const blockedButton = screen.getByRole("button", { name: "Blokirano" });
+      await userEvent.click(buttonA);
+      expect(menuItem("Prva")).toHaveFocus();
+
+      await userEvent.hover(blockedButton);
+
+      expect(document.getElementById("row-reason")).toBeVisible();
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(buttonA).toHaveFocus();
+    });
+
+    it("on another menu or bubble taking the open slot", async () => {
+      const { buttonA, buttonB } = renderMenus();
+      await userEvent.click(buttonA);
+
+      // As when a bubble opens from a key press elsewhere while focus stays in this menu.
+      act(() => setOpenPopup("row-reason"));
+
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(buttonA).toHaveFocus();
+      expect(buttonB).not.toHaveFocus();
+    });
+
+    it("on a press on a spot of the page that takes no focus, by mouse and by touch", async () => {
+      const { buttonA } = renderMenus();
+      await userEvent.click(buttonA);
+
+      await userEvent.click(screen.getByText("Prazno mesto"));
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(buttonA).toHaveFocus();
+
+      await userEvent.click(buttonA);
+      await tap(screen.getByText("Prazno mesto"));
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(buttonA).toHaveFocus();
+
+      // A press that does not move focus at all (for example on a scroll bar).
+      await userEvent.click(buttonA);
+      fireEvent.pointerDown(screen.getByText("Prazno mesto"));
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(buttonA).toHaveFocus();
+    });
+
+    // Browsers can close the menu before the press moves focus: Još then gets focus first, and the
+    // press on a spot that takes no focus blurs it. Još takes focus back until the press ends.
+    it("also when the press blurs Još after the menu has closed", async () => {
+      const { buttonA } = renderMenus();
+      const empty = screen.getByText("Prazno mesto");
+      await userEvent.click(buttonA);
+
+      act(() => {
+        fireEvent.pointerDown(empty);
+      });
+      expect(buttonA).toHaveFocus();
+      act(() => buttonA.blur());
+      expect(buttonA).toHaveFocus();
+
+      fireEvent.click(empty);
+      act(() => buttonA.blur());
+      expect(buttonA).not.toHaveFocus();
+    });
+
+    it("but a press on another control takes focus there and reaches it", async () => {
+      const { buttonA, after } = renderMenus();
+      await userEvent.click(buttonA);
+
+      await userEvent.click(screen.getByRole("button", { name: "Posle" }));
+
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Posle" })).toHaveFocus();
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it("but not when focus was not inside it", async () => {
+      const { buttonA } = renderMenus();
+      await userEvent.click(buttonA);
+      // Focus left without closing the menu, for example through a script.
+      act(() => screen.getByRole("button", { name: "Posle" }).focus());
+      expect(openMenu()).not.toBeInTheDocument();
+
+      expect(screen.getByRole("button", { name: "Posle" })).toHaveFocus();
+    });
+
+    it("and Tab still moves on to the control after Još", async () => {
+      const { buttonA } = renderMenus();
+      await userEvent.click(buttonA);
+
+      await userEvent.tab();
+
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(buttonA).not.toHaveFocus();
+      expect(screen.getByRole("button", { name: "Posle" })).toHaveFocus();
+    });
   });
 
   it("opens upward near the window's bottom, placed before its first item is focused without scrolling", async () => {

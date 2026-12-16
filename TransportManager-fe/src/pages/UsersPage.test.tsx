@@ -207,16 +207,15 @@ describe("user list page", () => {
     expect(initials).toHaveAttribute("aria-hidden", "true");
     expect(getUserRow("administrator")).toHaveAccessibleName(/^Petar Petrović administrator Administrator Aktivan /);
 
-    // Each row shows Izmeni, the status action, and Još; the session's own row
-    // (administrator) also explains why it cannot be deactivated here.
+    // Each row shows only Izmeni and Još.
     const actions = (username: string) => within(getUserRow(username)).getAllByRole("cell")[4].textContent;
-    expect(actions("administrator")).toBe("IzmeniDeaktivirajVaš nalog može da deaktivira drugi administrator.Još");
-    for (const username of ["operater", "posmatrac", "bezuloge"]) {
-      expect(actions(username)).toBe("IzmeniDeaktivirajJoš");
+    for (const username of ["administrator", "operater", "posmatrac", "bezuloge"]) {
+      expect(actions(username)).toBe("IzmeniJoš");
     }
-    // The other actions are in the Još menu. The own row explains why its role cannot be changed,
-    // why its password cannot be reset, and why it cannot be unlocked. An account that is not
-    // locked explains why the unlock is blocked; a locked one does not.
+    // The other actions are in the Još menu, with the status action last. The own row explains why
+    // its role cannot be changed, why its password cannot be reset, why it cannot be unlocked, and
+    // why it cannot be deactivated. An account that is not locked explains why the unlock is
+    // blocked; a locked one does not.
     const menuText = async (username: string) => {
       await userEvent.click(within(getUserRow(username)).getByRole("button", { name: "Još" }));
       const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
@@ -228,10 +227,16 @@ describe("user list page", () => {
       "Resetuj lozinkuLozinku vašeg naloga može da resetuje drugi administrator. "
         + "Svoju lozinku menjate preko veze Promeni lozinku.",
       "OtključajVaš nalog može da otključa drugi administrator.",
+      "DeaktivirajVaš nalog može da deaktivira drugi administrator.",
     ]);
-    expect(await menuText("operater")).toEqual(["Promeni ulogu", "Resetuj lozinku", "Otključaj"]);
+    expect(await menuText("operater")).toEqual(["Promeni ulogu", "Resetuj lozinku", "Otključaj", "Deaktiviraj"]);
     for (const username of ["posmatrac", "bezuloge"]) {
-      expect(await menuText(username)).toEqual(["Promeni ulogu", "Resetuj lozinku", "OtključajNalog nije zaključan."]);
+      expect(await menuText(username)).toEqual([
+        "Promeni ulogu",
+        "Resetuj lozinku",
+        "OtključajNalog nije zaključan.",
+        "Deaktiviraj",
+      ]);
     }
   });
 
@@ -1073,62 +1078,24 @@ describe("deactivate action on the user list", () => {
   });
 
   const rowActions = (username: string) => within(getUserRow(username));
-  const deactivateButton = (username: string) => rowActions(username).getByRole("button", { name: "Deaktiviraj" });
+  const deactivateItem = (username: string) => openRowMenuItem(getUserRow(username), "Deaktiviraj");
 
-  it("can be reached with Tab when blocked, and Escape hides its tooltip until focus moves away", async () => {
+  it("is the last item of the Još menu, not a row button, and the keyboard reaches it also when blocked", async () => {
     start("/korisnici", {
       users: () => ({ status: 200, data: list([row({ username: "administrator", role: "Administrator" })]) }),
     });
 
     await screen.findByRole("table");
-    const ownRow = within(getUserRow("administrator"));
-    ownRow.getByRole("button", { name: "Izmeni podatke korisnika administrator" }).focus();
-    await userEvent.tab();
-    const button = deactivateButton("administrator");
-    expect(button).toHaveFocus();
-    const bubble = screen.getByRole("tooltip");
-    expect(bubble).toHaveTextContent(ownText);
+    expect(rowActions("administrator").queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
+    rowActions("administrator").getByRole("button", { name: "Još" }).focus();
+    // Up on Još opens the menu on its last item.
+    await userEvent.keyboard("{ArrowUp}");
 
-    await userEvent.keyboard("{Escape}");
-    expect(button).toHaveFocus();
-    expect(bubble).not.toBeVisible();
-    expect(button).toHaveAccessibleDescription(ownText);
-
-    await userEvent.tab({ shift: true });
-    await userEvent.tab();
-    expect(button).toHaveFocus();
-    expect(bubble).toBeVisible();
-  });
-
-  it("opens a blocked button's reason on a tap, one bubble at a time, without running the action", async () => {
-    const { server } = start("/korisnici", {
-      users: () => ({
-        status: 200,
-        data: list(
-          [row({ username: "administrator", role: "Administrator" }), row({ username: "bivsi", isActive: false })],
-          { activeAccountCount: 1 },
-        ),
-      }),
-    });
-
-    await screen.findByRole("table");
-    const ownDeactivate = deactivateButton("administrator");
-    const inactiveEdit = within(getUserRow("bivsi")).getByRole("button", { name: "Izmeni podatke korisnika bivsi" });
-    const bubbleOf = (button: HTMLElement) => document.getElementById(button.getAttribute("aria-describedby")!)!;
-    const tap = (target: Element) => userEvent.pointer({ keys: "[TouchA]", target });
-
-    await tap(ownDeactivate);
-    expect(bubbleOf(ownDeactivate)).toBeVisible();
-    expect(bubbleOf(ownDeactivate)).toHaveTextContent(ownText);
-
-    await tap(inactiveEdit);
-    expect(bubbleOf(inactiveEdit)).toBeVisible();
-    expect(bubbleOf(ownDeactivate)).not.toBeVisible();
-
-    await tap(inactiveEdit);
-    expect(bubbleOf(inactiveEdit)).not.toBeVisible();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(server.calls("get", "/users/id-bivsi")).toBe(0);
+    const item = screen.getByRole("menuitem", { name: "Deaktiviraj" });
+    expect(item).toHaveFocus();
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAccessibleDescription(ownText);
+    expect(item.querySelector("svg.lucide-user-minus")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("is enabled without an explanation for another active account of any role", async () => {
@@ -1146,9 +1113,10 @@ describe("deactivate action on the user list", () => {
 
     await screen.findByRole("table");
     for (const username of ["drugi", "marko", "bezuloge"]) {
-      expect(deactivateButton(username)).toBeEnabled();
-      expect(deactivateButton(username)).not.toHaveAttribute("aria-disabled");
-      expect(deactivateButton(username)).not.toHaveAccessibleDescription();
+      const item = await deactivateItem(username);
+      expect(item).not.toHaveAttribute("aria-disabled");
+      expect(item).not.toHaveAccessibleDescription();
+      await closeMenu();
     }
   });
 
@@ -1165,8 +1133,9 @@ describe("deactivate action on the user list", () => {
     });
 
     await screen.findByRole("table");
-    await expectBlockedByRule(deactivateButton("administrator"), ownText);
-    expect(deactivateButton("petar2")).toBeEnabled();
+    await expectBlockedMenuItem("administrator", "Deaktiviraj", ownText);
+    await closeMenu();
+    expect(await deactivateItem("petar2")).not.toHaveAttribute("aria-disabled");
     expect(server.calls("post", "/users/id-administrator/deactivate")).toBe(0);
   });
 
@@ -1182,15 +1151,16 @@ describe("deactivate action on the user list", () => {
 
     await screen.findByRole("table");
     // The reactivation takes the deactivation's place on a deactivated row (user decision, Slice 08).
-    expect(rowActions("bivsi").queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
-    expect(rowActions("bivsi").getByRole("button", { name: "Ponovo aktiviraj" })).toBeInTheDocument();
+    expect(await openRowMenuItem(getUserRow("bivsi"), "Ponovo aktiviraj")).toBeInTheDocument();
+    expect(rowActions("bivsi").queryByRole("menuitem", { name: "Deaktiviraj" })).not.toBeInTheDocument();
+    await closeMenu();
     await expectBlockedByRule(rowActions("bivsi").getByRole("button", { name: "Izmeni podatke korisnika bivsi" }), inactiveEditText);
     await expectBlockedMenuItem("bivsi", "Promeni ulogu", inactiveEditText);
     expect(server.calls("post", "/users/id-bivsi/deactivate")).toBe(0);
     expect(server.calls("get", "/users/id-bivsi")).toBe(0);
   });
 
-  it("opens the confirmation for the row's account", async () => {
+  it("opens the confirmation for the row's account, and closing it returns focus to Još", async () => {
     start("/korisnici", {
       users: () => ({
         status: 200,
@@ -1199,11 +1169,13 @@ describe("deactivate action on the user list", () => {
     });
 
     await screen.findByRole("table");
-    await userEvent.click(deactivateButton("marko"));
+    await chooseRowMenuItem(getUserRow("marko"), "Deaktiviraj");
 
     const dialog = screen.getByRole("dialog", { name: "Deaktivacija korisnika" });
     expect(within(dialog).getByText("marko", { selector: "strong" })).toBeInTheDocument();
     expect(dialog).toHaveTextContent("(Marko Marković)");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Otkaži" }));
+    expect(rowActions("marko").getByRole("button", { name: "Još" })).toHaveFocus();
   });
 });
 
@@ -1217,7 +1189,7 @@ describe("reactivate action on the user list", () => {
   });
 
   const rowActions = (username: string) => within(getUserRow(username));
-  const reactivateButton = (username: string) => rowActions(username).getByRole("button", { name: "Ponovo aktiviraj" });
+  const reactivateItem = (username: string) => openRowMenuItem(getUserRow(username), "Ponovo aktiviraj");
 
   function startWithCount(activeAccountCount: number) {
     return start("/korisnici", {
@@ -1235,31 +1207,36 @@ describe("reactivate action on the user list", () => {
     });
   }
 
-  it("is shown only on deactivated accounts, where active accounts have the deactivate action", async () => {
+  it("is the last menu item only on deactivated accounts, where active accounts have the deactivate item", async () => {
     startWithCount(2);
 
     await screen.findByRole("table");
     for (const username of ["administrator", "aktivan"]) {
-      expect(rowActions(username).queryByRole("button", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
-      expect(rowActions(username).getByRole("button", { name: "Deaktiviraj" })).toBeInTheDocument();
+      expect(await openRowMenuItem(getUserRow(username), "Deaktiviraj")).toBeInTheDocument();
+      expect(rowActions(username).queryByRole("menuitem", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
+      await closeMenu();
     }
-    expect(rowActions("bivsi").queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
+    expect(rowActions("bivsi").queryByRole("button", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
+    const item = await reactivateItem("bivsi");
+    expect(within(rowActions("bivsi").getByRole("menu")).getAllByRole("menuitem").at(-1)).toBe(item);
+    expect(item.querySelector("svg.lucide-user-check")).toHaveAttribute("aria-hidden", "true");
+    expect(rowActions("bivsi").queryByRole("menuitem", { name: "Deaktiviraj" })).not.toBeInTheDocument();
   });
 
   it.each([0, 1, 5])("is enabled without an explanation at %i active accounts", async (count) => {
     startWithCount(count);
 
     await screen.findByRole("table");
-    expect(reactivateButton("bivsi")).toBeEnabled();
-    expect(reactivateButton("bivsi")).not.toHaveAttribute("aria-disabled");
-    expect(reactivateButton("bivsi")).not.toHaveAccessibleDescription();
+    const item = await reactivateItem("bivsi");
+    expect(item).not.toHaveAttribute("aria-disabled");
+    expect(item).not.toHaveAccessibleDescription();
   });
 
   it.each([6, 7])("is blocked, not hidden, with the limit explanation at %i active accounts", async (count) => {
     const { server } = startWithCount(count);
 
     await screen.findByRole("table");
-    await expectBlockedByRule(reactivateButton("bivsi"), limitText);
+    await expectBlockedMenuItem("bivsi", "Ponovo aktiviraj", limitText);
     expect(server.calls("post", "/users/id-bivsi/reactivate")).toBe(0);
   });
 
@@ -1275,7 +1252,7 @@ describe("reactivate action on the user list", () => {
     });
 
     await screen.findByRole("table");
-    await userEvent.click(reactivateButton("bivsi"));
+    await chooseRowMenuItem(getUserRow("bivsi"), "Ponovo aktiviraj");
 
     const dialog = screen.getByRole("dialog", { name: "Ponovna aktivacija korisnika" });
     expect(within(dialog).getByText("bivsi", { selector: "strong" })).toBeInTheDocument();
@@ -1471,7 +1448,7 @@ describe("more-actions menu on the user list", () => {
       .getAllByRole("button")
       .map((button) => button.textContent);
 
-  it("leaves exactly Izmeni, the status action, and Još on every row", async () => {
+  it("leaves exactly Izmeni and Još on every row", async () => {
     start("/korisnici", {
       users: () => ({
         status: 200,
@@ -1483,17 +1460,15 @@ describe("more-actions menu on the user list", () => {
     });
 
     await screen.findByRole("table");
-    expect(buttonNames("administrator")).toEqual(["Izmeni", "Deaktiviraj", "Još"]);
-    expect(buttonNames("marko")).toEqual(["Izmeni", "Deaktiviraj", "Još"]);
-    expect(buttonNames("bivsi")).toEqual(["Izmeni", "Ponovo aktiviraj", "Još"]);
-    // The edit button's accessible name is the full action with the username; each button
-    // has its icon before the text (pencil, user-minus, user-check).
+    expect(buttonNames("administrator")).toEqual(["Izmeni", "Još"]);
+    expect(buttonNames("marko")).toEqual(["Izmeni", "Još"]);
+    expect(buttonNames("bivsi")).toEqual(["Izmeni", "Još"]);
+    // The edit button's accessible name is the full action with the username, with the pencil
+    // icon before the text.
     const icon = (username: string, name: string | RegExp) =>
       within(getUserRow(username)).getByRole("button", { name }).querySelector("svg")?.getAttribute("class");
     expect(within(getUserRow("marko")).getByRole("button", { name: "Izmeni podatke korisnika marko" })).toHaveTextContent(/^Izmeni$/);
     expect(icon("marko", "Izmeni podatke korisnika marko")).toContain("lucide-pencil");
-    expect(icon("marko", "Deaktiviraj")).toContain("lucide-user-minus");
-    expect(icon("bivsi", "Ponovo aktiviraj")).toContain("lucide-user-check");
     const more = within(getUserRow("marko")).getByRole("button", { name: "Još" });
     expect(more).toHaveAttribute("aria-haspopup", "menu");
     expect(more).toHaveAttribute("aria-expanded", "false");
@@ -1625,7 +1600,7 @@ describe("user list on a narrow screen", () => {
     expect(middle.getByText("Čeka promenu lozinke")).toBeInTheDocument();
     expect(middle.getByText("marko@example.com")).toBeInTheDocument();
     expect(middle.getByText("060 123 456")).toBeInTheDocument();
-    expect(actionNames(card)).toEqual(["Izmeni", "Deaktiviraj", "Još"]);
+    expect(actionNames(card)).toEqual(["Izmeni", "Još"]);
     const editButton = within(card).getByRole("button", { name: "Izmeni podatke korisnika marko" });
     expect(heading.compareDocumentPosition(editButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -1635,14 +1610,14 @@ describe("user list on a narrow screen", () => {
     expect(within(inactive).getByText("Posmatrač")).toBeInTheDocument();
     expect(inactive).toHaveClass("user-card--inactive");
     expect(getUserCard("marko")).not.toHaveClass("user-card--inactive");
-    expect(actionNames(inactive)).toEqual(["Izmeni", "Ponovo aktiviraj", "Još"]);
+    expect(actionNames(inactive)).toEqual(["Izmeni", "Još"]);
   });
 
   it("opens the deactivation confirmation from a card", async () => {
     setScreen("narrow");
     startWithUsers();
 
-    await userEvent.click(within(await findUserCard("marko")).getByRole("button", { name: "Deaktiviraj" }));
+    await chooseRowMenuItem(await findUserCard("marko"), "Deaktiviraj");
 
     const dialog = screen.getByRole("dialog", { name: "Deaktivacija korisnika" });
     expect(within(dialog).getByText("marko", { selector: "strong" })).toBeInTheDocument();
@@ -1664,10 +1639,8 @@ describe("user list on a narrow screen", () => {
     startWithUsers();
     await findUserCard("marko");
 
-    await expectBlockedByRule(
-      within(getUserCard("administrator")).getByRole("button", { name: "Deaktiviraj" }),
-      ownDeactivateText,
-    );
+    await expectBlockedMenuItem("administrator", "Deaktiviraj", ownDeactivateText, getUserCard);
+    await closeMenu();
     await expectBlockedByRule(within(getUserCard("bivsi")).getByRole("button", { name: "Izmeni podatke korisnika bivsi" }), inactiveEditText);
     await expectBlockedMenuItem("administrator", "Promeni ulogu", "Ulogu vašeg naloga može da promeni drugi administrator.", getUserCard);
     await expectBlockedMenuItem("administrator", "Otključaj", "Vaš nalog može da otključa drugi administrator.", getUserCard);
@@ -1809,26 +1782,27 @@ describe("user list on a narrow screen", () => {
       startWithUsers();
       const tap = (target: Element) => userEvent.pointer({ keys: "[TouchA]", target });
       const bubbleOf = (button: HTMLElement) => document.getElementById(button.getAttribute("aria-describedby")!)!;
-      const ownDeactivate = () =>
-        within(document.querySelector<HTMLElement>("table, .card-list")!)
-          .getAllByRole("button", { name: "Deaktiviraj" })
-          .find((button) => button.getAttribute("aria-disabled") === "true")!;
+      // The blocked Izmeni of the deactivated account keeps its reason bubble on the row and the card.
+      const blockedEdit = () =>
+        within(document.querySelector<HTMLElement>("table, .card-list")!).getByRole("button", {
+          name: "Izmeni podatke korisnika bivsi",
+        });
 
       await findUserRow("marko");
-      await tap(ownDeactivate());
-      expect(bubbleOf(ownDeactivate())).toBeVisible();
+      await tap(blockedEdit());
+      expect(bubbleOf(blockedEdit())).toBeVisible();
 
       setScreen("narrow");
       expectOnlyLayout("narrow");
-      expect(bubbleOf(ownDeactivate())).not.toBeVisible();
-      expect(within(getUserCard("administrator")).getByRole("button", { name: "Deaktiviraj" })).toBe(ownDeactivate());
+      expect(bubbleOf(blockedEdit())).not.toBeVisible();
+      expect(within(getUserCard("bivsi")).getByRole("button", { name: "Izmeni podatke korisnika bivsi" })).toBe(blockedEdit());
 
-      await tap(ownDeactivate());
-      expect(bubbleOf(ownDeactivate())).toBeVisible();
+      await tap(blockedEdit());
+      expect(bubbleOf(blockedEdit())).toBeVisible();
 
       setScreen("wide");
       expectOnlyLayout("wide");
-      expect(bubbleOf(ownDeactivate())).not.toBeVisible();
+      expect(bubbleOf(blockedEdit())).not.toBeVisible();
     });
 
     it.each([
@@ -1837,7 +1811,12 @@ describe("user list on a narrow screen", () => {
     ])("keeps the open %s dialog or panel, and the focus in it, in both directions", async (action, title) => {
       startWithUsers();
 
-      await userEvent.click(within(await findUserRow("marko")).getByRole("button", { name: action }));
+      const markoRow = await findUserRow("marko");
+      if (action === "Deaktiviraj") {
+        await chooseRowMenuItem(markoRow, action);
+      } else {
+        await userEvent.click(within(markoRow).getByRole("button", { name: action }));
+      }
       const dialog = screen.getByRole("dialog", { name: title });
       await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
       const focused = document.activeElement;

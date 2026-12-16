@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using TransportManager.Api.Domain;
 
 namespace TransportManager.Api.Services.Validation;
 
@@ -19,6 +20,8 @@ public static class VehicleFieldMessages
         "Normativ potrošnje mora biti veći od 0 i najviše 100 l/100 km, sa najviše jednom decimalom.";
 
     public const string Version = "Verzija vozila je obavezna.";
+
+    public const string Status = "Izabrani status nije ispravan.";
 }
 
 /// <summary>Vehicle field limits (docs/DESIGN.md, "Vehicle and driver field limits").</summary>
@@ -84,4 +87,11 @@ public sealed class ConsumptionNormAttribute : ValidationAttribute
     public override bool IsValid(object? value) =>
         value is not decimal norm
         || (norm > 0 && norm <= VehicleFieldLimits.ConsumptionNormMax && decimal.Round(norm, 1) == norm);
+}
+
+/// <summary><c>AVAILABLE</c>, <c>IN_SERVICE</c>, or <c>ON_TRIP</c>, in any letter case.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class VehicleStatusCodeAttribute : TrimmedFormatAttribute
+{
+    protected override bool IsValidTrimmed(string value) => VehicleStatusCodes.TryGetCode(value, out _);
 }

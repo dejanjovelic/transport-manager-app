@@ -202,6 +202,23 @@ describe("list styles", () => {
     });
   });
 
+  describe("table cells", () => {
+    // 12 px at the sides, so every list fits a 1536 px window with the side menu open
+    // (docs/DESIGN.md, "Table cell padding").
+    it("have 12 px horizontal padding in the headings and the rows", () => {
+      render(
+        <table className="data-table">
+          <thead><tr><th>Naslov</th></tr></thead>
+          <tbody><tr><td>Vrednost</td></tr></tbody>
+        </table>,
+      );
+      for (const cell of [screen.getByText("Naslov"), screen.getByText("Vrednost")]) {
+        expect(cascaded(cell, "padding-left", false), cell.textContent ?? "").toBe("12px");
+        expect(cascaded(cell, "padding-right", false), cell.textContent ?? "").toBe("12px");
+      }
+    });
+  });
+
   describe("row and card action buttons", () => {
     it("makes them 30 px high with 13 px text on one line, and keeps a row's buttons on one line", async () => {
       render(
@@ -212,7 +229,7 @@ describe("list styles", () => {
                 <td className="data-table__actions" data-testid="cell">
                   <button type="button" className="secondary">Izmeni</button>
                   <RuleBlockedButton className="secondary" blockedReason="Razlog." reasonId="reason" onClick={() => undefined}>
-                    Deaktiviraj
+                    Blokirano
                   </RuleBlockedButton>
                   <MoreActionsMenu menuId="row-menu" items={[{ label: "Promeni ulogu", blockedReason: null, onSelect: () => undefined }]} />
                 </td>
@@ -229,7 +246,7 @@ describe("list styles", () => {
       await userEvent.click(screen.getByRole("button", { name: "Još" }));
       const buttons = [
         screen.getByRole("button", { name: "Izmeni" }),
-        screen.getByRole("button", { name: "Deaktiviraj" }),
+        screen.getByRole("button", { name: "Blokirano" }),
         screen.getByRole("button", { name: "Još" }),
         screen.getByRole("button", { name: "Kartica" }),
       ];
