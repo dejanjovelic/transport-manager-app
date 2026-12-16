@@ -50,7 +50,7 @@ public sealed class VehicleCreateTests
             [
                 "id", "plate", "make", "model", "startingMileage", "estimatedMileage", "registrationExpiresOn",
                 "registrationExpiryWarning", "nextInspectionOn", "nextInspectionWarning", "consumptionNorm", "status",
-                "isActive", "deactivation", "version"
+                "currentDriver", "isActive", "deactivation", "version"
             ],
             created.EnumerateObject().Select(property => property.Name));
         Assert.Equal("BG 253-KL", created.GetProperty("plate").GetString());

@@ -33,6 +33,7 @@ const row: Vehicle = {
   nextInspectionWarning: "none",
   consumptionNorm: null,
   status: "AVAILABLE",
+  currentDriver: null,
   isActive: true,
   deactivation: null,
   version: 4,

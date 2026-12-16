@@ -28,6 +28,19 @@ public sealed class DriversController(IDriverService driverService) : Controller
         CancellationToken cancellationToken = default) =>
         await driverService.GetDriversAsync(page, cancellationToken);
 
+    // A read: the fallback policy lets every role with a normal session load the picker.
+    [HttpGet("assignable")]
+    [ProducesResponseType<List<DriverDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<List<DriverDto>>> GetAssignableDrivers(
+        [FromQuery] int? vehicleId,
+        CancellationToken cancellationToken) =>
+        await driverService.GetAssignableDriversAsync(vehicleId, cancellationToken);
+
     // Only whole numbers match, so any other identifier is an unknown /api path (an empty 404).
     [HttpGet("{id:int}")]
     [ProducesResponseType<DriverDto>(StatusCodes.Status200OK)]

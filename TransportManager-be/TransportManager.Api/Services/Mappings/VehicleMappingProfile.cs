@@ -12,6 +12,7 @@ public sealed class VehicleMappingProfile : Profile
 {
     public VehicleMappingProfile()
     {
+        CreateMap<Driver, VehicleCurrentDriverDto>();
         CreateMap<Vehicle, VehicleDto>()
             .ForCtorParam(nameof(VehicleDto.Plate), options => options.MapFrom(vehicle => vehicle.RegistrationPlate))
             // Until trips exist, the estimate equals the starting mileage.

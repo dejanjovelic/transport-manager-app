@@ -23,6 +23,7 @@ function vehicle(overrides: Partial<Vehicle> & Pick<Vehicle, "id" | "plate">): V
     nextInspectionWarning: "none",
     consumptionNorm: null,
     status: "AVAILABLE",
+    currentDriver: null,
     isActive: true,
     deactivation: null,
     version: 1,
@@ -42,7 +43,7 @@ function list(items: Vehicle[], overrides: Partial<VehicleList> = {}): VehicleLi
 }
 
 // One vehicle per status, with every display case: both badges, a date without a badge, absent
-// dates, a decimal and a whole norm, and no norm.
+// dates, a decimal and a whole norm, and no norm; only the first has a driver.
 const sample = [
   vehicle({
     id: 1,
@@ -57,6 +58,7 @@ const sample = [
     nextInspectionWarning: "expired",
     consumptionNorm: 32.5,
     status: "AVAILABLE",
+    currentDriver: { id: 7, firstName: "Marko", lastName: "Petrović" },
   }),
   vehicle({
     id: 2,
@@ -123,9 +125,9 @@ describe("vehicle list page", () => {
     start("/vozila", { role: "Viewer" });
 
     const table = await screen.findByRole("table");
-    expect(within(table).getAllByRole("columnheader")).toHaveLength(7);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(8);
     expect(within(table).queryByRole("columnheader", { name: "Radnje" })).not.toBeInTheDocument();
-    expect(within(within(table).getAllByRole("row")[1]).getAllByRole("cell")).toHaveLength(7);
+    expect(within(within(table).getAllByRole("row")[1]).getAllByRole("cell")).toHaveLength(8);
     expect(within(table).queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -134,22 +136,24 @@ describe("vehicle list page", () => {
 
     const table = await screen.findByRole("table");
     const headers = within(table).getAllByRole("columnheader").map((header) => header.textContent);
-    expect(headers).toHaveLength(8);
-    expect(headers[7]).toBe("Radnje");
+    expect(headers).toHaveLength(9);
+    expect(headers[8]).toBe("Radnje");
     const cells = within(within(table).getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells).toHaveLength(8);
-    expect(within(cells[7]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni", "Još"]);
+    expect(cells).toHaveLength(9);
+    expect(within(cells[8]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni", "Još"]);
     // The visible label is short; the accessible name is the full action with the plate.
-    const edit = within(cells[7]).getAllByRole("button")[0];
+    const edit = within(cells[8]).getAllByRole("button")[0];
     expect(edit).toHaveAccessibleName(`Izmeni podatke vozila ${cells[0].textContent}`);
     expect(edit.querySelector("svg.lucide-pencil")).toHaveAttribute("aria-hidden", "true");
 
-    // The Još menu holds Promeni status, allowed.
-    await userEvent.click(within(cells[7]).getByRole("button", { name: "Još" }));
+    // The Još menu holds Promeni status, then Dodeli vozača, both allowed.
+    await userEvent.click(within(cells[8]).getByRole("button", { name: "Još" }));
     const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Promeni status"]);
+    expect(items.map((item) => item.textContent)).toEqual(["Promeni status", "Dodeli vozača"]);
     expect(items[0]).not.toHaveAttribute("aria-disabled");
     expect(items[0].querySelector("svg.lucide-arrow-right-left")).toHaveAttribute("aria-hidden", "true");
+    expect(items[1]).not.toHaveAttribute("aria-disabled");
+    expect(items[1].querySelector("svg.lucide-user-round-cog")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("shows the columns with the status pills, the estimate label, the norm, the deadlines with their badges, and the state", async () => {
@@ -160,6 +164,7 @@ describe("vehicle list page", () => {
       "Registarska oznaka",
       "Marka i model",
       "Status",
+      "Vozač",
       "Kilometraža",
       "Normativ potrošnje",
       "Rokovi",
@@ -170,13 +175,14 @@ describe("vehicle list page", () => {
         "BG 253-KL",
         "Volvo FH16",
         "Slobodno",
+        "Petrović Marko",
         "125.000 km procena",
         "32,5 l/100 km",
         "Reg. 20.12.2026. Uskoro ističe Teh. 02.11.2026. Isteklo",
         "Aktivno",
       ],
-      ["NS 101-AB", "Iveco Daily", "Na servisu", "0 km procena", "30 l/100 km", "Reg. 01.05.2027. Teh. —", "Aktivno"],
-      ["ČA 123-AB", "MAN TGX", "Na turi", "9.999.999 km procena", "—", "Reg. — Teh. —", "Aktivno"],
+      ["NS 101-AB", "Iveco Daily", "Na servisu", "—", "0 km procena", "30 l/100 km", "Reg. 01.05.2027. Teh. —", "Aktivno"],
+      ["ČA 123-AB", "MAN TGX", "Na turi", "—", "9.999.999 km procena", "—", "Reg. — Teh. —", "Aktivno"],
     ]);
     expect(screen.getByText("Uskoro ističe")).toHaveClass("expiry-badge", "expiry-badge--soon");
     expect(screen.getByText("Isteklo")).toHaveClass("expiry-badge", "expiry-badge--expired");
@@ -208,19 +214,21 @@ describe("vehicle list page", () => {
     }
     const firstRow = screen.getAllByRole("row")[1];
     const cells = within(firstRow).getAllByRole("cell");
-    expect(cells[3]).toHaveClass("data-table__number");
+    expect(cells[3].textContent).toBe("Petrović Marko");
     expect(cells[4]).toHaveClass("data-table__number");
-    expect(within(cells[3]).getByText("125.000")).toHaveClass("quantity__number");
-    expect(within(cells[3]).getByText("km")).toHaveClass("quantity__unit");
-    expect(within(cells[3]).getByText("procena")).toHaveClass("quantity__note");
-    expect(within(cells[4]).getByText("32,5")).toHaveClass("quantity__number");
-    expect(within(cells[4]).getByText("l/100 km")).toHaveClass("quantity__unit");
-    expect(within(cells[5]).getByText("Reg.")).toHaveClass("expiry-date__prefix");
-    expect(within(cells[5]).getByText("Teh.")).toHaveClass("expiry-date__prefix");
+    expect(cells[5]).toHaveClass("data-table__number");
+    expect(within(cells[4]).getByText("125.000")).toHaveClass("quantity__number");
+    expect(within(cells[4]).getByText("km")).toHaveClass("quantity__unit");
+    expect(within(cells[4]).getByText("procena")).toHaveClass("quantity__note");
+    expect(within(cells[5]).getByText("32,5")).toHaveClass("quantity__number");
+    expect(within(cells[5]).getByText("l/100 km")).toHaveClass("quantity__unit");
+    expect(within(cells[6]).getByText("Reg.")).toHaveClass("expiry-date__prefix");
+    expect(within(cells[6]).getByText("Teh.")).toHaveClass("expiry-date__prefix");
 
-    // The second vehicle's inspection, the third's norm and dates, and the fourth's norm, dates, and unknown status.
+    // The second vehicle's driver and inspection, the third's driver, norm, and dates, and the
+    // fourth's driver, norm, dates, and unknown status.
     const dashes = screen.getAllByText("—");
-    expect(dashes).toHaveLength(8);
+    expect(dashes).toHaveLength(11);
     for (const dash of dashes) {
       expect(dash).toHaveClass("empty-value");
     }
@@ -289,6 +297,7 @@ describe("vehicle list page", () => {
       ]);
       expect(facts).toEqual([
         ["Status", "Slobodno"],
+        ["Vozač", "Petrović Marko"],
         ["Kilometraža", "125.000 km (procena)"],
         ["Normativ potrošnje", "32,5 l/100 km"],
         ["Registracija ističe", "20.12.2026. Uskoro ističe"],
@@ -301,7 +310,7 @@ describe("vehicle list page", () => {
       expect(within(cards[1]).getByText("Na servisu")).toHaveClass("status-pill--grey");
       expect(within(cards[2]).getByText("Na turi")).toHaveClass("status-pill--blue");
       const thirdCardDashes = within(cards[2]).getAllByText("—");
-      expect(thirdCardDashes).toHaveLength(3);
+      expect(thirdCardDashes).toHaveLength(4);
       for (const dash of thirdCardDashes) {
         expect(dash).toHaveClass("empty-value");
       }
@@ -330,6 +339,7 @@ describe("vehicle list page", () => {
       await userEvent.click(within(cards[1]).getByRole("button", { name: "Još" }));
       expect(within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
         "Promeni status",
+        "Dodeli vozača",
       ]);
     });
   });

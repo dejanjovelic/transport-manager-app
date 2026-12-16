@@ -7,6 +7,7 @@ namespace TransportManager.Api.Services.Dtos.Vehicles;
 /// <param name="NextInspectionWarning">Calculated by the server from its local calendar date.</param>
 /// <param name="ConsumptionNorm">Liters per 100 km; null when not entered.</param>
 /// <param name="Status">The operational status code: <c>AVAILABLE</c>, <c>IN_SERVICE</c>, or <c>ON_TRIP</c>.</param>
+/// <param name="CurrentDriver">The driver currently assigned to the vehicle; null when it has none.</param>
 /// <param name="Deactivation">The stored deactivation; null for an active vehicle.</param>
 /// <param name="Version">The optimistic-concurrency version that versioned writes send back.</param>
 public sealed record VehicleDto(
@@ -22,6 +23,7 @@ public sealed record VehicleDto(
     ExpiryWarning NextInspectionWarning,
     decimal? ConsumptionNorm,
     string Status,
+    VehicleCurrentDriverDto? CurrentDriver,
     bool IsActive,
     DeactivationDto? Deactivation,
     int Version);

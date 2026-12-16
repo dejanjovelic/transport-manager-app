@@ -29,13 +29,14 @@ public sealed class DriverMappingProfileTests
             LastName = "Petrović",
             PhoneNumber = "064 123 4567",
             Note = "Napomena",
+            CurrentVehicle = new Vehicle { Id = 12, RegistrationPlate = "BG 253-KL", Make = "Iveco", Model = "Daily" },
             IsActive = true,
             Version = 4
         };
 
         var dto = services.GetRequiredService<IMapper>().Map<DriverDto>(driver);
 
-        Assert.Equal(new DriverDto(7, "Marko", "Petrović", "064 123 4567", "Napomena", true, null, 4), dto);
+        Assert.Equal(new DriverDto(7, "Marko", "Petrović", "064 123 4567", "Napomena", new DriverCurrentVehicleDto(12, "BG 253-KL"), true, null, 4), dto);
     }
 
     // No endpoint in this slice can make a driver inactive, so the deactivation is checked here.

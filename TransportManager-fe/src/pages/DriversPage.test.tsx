@@ -17,6 +17,7 @@ function driver(overrides: Partial<Driver> & Pick<Driver, "id">): Driver {
     lastName: "Prezime",
     phoneNumber: null,
     note: null,
+    currentVehicle: null,
     isActive: true,
     deactivation: null,
     version: 1,
@@ -74,12 +75,19 @@ describe("driver list page", () => {
     expect(await screen.findByRole("heading", { name: "Vozači" })).toBeInTheDocument();
   });
 
-  it("shows the last name before the first name, the phone number, and the state, without the note", async () => {
+  it("shows the last name before the first name, the phone number, the vehicle, and the state, without the note", async () => {
     start("/vozaci", {
       drivers: () => ({
         status: 200,
         data: list([
-          driver({ id: 1, firstName: "Marko", lastName: "Anić", phoneNumber: "064 123 4567", note: "Vozi noću." }),
+          driver({
+            id: 1,
+            firstName: "Marko",
+            lastName: "Anić",
+            phoneNumber: "064 123 4567",
+            note: "Vozi noću.",
+            currentVehicle: { id: 3, plate: "BG 253-KL" },
+          }),
           driver({ id: 2, firstName: "Đorđe", lastName: "Đorđević" }),
         ]),
       }),
@@ -89,13 +97,15 @@ describe("driver list page", () => {
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Prezime i ime",
       "Broj telefona",
+      "Vozilo",
       "Status",
     ]);
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
-      ["Anić Marko", "064 123 4567", "Aktivan"],
-      ["Đorđević Đorđe", "", "Aktivan"],
+      ["Anić Marko", "064 123 4567", "BG 253-KL", "Aktivan"],
+      ["Đorđević Đorđe", "", "—", "Aktivan"],
     ]);
+    expect(within(rows[1]).getByText("—")).toHaveClass("empty-value");
     expect(screen.queryByText("Vozi noću.")).not.toBeInTheDocument();
   });
 
@@ -103,9 +113,9 @@ describe("driver list page", () => {
     start("/vozaci", { role: "Viewer" });
 
     const table = await screen.findByRole("table");
-    expect(within(table).getAllByRole("columnheader")).toHaveLength(3);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(4);
     expect(within(table).queryByRole("columnheader", { name: "Radnje" })).not.toBeInTheDocument();
-    expect(within(within(table).getAllByRole("row")[1]).getAllByRole("cell")).toHaveLength(3);
+    expect(within(within(table).getAllByRole("row")[1]).getAllByRole("cell")).toHaveLength(4);
     expect(within(table).queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -116,14 +126,15 @@ describe("driver list page", () => {
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Prezime i ime",
       "Broj telefona",
+      "Vozilo",
       "Status",
       "Radnje",
     ]);
     const cells = within(within(table).getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells).toHaveLength(4);
-    expect(within(cells[3]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni"]);
+    expect(cells).toHaveLength(5);
+    expect(within(cells[4]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni"]);
     // The visible label is short; the accessible name is the full action with the driver's name.
-    const edit = within(cells[3]).getByRole("button");
+    const edit = within(cells[4]).getByRole("button");
     expect(edit).toHaveAccessibleName(`Izmeni podatke vozača ${cells[0].textContent}`);
     expect(edit.querySelector("svg.lucide-pencil")).toHaveAttribute("aria-hidden", "true");
   });
@@ -218,12 +229,19 @@ describe("driver list page", () => {
       setScreen("narrow");
     });
 
-    it("shows one card per driver with the name and the phone, without a table, state pill, or actions", async () => {
+    it("shows one card per driver with the name, the phone, and the vehicle, without a table, state pill, or actions", async () => {
       start("/vozaci", {
         drivers: () => ({
           status: 200,
           data: list([
-            driver({ id: 1, firstName: "Marko", lastName: "Anić", phoneNumber: "064 123 4567", note: "Vozi noću." }),
+            driver({
+              id: 1,
+              firstName: "Marko",
+              lastName: "Anić",
+              phoneNumber: "064 123 4567",
+              note: "Vozi noću.",
+              currentVehicle: { id: 3, plate: "BG 253-KL" },
+            }),
             driver({ id: 2, firstName: "Jovan", lastName: "Bojić", isActive: false }),
           ]),
         }),
@@ -233,9 +251,17 @@ describe("driver list page", () => {
       const cards = Array.from(document.querySelectorAll<HTMLElement>(".card-list > .record-card"));
       expect(screen.queryByRole("table")).not.toBeInTheDocument();
       expect(cards.map((card) => within(card).getByRole("heading").textContent)).toEqual(["Anić Marko", "Bojić Jovan"]);
-      expect(cards[0].querySelector(".record-card__middle")).toHaveTextContent("064 123 4567");
-      // A driver without a phone number has no middle area.
-      expect(cards[1].querySelector(".record-card__middle")).toBeNull();
+      const facts = (card: HTMLElement) =>
+        Array.from(card.querySelectorAll(".record-card__middle dl > div")).map((fact) => [
+          fact.querySelector("dt")?.textContent,
+          fact.querySelector("dd")?.textContent,
+        ]);
+      expect(cards[0].querySelector(".record-card__middle .contact")).toHaveTextContent("064 123 4567");
+      expect(facts(cards[0])).toEqual([["Vozilo", "BG 253-KL"]]);
+      // A driver without a phone number shows only the vehicle line, here `—`.
+      expect(cards[1].querySelector(".record-card__middle .contact")).toBeNull();
+      expect(facts(cards[1])).toEqual([["Vozilo", "—"]]);
+      expect(within(cards[1]).getByText("—")).toHaveClass("empty-value");
       for (const card of cards) {
         expect(within(card).queryByText(/^(Aktivan|Neaktivan)$/)).not.toBeInTheDocument();
         expect(within(card).queryByRole("button")).not.toBeInTheDocument();

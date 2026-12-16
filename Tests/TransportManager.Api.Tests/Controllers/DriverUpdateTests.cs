@@ -50,7 +50,7 @@ public sealed class DriverUpdateTests
         using var body = await ReadJsonAsync(response);
         var updated = body.RootElement;
         Assert.Equal(
-            ["id", "firstName", "lastName", "phoneNumber", "note", "isActive", "deactivation", "version"],
+            ["id", "firstName", "lastName", "phoneNumber", "note", "currentVehicle", "isActive", "deactivation", "version"],
             updated.EnumerateObject().Select(property => property.Name));
         Assert.Equal(driver.Id, updated.GetProperty("id").GetInt32());
         Assert.Equal("Jovan", updated.GetProperty("firstName").GetString());

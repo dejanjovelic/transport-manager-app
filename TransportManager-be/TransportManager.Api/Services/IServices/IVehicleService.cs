@@ -51,4 +51,20 @@ public interface IVehicleService
         int id,
         ChangeVehicleStatusRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Assigns the driver <see cref="AssignVehicleDriverRequestDto.DriverId"/> to the vehicle, or
+    /// removes its driver when that is null, when the version is current. Checks in order: an
+    /// unknown vehicle is <c>VEHICLE_NOT_FOUND</c>, a stale version <c>VEHICLE_VERSION_CONFLICT</c>,
+    /// an unknown driver <c>DRIVER_NOT_FOUND</c>, and a driver on another vehicle
+    /// <c>DRIVER_ALREADY_ASSIGNED</c> naming that vehicle's plate. A change raises the version by 1
+    /// and adds one <c>VehicleDriverChanged</c> audit entry in the same transaction; choosing the
+    /// current driver, or none for a vehicle without one, writes nothing and returns the unchanged
+    /// vehicle. The driver is never moved from another vehicle.
+    /// </summary>
+    Task<VehicleDto> AssignDriverAsync(
+        ClaimsPrincipal actor,
+        int id,
+        AssignVehicleDriverRequestDto request,
+        CancellationToken cancellationToken = default);
 }

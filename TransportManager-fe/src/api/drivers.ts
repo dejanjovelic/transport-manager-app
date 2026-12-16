@@ -12,11 +12,22 @@ type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 export const driverQueryKeys = {
   all: ["drivers"] as const,
   list: ["drivers", "list"] as const,
+  /** The driver picker of one vehicle. */
+  assignable: (vehicleId: number) => ["drivers", "assignable", vehicleId] as const,
 };
 
 /** Reads one page (from 1) of the driver list. */
 export async function getDrivers(params: DriverListParams): Promise<DriverList> {
   const response = await api.get<DriverList>("/drivers", { params });
+  return response.data;
+}
+
+/**
+ * Reads the drivers the picker of `Dodeli vozača` offers: every driver without a vehicle plus the
+ * vehicle's own driver, sorted by last name, first name, and identifier.
+ */
+export async function getAssignableDrivers(vehicleId: number): Promise<Driver[]> {
+  const response = await api.get<Driver[]>("/drivers/assignable", { params: { vehicleId } });
   return response.data;
 }
 

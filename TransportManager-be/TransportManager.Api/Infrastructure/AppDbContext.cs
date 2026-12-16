@@ -72,6 +72,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
                 .WithMany()
                 .HasForeignKey(entity => entity.StatusId)
                 .OnDelete(DeleteBehavior.Restrict);
+            // A driver who is on a vehicle cannot be deleted; drivers are never deleted anyway.
+            vehicle.HasOne(entity => entity.CurrentDriver)
+                .WithOne(driver => driver.CurrentVehicle)
+                .HasForeignKey<Vehicle>(entity => entity.CurrentDriverId)
+                .OnDelete(DeleteBehavior.Restrict);
+            // A driver is on at most one vehicle, also when two saves race. SQLite treats every
+            // null as distinct, so any number of vehicles can be without a driver.
+            vehicle.HasIndex(entity => entity.CurrentDriverId).IsUnique();
             vehicle.Property(entity => entity.DeactivationReason).HasMaxLength(500);
             // Like AuditEntry.ActorUserId: a recorded identifier, not a relationship to the account.
             vehicle.Property(entity => entity.DeactivatedByUserId).HasMaxLength(450);

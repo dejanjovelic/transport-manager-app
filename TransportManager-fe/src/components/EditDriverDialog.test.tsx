@@ -28,6 +28,7 @@ const row: Driver = {
   lastName: "Petrović",
   phoneNumber: "064 123 4567",
   note: "Vozi kamion.",
+  currentVehicle: null,
   isActive: true,
   deactivation: null,
   version: 4,
@@ -159,6 +160,27 @@ describe("edit driver panel", { timeout: 20_000 }, () => {
     await userEvent.click(within(reopened).getByRole("button", { name: "Sačuvaj" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toMatchObject({ version: 5 });
+  });
+
+  // The vehicle list shows each vehicle's driver by name (vehicles-and-drivers Slice 08).
+  it("marks the vehicle list stale after a successful save, and not after a failed one", async () => {
+    const { queryClient } = await start([
+      { status: 400, data: { code: "DRIVER_NOT_FOUND", message: "Vozač nije pronađen." } },
+      saved({ lastName: "Marković", version: 5 }),
+    ]);
+    queryClient.setQueryData(["vehicles", "list", { page: 1 }], { items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 0 });
+    const vehicleLists = () => queryClient.getQueryCache().findAll({ queryKey: ["vehicles", "list"] });
+    const panel = await openPanel();
+    await paste(within(panel).getByLabelText("Prezime"), "Marković");
+
+    await save(panel);
+    expect(vehicleLists().every((query) => query.state.isInvalidated)).toBe(false);
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(vehicleLists()).toHaveLength(1);
+    expect(vehicleLists().every((query) => query.state.isInvalidated)).toBe(true);
   });
 
   it("shows the pop-up also after a save that changed nothing, named from the reply", async () => {

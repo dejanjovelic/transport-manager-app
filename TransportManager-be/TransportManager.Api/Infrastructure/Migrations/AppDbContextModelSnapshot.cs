@@ -338,6 +338,9 @@ namespace TransportManager.Api.Infrastructure.Migrations
                         .HasPrecision(4, 1)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("CurrentDriverId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("DeactivatedAtUtc")
                         .HasColumnType("TEXT");
 
@@ -395,6 +398,9 @@ namespace TransportManager.Api.Infrastructure.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CurrentDriverId")
+                        .IsUnique();
 
                     b.HasIndex("RegistrationPlateKey")
                         .IsUnique();
@@ -476,13 +482,25 @@ namespace TransportManager.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("TransportManager.Api.Domain.Vehicle", b =>
                 {
+                    b.HasOne("TransportManager.Api.Domain.Driver", "CurrentDriver")
+                        .WithOne("CurrentVehicle")
+                        .HasForeignKey("TransportManager.Api.Domain.Vehicle", "CurrentDriverId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TransportManager.Api.Domain.VehicleStatus", "Status")
                         .WithMany()
                         .HasForeignKey("StatusId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.Navigation("CurrentDriver");
+
                     b.Navigation("Status");
+                });
+
+            modelBuilder.Entity("TransportManager.Api.Domain.Driver", b =>
+                {
+                    b.Navigation("CurrentVehicle");
                 });
 #pragma warning restore 612, 618
         }

@@ -5,6 +5,7 @@ import { CardList, type RecordCard } from "../components/CardList";
 import { CreateDriverDialog } from "../components/CreateDriverDialog";
 import { EditDriverDialog } from "../components/EditDriverDialog";
 import { EmptyState } from "../components/EmptyState";
+import { EmptyValue } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
 import { StatusPill } from "../components/StatusPill";
 import { driverQueryKeys, getDrivers, type Driver, type DriverListParams } from "../api/drivers";
@@ -36,6 +37,7 @@ function DriverRow({ driver, onEdit }: { driver: Driver; onEdit?: (driver: Drive
     <tr className={driver.isActive ? undefined : "users-table__row--inactive"}>
       <td>{driver.lastName} {driver.firstName}</td>
       <td>{driver.phoneNumber}</td>
+      <td><CurrentVehicle driver={driver} /></td>
       <td><StatusPill isActive={driver.isActive} /></td>
       {onEdit && (
         <td className="data-table__actions">
@@ -46,14 +48,26 @@ function DriverRow({ driver, onEdit }: { driver: Driver; onEdit?: (driver: Drive
   );
 }
 
+/** The plate of the vehicle the driver is on, or a muted `—`. */
+function CurrentVehicle({ driver }: { driver: Driver }) {
+  return driver.currentVehicle ? <>{driver.currentVehicle.plate}</> : <EmptyValue />;
+}
+
 /**
- * The card of one driver in the narrow layout: the name, the phone number, and the actions (none
+ * The card of one driver in the narrow layout: the name, the phone number, the vehicle, and the actions (none
  * for a role that can never change drivers). The state pill comes with vehicles-and-drivers Slice 13.
  */
 function driverCard(driver: Driver, onEdit?: (driver: Driver) => void): RecordCard {
   return {
     heading: <>{driver.lastName} {driver.firstName}</>,
-    middle: driver.phoneNumber ? <div className="contact">{driver.phoneNumber}</div> : undefined,
+    middle: (
+      <>
+        {driver.phoneNumber && <div className="contact">{driver.phoneNumber}</div>}
+        <dl className="record-facts">
+          <div><dt>Vozilo</dt><dd><CurrentVehicle driver={driver} /></dd></div>
+        </dl>
+      </>
+    ),
     actions: onEdit ? <DriverActions driver={driver} onEdit={onEdit} /> : undefined,
   };
 }
@@ -118,6 +132,7 @@ export function DriversPage() {
                         <tr>
                           <th scope="col">Prezime i ime</th>
                           <th scope="col">Broj telefona</th>
+                          <th scope="col">Vozilo</th>
                           <th scope="col">Status</th>
                           {/* Hidden for a viewer, so the list has no empty column. */}
                           {canChangeDrivers && <th scope="col" className="data-table__actions">Radnje</th>}

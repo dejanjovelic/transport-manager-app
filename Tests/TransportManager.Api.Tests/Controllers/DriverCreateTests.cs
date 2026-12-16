@@ -42,7 +42,7 @@ public sealed class DriverCreateTests
         using var body = await ReadJsonAsync(response);
         var created = body.RootElement;
         Assert.Equal(
-            ["id", "firstName", "lastName", "phoneNumber", "note", "isActive", "deactivation", "version"],
+            ["id", "firstName", "lastName", "phoneNumber", "note", "currentVehicle", "isActive", "deactivation", "version"],
             created.EnumerateObject().Select(property => property.Name));
         Assert.Equal("Marko", created.GetProperty("firstName").GetString());
         Assert.Equal("Petrović", created.GetProperty("lastName").GetString());

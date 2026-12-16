@@ -218,7 +218,7 @@ public sealed class DriverListTests
         Assert.Equal(["items", "page", "pageSize", "totalCount", "totalPages"], body.RootElement.EnumerateObject().Select(property => property.Name));
         var items = Items(body);
         Assert.All(items, item => Assert.Equal(
-            ["id", "firstName", "lastName", "phoneNumber", "note", "isActive", "deactivation", "version"],
+            ["id", "firstName", "lastName", "phoneNumber", "note", "currentVehicle", "isActive", "deactivation", "version"],
             item.EnumerateObject().Select(property => property.Name)));
         Assert.Equal(JsonValueKind.Number, items[0].GetProperty("id").ValueKind);
         Assert.Equal(full.Id, items[0].GetProperty("id").GetInt32());
@@ -226,6 +226,7 @@ public sealed class DriverListTests
         Assert.Equal("Anić", items[0].GetProperty("lastName").GetString());
         Assert.Equal("064 123 4567", items[0].GetProperty("phoneNumber").GetString());
         Assert.Equal("Vozi noću.\nC kategorija", items[0].GetProperty("note").GetString());
+        Assert.Equal(JsonValueKind.Null, items[0].GetProperty("currentVehicle").ValueKind);
         Assert.True(items[0].GetProperty("isActive").GetBoolean());
         Assert.Equal(JsonValueKind.Null, items[0].GetProperty("deactivation").ValueKind);
         Assert.Equal(1, items[0].GetProperty("version").GetInt32());

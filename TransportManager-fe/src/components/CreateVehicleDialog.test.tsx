@@ -35,6 +35,7 @@ function vehicle(overrides: Partial<Vehicle> & Pick<Vehicle, "id" | "plate">): V
     nextInspectionWarning: "none",
     consumptionNorm: null,
     status: "AVAILABLE",
+    currentDriver: null,
     isActive: true,
     deactivation: null,
     version: 1,

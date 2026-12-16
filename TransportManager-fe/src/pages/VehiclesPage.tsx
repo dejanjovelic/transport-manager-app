@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, Pencil, Plus } from "lucide-react";
+import { ArrowRightLeft, Pencil, Plus, UserRoundCog } from "lucide-react";
+import { AssignVehicleDriverDialog } from "../components/AssignVehicleDriverDialog";
 import { CardList, type RecordCard } from "../components/CardList";
 import { ChangeVehicleStatusDialog } from "../components/ChangeVehicleStatusDialog";
 import { CreateVehicleDialog } from "../components/CreateVehicleDialog";
@@ -60,6 +61,12 @@ function EstimatedMileage({ kilometers, inline = false }: { kilometers: number |
   );
 }
 
+/** The current driver as `Prezime Ime`, or a muted `—` for a vehicle without one. */
+function CurrentDriver({ vehicle }: { vehicle: Vehicle }) {
+  const driver = vehicle.currentDriver;
+  return driver ? <>{driver.lastName} {driver.firstName}</> : <EmptyValue />;
+}
+
 function ConsumptionNorm({ norm }: { norm: number | string | null }) {
   return norm === null ? <EmptyValue /> : <Quantity number={formatConsumptionNorm(norm)} unit="l/100 km" />;
 }
@@ -68,12 +75,13 @@ function ConsumptionNorm({ norm }: { norm: number | string | null }) {
 type VehicleActionHandlers = {
   onEdit: (vehicle: Vehicle) => void;
   onChangeStatus: (vehicle: Vehicle) => void;
+  onAssignDriver: (vehicle: Vehicle) => void;
 };
 
 /**
  * The actions of one vehicle, the same on its table row and its card: `Izmeni` and the `Još`
- * menu. `Dodeli vozača` joins the menu with vehicles-and-drivers Slice 08, and the administrator's
- * `Deaktiviraj` and `Ponovo aktiviraj` with Slices 10 and 12, as its last items. `idPrefix` keeps a
+ * menu with `Promeni status` and `Dodeli vozača`; the administrator's `Deaktiviraj` and
+ * `Ponovo aktiviraj` join it with vehicles-and-drivers Slices 10 and 12, as its last items. `idPrefix` keeps a
  * card's menu id apart from the row's, so a card drawn when the screen narrows never inherits the
  * open menu of the row it replaces.
  */
@@ -106,6 +114,12 @@ function VehicleActions({
             blockedReason: null,
             onSelect: () => actions.onChangeStatus(vehicle),
           },
+          {
+            label: "Dodeli vozača",
+            icon: UserRoundCog,
+            blockedReason: null,
+            onSelect: () => actions.onAssignDriver(vehicle),
+          },
         ]}
       />
     </>
@@ -119,6 +133,7 @@ function VehicleRow({ vehicle, actions }: { vehicle: Vehicle; actions?: VehicleA
       <td className="vehicle-plate">{vehicle.plate}</td>
       <td><MakeAndModel vehicle={vehicle} /></td>
       <td><OperationalStatus code={vehicle.status} /></td>
+      <td><CurrentDriver vehicle={vehicle} /></td>
       <td className="data-table__number"><EstimatedMileage kilometers={vehicle.estimatedMileage} /></td>
       <td className="data-table__number"><ConsumptionNorm norm={vehicle.consumptionNorm} /></td>
       <td>
@@ -151,6 +166,7 @@ function vehicleCard(vehicle: Vehicle, actions?: VehicleActionHandlers): RecordC
         <MakeAndModel vehicle={vehicle} />
         <dl className="record-facts">
           <div><dt>Status</dt><dd><OperationalStatus code={vehicle.status} /></dd></div>
+          <div><dt>Vozač</dt><dd><CurrentDriver vehicle={vehicle} /></dd></div>
           <div><dt>Kilometraža</dt><dd><EstimatedMileage kilometers={vehicle.estimatedMileage} inline /></dd></div>
           <div><dt>Normativ potrošnje</dt><dd><ConsumptionNorm norm={vehicle.consumptionNorm} /></dd></div>
           <div>
@@ -182,11 +198,12 @@ export function VehiclesPage() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [changingStatus, setChangingStatus] = useState<Vehicle | null>(null);
+  const [assigningDriver, setAssigningDriver] = useState<Vehicle | null>(null);
   // A Viewer never changes vehicles, so the buttons and the actions column are hidden rather than disabled.
   const role = useAuth().session?.role;
   const canChangeVehicles = role === "Operator" || role === "Administrator";
   const actions: VehicleActionHandlers | undefined = canChangeVehicles
-    ? { onEdit: setEditing, onChangeStatus: setChangingStatus }
+    ? { onEdit: setEditing, onChangeStatus: setChangingStatus, onAssignDriver: setAssigningDriver }
     : undefined;
   const narrow = useNarrowLayout();
   const params: VehicleListParams = { page };
@@ -221,6 +238,13 @@ export function VehiclesPage() {
             onClose={() => setChangingStatus(null)}
           />
         )}
+        {assigningDriver !== null && (
+          <AssignVehicleDriverDialog
+            key={assigningDriver.id}
+            vehicle={assigningDriver}
+            onClose={() => setAssigningDriver(null)}
+          />
+        )}
         <div className="list-panel">
           <div className="list-panel__body">
             {vehicles.isPending && <p className="list-panel__status">Učitavanje vozila...</p>}
@@ -239,6 +263,7 @@ export function VehiclesPage() {
                           <th scope="col">Registarska oznaka</th>
                           <th scope="col">Marka i model</th>
                           <th scope="col">Status</th>
+                          <th scope="col">Vozač</th>
                           <th scope="col" className="data-table__number">Kilometraža</th>
                           <th scope="col" className="data-table__number data-table__wrapping-heading">Normativ potrošnje</th>
                           <th scope="col">Rokovi</th>

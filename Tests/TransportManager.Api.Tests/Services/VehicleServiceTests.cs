@@ -78,13 +78,15 @@ public sealed class VehicleServiceTests
         vehicle.StartingMileage = 125000;
         vehicle.ConsumptionNorm = 32.5m;
         vehicle.Status = new VehicleStatus { Id = 2, Code = VehicleStatusCodes.InService };
+        vehicle.CurrentDriverId = 7;
+        vehicle.CurrentDriver = new Driver { Id = 7, FirstName = "Marko", LastName = "Petrović" };
         vehicle.Version = 4;
         var now = new DateTimeOffset(2026, 11, 19, 11, 0, 0, TimeSpan.Zero);
 
         var item = Assert.Single((await ListAsync(now, PlusOneHour, vehicle)).Items);
 
         Assert.Equal(
-            new VehicleDto(5, "BG 253-KL", "Volvo", "FH16", 125000, 125000, null, ExpiryWarning.None, null, ExpiryWarning.None, 32.5m, "IN_SERVICE", true, null, 4),
+            new VehicleDto(5, "BG 253-KL", "Volvo", "FH16", 125000, 125000, null, ExpiryWarning.None, null, ExpiryWarning.None, 32.5m, "IN_SERVICE", new VehicleCurrentDriverDto(7, "Marko", "Petrović"), true, null, 4),
             item);
     }
 
@@ -128,6 +130,9 @@ public sealed class VehicleServiceTests
             throw new NotSupportedException();
 
         public Task<Vehicle?> FindByPlateKeyAsync(string registrationPlateKey, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Vehicle?> FindByCurrentDriverAsync(int driverId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public void Add(Vehicle vehicle) => throw new NotSupportedException();

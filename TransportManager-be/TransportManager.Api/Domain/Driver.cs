@@ -17,6 +17,12 @@ public sealed class Driver
 
     public string? Note { get; set; }
 
+    /// <summary>
+    /// The vehicle the driver is currently assigned to, or null. The assignment is stored on the
+    /// vehicle; loaded with the driver by the repository.
+    /// </summary>
+    public Vehicle? CurrentVehicle { get; set; }
+
     public bool IsActive { get; set; } = true;
 
     public string? DeactivationReason { get; set; }

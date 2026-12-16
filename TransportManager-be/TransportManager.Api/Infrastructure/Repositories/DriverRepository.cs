@@ -7,13 +7,15 @@ namespace TransportManager.Api.Infrastructure.Repositories;
 public sealed class DriverRepository(AppDbContext dbContext) : IDriverRepository
 {
     public Task<List<Driver>> ListAllAsync(CancellationToken cancellationToken = default) =>
-        dbContext.Drivers.AsNoTracking().ToListAsync(cancellationToken);
+        dbContext.Drivers.AsNoTracking().Include(driver => driver.CurrentVehicle).ToListAsync(cancellationToken);
 
     public Task<Driver?> FindAsync(int id, CancellationToken cancellationToken = default) =>
-        dbContext.Drivers.AsNoTracking().FirstOrDefaultAsync(driver => driver.Id == id, cancellationToken);
+        dbContext.Drivers.AsNoTracking()
+            .Include(driver => driver.CurrentVehicle)
+            .FirstOrDefaultAsync(driver => driver.Id == id, cancellationToken);
 
     public Task<Driver?> FindForUpdateAsync(int id, CancellationToken cancellationToken = default) =>
-        dbContext.Drivers.FirstOrDefaultAsync(driver => driver.Id == id, cancellationToken);
+        dbContext.Drivers.Include(driver => driver.CurrentVehicle).FirstOrDefaultAsync(driver => driver.Id == id, cancellationToken);
 
     public void Add(Driver driver) => dbContext.Drivers.Add(driver);
 }

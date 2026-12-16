@@ -14,6 +14,7 @@ namespace TransportManager.Api.Services;
 
 public sealed class DriverService(
     IDriverRepository driverRepository,
+    IVehicleRepository vehicleRepository,
     IUnitOfWork unitOfWork,
     IAuditEntryRepository auditEntryRepository,
     SqliteBusyRetryPolicy sqliteBusyRetryPolicy,
@@ -44,6 +45,36 @@ public sealed class DriverService(
         var (pageDrivers, totalPages) = ListPaging.TakePage(matching, page);
         var items = mapper.Map<List<DriverDto>>(pageDrivers);
         return new DriverListDto(items, page, ListPaging.PageSize, matching.Count, totalPages);
+    }
+
+    public async Task<List<DriverDto>> GetAssignableDriversAsync(
+        int? vehicleId,
+        CancellationToken cancellationToken = default)
+    {
+        var drivers = await ExecuteWithBusyRetryAsync(
+            "AssignableDriverListRead",
+            async retryCancellationToken =>
+            {
+                // Read in one attempt, so a retry never pairs a vehicle check with a later driver list.
+                if (vehicleId is { } id && await vehicleRepository.FindAsync(id, retryCancellationToken) is null)
+                {
+                    throw new NotFoundException("VEHICLE_NOT_FOUND", "Vozilo nije pronađeno.");
+                }
+
+                return await driverRepository.ListAllAsync(retryCancellationToken);
+            },
+            cancellationToken);
+
+        // Drivers without a vehicle, plus the given vehicle's own driver (docs/DESIGN.md, "Driver picker").
+        var assignable = drivers
+            .Where(driver => driver.CurrentVehicle is null
+                || (vehicleId is not null && driver.CurrentVehicle.Id == vehicleId))
+            .OrderBy(driver => driver.LastName, SerbianComparer)
+            .ThenBy(driver => driver.FirstName, SerbianComparer)
+            .ThenBy(driver => driver.Id)
+            .ToList();
+
+        return mapper.Map<List<DriverDto>>(assignable);
     }
 
     public async Task<DriverDto> GetDriverAsync(int id, CancellationToken cancellationToken = default)

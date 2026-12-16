@@ -63,6 +63,8 @@ public static class AuditOperations
     public const string VehicleUpdated = "VehicleUpdated";
 
     public const string VehicleStatusChanged = "VehicleStatusChanged";
+
+    public const string VehicleDriverChanged = "VehicleDriverChanged";
 }
 
 public static class AuditEntityTypes

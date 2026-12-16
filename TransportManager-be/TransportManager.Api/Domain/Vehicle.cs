@@ -38,6 +38,15 @@ public sealed class Vehicle
     /// <summary>The operational status; loaded with the vehicle by the repository.</summary>
     public VehicleStatus Status { get; set; } = null!;
 
+    /// <summary>
+    /// The driver currently assigned to the vehicle; null when it has none. A driver is on at most
+    /// one vehicle, which a unique index guarantees (docs/DESIGN.md, one vehicle per driver).
+    /// </summary>
+    public int? CurrentDriverId { get; set; }
+
+    /// <summary>The current driver; loaded with the vehicle by the repository.</summary>
+    public Driver? CurrentDriver { get; set; }
+
     public bool IsActive { get; set; } = true;
 
     public string? DeactivationReason { get; set; }

@@ -175,7 +175,7 @@ public sealed class VehicleListTests
     }
 
     [Fact]
-    public async Task Each_item_has_exactly_the_agreed_vehicle_fields_without_the_current_driver()
+    public async Task Each_item_has_exactly_the_agreed_vehicle_fields()
     {
         await using var factory = await CreateFactoryAsync();
         var full = await SeedVehicleAsync(
@@ -200,7 +200,7 @@ public sealed class VehicleListTests
             [
                 "id", "plate", "make", "model", "startingMileage", "estimatedMileage", "registrationExpiresOn",
                 "registrationExpiryWarning", "nextInspectionOn", "nextInspectionWarning", "consumptionNorm",
-                "status", "isActive", "deactivation", "version"
+                "status", "currentDriver", "isActive", "deactivation", "version"
             ],
             item.EnumerateObject().Select(property => property.Name)));
 
@@ -218,6 +218,7 @@ public sealed class VehicleListTests
         Assert.Equal(JsonValueKind.Number, first.GetProperty("consumptionNorm").ValueKind);
         Assert.Equal(32.5m, first.GetProperty("consumptionNorm").GetDecimal());
         Assert.Equal("IN_SERVICE", first.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("currentDriver").ValueKind);
         Assert.True(first.GetProperty("isActive").GetBoolean());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("deactivation").ValueKind);
         Assert.Equal(7, first.GetProperty("version").GetInt32());

@@ -17,6 +17,7 @@ namespace TransportManager.Api.Services;
 public sealed class VehicleService(
     IVehicleRepository vehicleRepository,
     IVehicleStatusRepository vehicleStatusRepository,
+    IDriverRepository driverRepository,
     IAuditEntryRepository auditEntryRepository,
     IUnitOfWork unitOfWork,
     SqliteBusyRetryPolicy sqliteBusyRetryPolicy,
@@ -429,6 +430,152 @@ public sealed class VehicleService(
         }
     }
 
+    public async Task<VehicleDto> AssignDriverAsync(
+        ClaimsPrincipal actor,
+        int id,
+        AssignVehicleDriverRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+        var sentVersion = request.Version
+            ?? throw new ArgumentException("The version was not validated before the service ran.", nameof(request));
+
+        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+            "VehicleDriverAssignmentTransaction",
+            retryCancellationToken => AssignDriverOnceAsync(
+                actorUserId,
+                actorName,
+                id,
+                sentVersion,
+                request.DriverId,
+                retryCancellationToken),
+            cancellationToken);
+
+        if (changed)
+        {
+            logger.LogInformation(
+                "Vehicle {VehicleId} driver changed to {DriverId} by user {ActorUserId}",
+                updated.Id,
+                updated.CurrentDriver?.Id,
+                actorUserId);
+        }
+
+        return updated;
+    }
+
+    private async Task<(VehicleDto Vehicle, bool Changed)> AssignDriverOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        int sentVersion,
+        int? newDriverId,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: vehicle exists, version, driver exists, then
+            // the driver is not on another vehicle. The transaction holds the write lock, so nothing
+            // changes between these reads and the save.
+            var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
+
+            // The version the client sent is compared, never the one just loaded.
+            if (vehicle.Version != sentVersion)
+            {
+                throw VersionConflict();
+            }
+
+            Driver? newDriver = null;
+            if (newDriverId is { } driverId)
+            {
+                // Read without change tracking: a tracked driver would bring its tracked vehicle along,
+                // and EF Core would then take the driver off that vehicle on its own, moving the driver.
+                newDriver = await driverRepository.FindAsync(driverId, cancellationToken)
+                    ?? throw new NotFoundException("DRIVER_NOT_FOUND", "Vozač nije pronađen.");
+
+                // The driver's own vehicle is never "another vehicle": choosing the current driver is a no-op.
+                var holder = await vehicleRepository.FindByCurrentDriverAsync(driverId, cancellationToken);
+                if (holder is not null && holder.Id != vehicle.Id)
+                {
+                    throw DriverAlreadyAssigned(holder.RegistrationPlate);
+                }
+            }
+
+            // Checked explicitly, not through EF Core change tracking (docs/DESIGN.md, "Dodeli vozača").
+            if (vehicle.CurrentDriverId == newDriverId)
+            {
+                // The current driver (or none) with a current version: nothing is written or audited.
+                var unchanged = ToDto(vehicle, Today());
+                await unitOfWork.CommitAsync(cancellationToken);
+                return (unchanged, false);
+            }
+
+            // The names as they are now: a later rename does not change this entry.
+            var oldDriver = DriverReference(vehicle.CurrentDriver);
+            // Only the foreign key changes, so this save writes the edited vehicle's row and nothing else.
+            vehicle.CurrentDriverId = newDriver?.Id;
+            vehicle.Version++;
+
+            // The vehicle is saved before the audit entry is added, so the order of the writes is
+            // fixed; both commit together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = AuditOperations.VehicleDriverChanged,
+                EntityType = AuditEntityTypes.Vehicle,
+                EntityId = vehicle.Id.ToString(CultureInfo.InvariantCulture),
+                EntityKey = vehicle.RegistrationPlate,
+                Changes = JsonSerializer.Serialize(new
+                {
+                    CurrentDriver = new { Old = oldDriver, New = DriverReference(newDriver) }
+                })
+            });
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit. The new driver
+            // is not tracked, so the reply takes it from the driver read above.
+            var updated = ToDto(vehicle, Today()) with
+            {
+                CurrentDriver = newDriver is null ? null : mapper.Map<VehicleCurrentDriverDto>(newDriver)
+            };
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (updated, true);
+        }
+        catch (DbUpdateException exception) when (newDriverId is { } driverId && IsCurrentDriverUniqueViolation(exception))
+        {
+            // The unique index caught a driver who reached another vehicle past the check above;
+            // nothing of this attempt was committed, and the error names that vehicle's plate.
+            unitOfWork.DiscardFailedAttempt();
+            var holder = await vehicleRepository.FindByCurrentDriverAsync(driverId, cancellationToken)
+                ?? throw new InvalidOperationException(
+                    "The current-driver index rejected the assignment, but no vehicle holds the driver.", exception);
+            throw DriverAlreadyAssigned(holder.RegistrationPlate);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The audit form of a driver reference: <c>{ "Id": 7, "Name": "Petrović Marko" }</c>, or null
+    /// for no driver (docs/DESIGN.md, "Vehicle and driver audit entries").
+    /// </summary>
+    private static object? DriverReference(Driver? driver) =>
+        driver is null ? null : new { driver.Id, Name = $"{driver.LastName} {driver.FirstName}" };
+
     /// <summary>
     /// The request attributes have already validated the format; the values are normalized here so
     /// that what is stored never depends on how the client formatted them. Only the plate is
@@ -492,6 +639,13 @@ public sealed class VehicleService(
     private static bool IsPlateKeyUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqliteException
         && sqliteException.Message.Contains("Vehicles.RegistrationPlateKey", StringComparison.Ordinal);
+
+    private static bool IsCurrentDriverUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqliteException
+        && sqliteException.Message.Contains("Vehicles.CurrentDriverId", StringComparison.Ordinal);
+
+    private static BadRequestException DriverAlreadyAssigned(string plate) =>
+        new("DRIVER_ALREADY_ASSIGNED", $"Vozač je već dodeljen vozilu {plate}.");
 
     private static BadRequestException PlateTaken(string existingPlate) =>
         new("VEHICLE_PLATE_TAKEN", $"Vozilo sa registarskom oznakom {existingPlate} već postoji.");

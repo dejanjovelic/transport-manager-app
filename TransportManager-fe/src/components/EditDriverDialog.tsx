@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
 import { driverQueryKeys, getDriver, updateDriver, type Driver } from "../api/drivers";
+import { vehicleQueryKeys } from "../api/vehicles";
 import { isUnauthorized } from "../api/requestFailure";
 import { usePopUps } from "../context/PopUpContextDefinition";
 import { replaceDriverRows } from "../utils/driverCache";
@@ -50,6 +51,8 @@ export function EditDriverDialog({ driver, onClose }: { driver: Driver; onClose:
       outcome.succeeded();
       // Updated in place from the reply: the row stays in the current view until the list is read again.
       replaceDriverRows(queryClient, updated);
+      // The vehicle list shows the driver's name; it is read again the next time it is shown.
+      void queryClient.invalidateQueries({ queryKey: vehicleQueryKeys.all, refetchType: "none" });
       onClose();
       // Also after a save that changed nothing: the data is saved as shown.
       popUps.show(`Podaci vozača ${updated.lastName} ${updated.firstName} su sačuvani.`);

@@ -8,6 +8,7 @@ export type VehicleListParams = NonNullable<paths["/api/vehicles"]["get"]["param
 export type CreateVehicleRequest = components["schemas"]["CreateVehicleRequestDto"];
 export type UpdateVehicleRequest = components["schemas"]["UpdateVehicleRequestDto"];
 export type ChangeVehicleStatusRequest = components["schemas"]["ChangeVehicleStatusRequestDto"];
+export type AssignVehicleDriverRequest = components["schemas"]["AssignVehicleDriverRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 /** Query keys of vehicle server state; `all` prefixes every vehicle query, `list` every page. */
@@ -61,6 +62,20 @@ export async function updateVehicle(id: number, request: UpdateVehicleRequest): 
 export async function changeVehicleStatus(id: number, request: ChangeVehicleStatusRequest): Promise<Vehicle> {
   const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
   const response = await api.put<Vehicle>(`/vehicles/${id}/status`, request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
+ * Assigns a driver to a vehicle, or removes its driver with `driverId: null`, when `version` is still
+ * current, and returns the vehicle (with the same version when the choice equals its current driver).
+ */
+export async function assignVehicleDriver(id: number, request: AssignVehicleDriverRequest): Promise<Vehicle> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.put<Vehicle>(`/vehicles/${id}/driver`, request, {
     headers: {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },

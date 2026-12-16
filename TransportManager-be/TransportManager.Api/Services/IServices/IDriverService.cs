@@ -11,6 +11,14 @@ public interface IDriverService
     /// </summary>
     Task<DriverListDto> GetDriversAsync(int page, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Reads, without paging, the drivers the driver picker offers: every driver without a vehicle
+    /// plus, when <paramref name="vehicleId"/> is given, that vehicle's current driver; sorted by
+    /// last name, first name, and identifier in the Serbian alphabet. An unknown vehicle is
+    /// <c>VEHICLE_NOT_FOUND</c>.
+    /// </summary>
+    Task<List<DriverDto>> GetAssignableDriversAsync(int? vehicleId, CancellationToken cancellationToken = default);
+
     /// <summary>Reads one driver; an unknown identifier is <c>DRIVER_NOT_FOUND</c>.</summary>
     Task<DriverDto> GetDriverAsync(int id, CancellationToken cancellationToken = default);
 

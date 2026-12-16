@@ -8,6 +8,8 @@ public sealed class DriverMappingProfile : Profile
 {
     public DriverMappingProfile()
     {
+        CreateMap<Vehicle, DriverCurrentVehicleDto>()
+            .ForCtorParam(nameof(DriverCurrentVehicleDto.Plate), options => options.MapFrom(vehicle => vehicle.RegistrationPlate));
         CreateMap<Driver, DriverDto>()
             .ForCtorParam(
                 nameof(DriverDto.Deactivation),

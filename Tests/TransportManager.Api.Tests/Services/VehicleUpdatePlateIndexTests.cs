@@ -100,6 +100,9 @@ public sealed class VehicleUpdatePlateIndexTests
             return inner.FindByPlateKeyAsync(registrationPlateKey, cancellationToken);
         }
 
+        public Task<Vehicle?> FindByCurrentDriverAsync(int driverId, CancellationToken cancellationToken = default) =>
+            inner.FindByCurrentDriverAsync(driverId, cancellationToken);
+
         public void Add(Vehicle vehicle) => inner.Add(vehicle);
     }
 }
