@@ -27,7 +27,7 @@ const genericFailureMessage = "Vozilo nije sačuvano. Pokušajte ponovo.";
 const pickerHint = "Prikazani su samo aktivni vozači koji nisu dodeljeni drugom vozilu.";
 const pickerFailureMessage = "Lista vozača trenutno nije dostupna.";
 const alreadyAssignedMessage = "Vozač je već dodeljen vozilu NS 101-AB.";
-const noDriver = "— bez vozača —";
+const noDriver = "— Bez vozača —";
 
 function vehicle(overrides: Partial<Vehicle> & Pick<Vehicle, "id" | "plate">): Vehicle {
   return {
@@ -257,7 +257,7 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
   });
 
   describe("driver field", () => {
-    it("offers the drivers without a vehicle in the server's order after — bez vozača —, with the hint, and no driver chosen", async () => {
+    it("offers the drivers without a vehicle in the server's order after — Bez vozača —, with the hint, and no driver chosen", async () => {
       const { pickerParams } = await start([], "Operator", [{ status: 200, data: [ana, marko] }]);
 
       const panel = await openPanel();

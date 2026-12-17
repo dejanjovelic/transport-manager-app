@@ -21,7 +21,7 @@ const pickerFailureMessage = "Lista vozača trenutno nije dostupna.";
 const genericFailureMessage = "Vozač vozila nije sačuvan. Pokušajte ponovo.";
 
 const dialogTitle = "Dodela vozača";
-const noDriver = "— bez vozača —";
+const noDriver = "— Bez vozača —";
 
 const marko = { id: 7, firstName: "Marko", lastName: "Petrović" };
 
@@ -194,10 +194,17 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
       { vehicle, pickerReplies: [{ status: 200, data: [ana, jovan] }] },
     );
     const listReadsBefore = server.calls("get", "/vehicles");
-    expect(within(screen.getByRole("table")).getAllByRole("cell")[3]).toHaveTextContent("—");
+    expect(within(screen.getByRole("table")).getAllByRole("cell")[3]).toHaveTextContent(/^Bez vozača$/);
     const dialog = await openDialog();
-    expect(await pickerOf(dialog)).toHaveValue("");
-    expect(within(dialog).getByText(/^Trenutni vozač:/)).toHaveTextContent("Trenutni vozač: —");
+    const picker = await pickerOf(dialog);
+    expect(picker).toHaveValue("");
+    expect(within(dialog).getByText(/^Trenutni vozač:/)).toHaveTextContent(/^Trenutni vozač: nema$/);
+    expect(within(dialog).getByText("nema")).toHaveClass("empty-value");
+    expect(within(dialog).queryByText("—")).not.toBeInTheDocument();
+    // The "no driver" option is a choice, not an empty value: it keeps its dashes and is not italic.
+    const noDriverOption = within(picker).getByRole("option", { name: noDriver });
+    expect(noDriverOption).not.toHaveClass("empty-value");
+    expect(noDriverOption.querySelector(".empty-value")).toBeNull();
     expect(driverListsStale(queryClient)).toBe(false);
     await choose(dialog, "Ilić Ana");
 
@@ -226,7 +233,7 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
     expect(popUpTexts()).toEqual(["Vozač vozila BG 253-KL je promenjen."]);
   });
 
-  it("removes the driver with — bez vozača —, sends null, and shows the removal pop-up", async () => {
+  it("removes the driver with — Bez vozača —, sends null, and shows the removal pop-up", async () => {
     const { bodies, queryClient } = await start([saved({ currentDriver: null, version: 5 })]);
     const dialog = await openDialog();
     await choose(dialog, noDriver);
@@ -236,7 +243,7 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(bodies).toEqual([{ driverId: null, version: 4 }]);
     expect(popUpTexts()).toEqual(["Vozač je uklonjen sa vozila BG 253-KL."]);
-    expect(within(screen.getByRole("table")).getAllByRole("cell")[3]).toHaveTextContent("—");
+    expect(within(screen.getByRole("table")).getAllByRole("cell")[3]).toHaveTextContent(/^Bez vozača$/);
     expect(driverListsStale(queryClient)).toBe(true);
   });
 
@@ -253,7 +260,7 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
     expect(driverListsStale(queryClient)).toBe(false);
   });
 
-  it("closes without a pop-up when — bez vozača — is saved for a vehicle without a driver", async () => {
+  it("closes without a pop-up when — Bez vozača — is saved for a vehicle without a driver", async () => {
     const vehicle: Vehicle = { ...row, currentDriver: null };
     const { bodies } = await start([{ status: 200, data: vehicle }], { vehicle });
     const dialog = await openDialog();
@@ -314,7 +321,7 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
     });
   });
 
-  // Not to `— bez vozača —`: saving that would remove the vehicle's driver.
+  // Not to `— Bez vozača —`: saving that would remove the vehicle's driver.
   it("on DRIVER_ALREADY_ASSIGNED goes back to the current driver before the reload answers, and stays there when the reload fails", async () => {
     let answerReload!: (reply: Reply) => void;
     const reload = new Promise<Reply>((resolve) => {

@@ -1,9 +1,12 @@
 import type { ExpiryWarning } from "../api/vehicles";
 import { formatCalendarDate } from "../utils/vehicleDisplay";
 
-/** An absent value, `—`, muted. */
-export function EmptyValue() {
-  return <span className="empty-value">—</span>;
+/**
+ * An empty value as muted italic text: a state text such as `Bez vozača`, or `nije uneto` for a
+ * field that is simply not filled. It is plain text, so a screen reader reads it as written.
+ */
+export function EmptyValue({ text }: { text: string }) {
+  return <span className="empty-value">{text}</span>;
 }
 
 /**
@@ -17,7 +20,7 @@ export function ExpiryDate({ date, warning, prefix }: { date: string | null; war
       {/* The spaces between the parts keep them apart for a screen reader; the gap spaces them visually. */}
       {prefix !== undefined && <><span className="expiry-date__prefix">{prefix}</span>{" "}</>}
       {date === null ? (
-        <EmptyValue />
+        <EmptyValue text="nije uneto" />
       ) : (
         <>
           <span>{formatCalendarDate(date)}</span>

@@ -103,9 +103,15 @@ describe("driver list page", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
       ["Anić Marko", "064 123 4567", "BG 253-KL", "Aktivan"],
-      ["Đorđević Đorđe", "", "—", "Aktivan"],
+      ["Đorđević Đorđe", "nije uneto", "Bez vozila", "Aktivan"],
     ]);
-    expect(within(rows[1]).getByText("—")).toHaveClass("empty-value");
+    // The missing phone number and vehicle are muted italic text that a screen reader reads as written.
+    const empty = within(rows[1]).getAllByRole("cell");
+    expect(empty[1]).toHaveAccessibleName("nije uneto");
+    expect(within(empty[1]).getByText("nije uneto")).toHaveClass("empty-value");
+    expect(empty[2]).toHaveAccessibleName("Bez vozila");
+    expect(within(empty[2]).getByText("Bez vozila")).toHaveClass("empty-value");
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
     expect(screen.queryByText("Vozi noću.")).not.toBeInTheDocument();
   });
 
@@ -258,10 +264,12 @@ describe("driver list page", () => {
         ]);
       expect(cards[0].querySelector(".record-card__middle .contact")).toHaveTextContent("064 123 4567");
       expect(facts(cards[0])).toEqual([["Vozilo", "BG 253-KL"]]);
-      // A driver without a phone number shows only the vehicle line, here `—`.
+      // A driver without a phone number shows only the vehicle line, here `Bez vozila`, and no `nije uneto`.
       expect(cards[1].querySelector(".record-card__middle .contact")).toBeNull();
-      expect(facts(cards[1])).toEqual([["Vozilo", "—"]]);
-      expect(within(cards[1]).getByText("—")).toHaveClass("empty-value");
+      expect(facts(cards[1])).toEqual([["Vozilo", "Bez vozila"]]);
+      expect(within(cards[1]).getByText("Bez vozila")).toHaveClass("empty-value");
+      expect(within(cards[1]).queryByText("nije uneto")).not.toBeInTheDocument();
+      expect(screen.queryByText("—")).not.toBeInTheDocument();
       for (const card of cards) {
         expect(within(card).queryByText(/^(Aktivan|Neaktivan)$/)).not.toBeInTheDocument();
         expect(within(card).queryByRole("button")).not.toBeInTheDocument();

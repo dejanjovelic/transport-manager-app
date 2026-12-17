@@ -10,8 +10,9 @@ import { replaceVehicleRows } from "../utils/vehicleCache";
 import { useVehicleDriverWriteOutcome } from "../utils/useVehicleDriverWriteOutcome";
 import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
+import { EmptyValue } from "./ExpiryDate";
 
-/** The chosen driver's identifier as the select's value; empty for `— bez vozača —`. */
+/** The chosen driver's identifier as the select's value; empty for `— Bez vozača —`. */
 type AssignForm = { driverId: string };
 
 type DriverOption = { id: number | string; firstName: string; lastName: string };
@@ -142,7 +143,7 @@ export function AssignVehicleDriverDialog({ vehicle, onClose }: { vehicle: Vehic
       if (failure.kind === "rejection" && failure.code === "DRIVER_ALREADY_ASSIGNED") {
         // Someone gave the driver another vehicle after the picker loaded. The choice goes back to
         // the vehicle's own driver before the reload, so a failed reload cannot leave the refused
-        // driver chosen in a disabled picker. Not to `— bez vozača —`: saving that removes the driver.
+        // driver chosen in a disabled picker. Not to `— Bez vozača —`: saving that removes the driver.
         setValue("driverId", toForm(loaded).driverId);
         await reloadPicker();
       } else if (failure.kind === "rejection" && failure.code === "VEHICLE_VERSION_CONFLICT") {
@@ -171,7 +172,7 @@ export function AssignVehicleDriverDialog({ vehicle, onClose }: { vehicle: Vehic
     <Dialog title="Dodela vozača" icon={UserRoundCog} tone="info" onEscape={close}>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <p className="field-hint">Registarska oznaka: <strong>{loaded.plate}</strong></p>
-        <p className="field-hint">Trenutni vozač: <strong>{own ? driverName(own) : "—"}</strong></p>
+        <p className="field-hint">Trenutni vozač: {own ? <strong>{driverName(own)}</strong> : <EmptyValue text="nema" />}</p>
 
         <label htmlFor="assign-vehicle-driver">Vozač</label>
         <select
@@ -180,7 +181,7 @@ export function AssignVehicleDriverDialog({ vehicle, onClose }: { vehicle: Vehic
           disabled={!assignable.isSuccess}
           {...register("driverId")}
         >
-          <option value="">— bez vozača —</option>
+          <option value="">— Bez vozača —</option>
           {drivers.map((driver) => (
             <option key={driver.id} value={String(driver.id)}>{driverName(driver)}</option>
           ))}

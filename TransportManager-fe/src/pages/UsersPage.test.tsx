@@ -176,7 +176,7 @@ describe("user list page", () => {
       within(getUserRow(username))
         .getAllByRole("cell")
         .map((cell) =>
-          Array.from(cell.querySelectorAll(".person__name, .person__username, .status-pill, .row-flag, .contact > div"))
+          Array.from(cell.querySelectorAll(".person__name, .person__username, .status-pill, .row-flag, .contact > *"))
             .map((part) => part.textContent)
             .concat(cell.querySelector(".role-badge")?.textContent ?? []),
         );
@@ -186,18 +186,18 @@ describe("user list page", () => {
       ["Aktivan"],
       ["petar@example.com", "011 123 456"],
     ]);
-    expect(cells("operater").slice(0, 4)).toEqual([["Ana Anić", "operater"], ["Operater"], ["Aktivan", "Zaključan"], ["", ""]]);
+    expect(cells("operater").slice(0, 4)).toEqual([["Ana Anić", "operater"], ["Operater"], ["Aktivan", "Zaključan"], ["nije uneto"]]);
     expect(cells("posmatrac").slice(0, 4)).toEqual([
       ["Đorđe Đorđević", "posmatrac"],
       ["Posmatrač"],
       ["Aktivan", "Čeka promenu lozinke"],
-      ["", ""],
+      ["nije uneto"],
     ]);
     expect(cells("bezuloge").slice(0, 4)).toEqual([
       ["Nikola Nikolić", "bezuloge"],
       ["Neispravna uloga"],
       ["Aktivan"],
-      ["", ""],
+      ["nije uneto"],
     ]);
 
     // The decorative initials are shown but hidden from screen readers, so the row's name starts
@@ -1522,6 +1522,48 @@ describe("more-actions menu on the user list", () => {
     expect(top).toBeGreaterThanOrEqual(8);
     expect(parseFloat(menu.style.left) + 240).toBeLessThanOrEqual(window.innerWidth - 8);
     expect(within(menu).getByRole("menuitem", { name: "Promeni ulogu" })).toHaveFocus();
+  });
+});
+
+describe("empty contact values on the user list", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+    setScreen("wide");
+  });
+
+  const users = () =>
+    list([
+      row({ username: "samoemail", email: "ana@example.com" }),
+      row({ username: "samotelefon", phoneNumber: "060 111 222" }),
+      row({ username: "bezkontakta" }),
+    ]);
+
+  it("shows only the contact values that exist, and one muted nije uneto when both are missing", async () => {
+    start("/korisnici", { users: () => ({ status: 200, data: users() }) });
+
+    await findUserRow("bezkontakta");
+    const contact = (username: string) => within(getUserRow(username)).getAllByRole("cell")[3];
+    const lines = (username: string) => Array.from(contact(username).querySelectorAll(".contact > *")).map((line) => line.textContent);
+    expect(lines("samoemail")).toEqual(["ana@example.com"]);
+    expect(lines("samotelefon")).toEqual(["060 111 222"]);
+    expect(within(contact("samotelefon")).getByText("060 111 222")).toHaveClass("contact__phone");
+    expect(lines("bezkontakta")).toEqual(["nije uneto"]);
+    expect(within(contact("bezkontakta")).getByText("nije uneto")).toHaveClass("empty-value");
+    expect(contact("bezkontakta")).toHaveAccessibleName("nije uneto");
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
+  });
+
+  it("leaves the contact block out of the card of a user with neither email nor phone", async () => {
+    setScreen("narrow");
+    start("/korisnici", { users: () => ({ status: 200, data: users() }) });
+
+    const card = await findUserCard("bezkontakta");
+    expect(card.querySelector(".contact")).toBeNull();
+    expect(within(card).queryByText("nije uneto")).not.toBeInTheDocument();
+    expect(Array.from(getUserCard("samoemail").querySelectorAll(".contact > *")).map((line) => line.textContent)).toEqual(["ana@example.com"]);
+    expect(Array.from(getUserCard("samotelefon").querySelectorAll(".contact > *")).map((line) => line.textContent)).toEqual(["060 111 222"]);
   });
 });
 

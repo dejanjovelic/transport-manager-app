@@ -163,6 +163,11 @@ describe("list styles", () => {
     expect(narrowSwitch?.style.getPropertyValue("width")).toBe("100%");
   });
 
+  it("shows an empty value as muted italic text that stays readable on a white row", () => {
+    expect(colourOf(".empty-value", "font-style")).toBe("italic");
+    expect(contrast(colourOf(".empty-value", "color"), "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("lets a list page use the full width of the content area", () => {
     const sectionRules = rules.filter((rule) =>
       selectors(rule).some((selector) => selector.endsWith(".users-page > section")) && rule.style.getPropertyValue("width") !== "");
@@ -182,6 +187,29 @@ describe("list styles", () => {
       );
       expect(cascaded(screen.getByTestId("row"), "flex-wrap", false)).toBe("nowrap");
       expect(cascaded(screen.getByTestId("card"), "flex-wrap", false)).toBe("wrap");
+    });
+
+    it("keeps an empty value on one line in a deadline and in the status cell, and lets it wrap in a card", () => {
+      render(
+        <>
+          <table className="data-table">
+            <tbody>
+              <tr>
+                <td className="vehicle-status"><span className="empty-value" data-testid="status">Nepoznat status</span></td>
+                <td>
+                  <div className="deadlines">
+                    <span className="expiry-date"><span className="empty-value" data-testid="deadline">nije uneto</span></span>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <dd><span className="expiry-date"><span className="empty-value" data-testid="card">nije uneto</span></span></dd>
+        </>,
+      );
+      expect(cascaded(screen.getByTestId("deadline"), "white-space", false)).toBe("nowrap");
+      expect(cascaded(screen.getByTestId("status"), "white-space", false)).toBe("nowrap");
+      expect(cascaded(screen.getByTestId("card"), "white-space", false)).not.toBe("nowrap");
     });
 
     it("lets only a marked heading wrap, and keeps the plate on one line", () => {

@@ -11,6 +11,7 @@ import { vehicleStatusLabels } from "../utils/vehicleDisplay";
 import { useVehicleDriverWriteOutcome } from "../utils/useVehicleDriverWriteOutcome";
 import { ButtonLabel } from "./ButtonLabel";
 import { Dialog } from "./Dialog";
+import { EmptyValue } from "./ExpiryDate";
 
 type StatusForm = { status: string };
 
@@ -112,7 +113,10 @@ export function ChangeVehicleStatusDialog({ vehicle, onClose }: { vehicle: Vehic
     <Dialog title="Promena statusa vozila" icon={ArrowRightLeft} tone="info" onEscape={close}>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <p className="field-hint">Registarska oznaka: <strong>{loaded.plate}</strong></p>
-        <p className="field-hint">Trenutni status: <strong>{knownStatus ? vehicleStatusLabels[loaded.status] : "—"}</strong></p>
+        <p className="field-hint">
+          Trenutni status:{" "}
+          {knownStatus ? <strong>{vehicleStatusLabels[loaded.status]}</strong> : <EmptyValue text="nepoznat" />}
+        </p>
 
         <label htmlFor="change-vehicle-status">Status</label>
         <select

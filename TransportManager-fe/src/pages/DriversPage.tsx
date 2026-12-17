@@ -36,7 +36,7 @@ function DriverRow({ driver, onEdit }: { driver: Driver; onEdit?: (driver: Drive
   return (
     <tr className={driver.isActive ? undefined : "users-table__row--inactive"}>
       <td>{driver.lastName} {driver.firstName}</td>
-      <td>{driver.phoneNumber}</td>
+      <td>{driver.phoneNumber ? driver.phoneNumber : <EmptyValue text="nije uneto" />}</td>
       <td><CurrentVehicle driver={driver} /></td>
       <td><StatusPill isActive={driver.isActive} /></td>
       {onEdit && (
@@ -48,9 +48,9 @@ function DriverRow({ driver, onEdit }: { driver: Driver; onEdit?: (driver: Drive
   );
 }
 
-/** The plate of the vehicle the driver is on, or a muted `—`. */
+/** The plate of the vehicle the driver is on, or a muted `Bez vozila`. */
 function CurrentVehicle({ driver }: { driver: Driver }) {
-  return driver.currentVehicle ? <>{driver.currentVehicle.plate}</> : <EmptyValue />;
+  return driver.currentVehicle ? <>{driver.currentVehicle.plate}</> : <EmptyValue text="Bez vozila" />;
 }
 
 /**

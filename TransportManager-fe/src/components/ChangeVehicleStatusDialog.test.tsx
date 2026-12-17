@@ -51,12 +51,12 @@ const saved = (overrides: Partial<Vehicle>): Reply => ({ status: 200, data: { ..
  * Answers each status change with the next reply in order (the last one repeats) and each read of
  * the vehicle with `reloadReply`.
  */
-async function start(saveReplies: Reply[], options: { reloadReply?: Reply } = {}) {
+async function start(saveReplies: Reply[], options: { reloadReply?: Reply; listRow?: Vehicle } = {}) {
   const server = createSessionServer();
   server.on("get /auth/session", (config) =>
     reply(config, { status: 200, data: { ...testUser, role: "Operator", requiresPasswordChange: false, ...defaultLifetime } }),
   );
-  server.on("get /vehicles", (config) => reply(config, { status: 200, data: list([row]) }));
+  server.on("get /vehicles", (config) => reply(config, { status: 200, data: list([options.listRow ?? row]) }));
   const replies = [...saveReplies];
   const bodies: unknown[] = [];
   server.on("put /vehicles/1/status", (config: InternalAxiosRequestConfig) => {
@@ -93,6 +93,17 @@ describe("change vehicle status dialog", { timeout: 20_000 }, () => {
 
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
+  });
+
+  it("shows Trenutni status: nepoznat, muted and italic, for a status code the frontend does not know", async () => {
+    await start([saved({})], { listRow: { ...row, status: "LEGACY" } });
+
+    expect(within(screen.getByRole("table")).getAllByRole("cell")[2]).toHaveTextContent(/^Nepoznat status$/);
+    const dialog = await openDialog();
+
+    expect(within(dialog).getByText(/^Trenutni status:/)).toHaveTextContent(/^Trenutni status: nepoznat$/);
+    expect(within(dialog).getByText("nepoznat")).toHaveClass("empty-value");
+    expect(within(dialog).queryByText("—")).not.toBeInTheDocument();
   });
 
   it("opens as a centred dialog from the row's Još menu, with the Serbian labels, the current status chosen, and focus on the choice", async () => {

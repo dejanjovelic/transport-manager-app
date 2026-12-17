@@ -9,6 +9,7 @@ import { CreateUserDialog } from "../components/CreateUserDialog";
 import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
 import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
 import { EmptyState } from "../components/EmptyState";
+import { EmptyValue } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
 import { MoreActionsMenu } from "../components/MoreActionsMenu";
 import { ReactivateUserDialog } from "../components/ReactivateUserDialog";
@@ -217,11 +218,13 @@ function UserFlags({ user }: { user: UserListItem }) {
   );
 }
 
+/** Email above phone, only the values that exist; a single muted `nije uneto` when both are missing. */
 function UserContact({ user }: { user: UserListItem }) {
   return (
     <div className="contact">
-      <div>{user.email}</div>
-      <div className="contact__phone">{user.phoneNumber}</div>
+      {user.email && <div>{user.email}</div>}
+      {user.phoneNumber && <div className="contact__phone">{user.phoneNumber}</div>}
+      {!user.email && !user.phoneNumber && <EmptyValue text="nije uneto" />}
     </div>
   );
 }

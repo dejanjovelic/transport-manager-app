@@ -120,7 +120,7 @@ export function CreateVehicleDialog({ onClose }: { onClose: () => void }) {
           disabled={!unassigned.isSuccess}
           {...register("driverId")}
         >
-          <option value="">— bez vozača —</option>
+          <option value="">— Bez vozača —</option>
           {drivers.map((driver) => (
             <option key={driver.id} value={String(driver.id)}>{`${driver.lastName} ${driver.firstName}`}</option>
           ))}
