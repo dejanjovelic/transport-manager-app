@@ -101,4 +101,19 @@ public sealed class VehiclesController(IVehicleService vehicleService) : Control
         AssignVehicleDriverRequestDto request,
         CancellationToken cancellationToken) =>
         await vehicleService.AssignDriverAsync(User, id, request, cancellationToken);
+
+    [HttpPost("{id:int}/deactivate")]
+    [Authorize(Policy = AuthenticationPolicies.Administrator)]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<VehicleDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<VehicleDto>> DeactivateVehicle(
+        int id,
+        DeactivateVehicleRequestDto request,
+        CancellationToken cancellationToken) =>
+        await vehicleService.DeactivateVehicleAsync(User, id, request, cancellationToken);
 }

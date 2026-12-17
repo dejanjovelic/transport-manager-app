@@ -786,3 +786,35 @@
 .expiry-date__prefix {
   color: $c-muted;
 }
+
+// The `Neaktivno` label of a vehicle: a button, so keyboard focus and a tap can open its
+// deactivation bubble, that looks exactly like the state pill.
+.state-label.blocked-action {
+  margin: 0;
+}
+
+.data-table .status-pill--button,
+.record-card .status-pill--button {
+  box-shadow: none;
+  cursor: default;
+}
+
+// An inactive vehicle mutes every value, including the plate, the make, the numbers, and the
+// dates, which set their own text colours. The status pill and the expiry badges keep theirs, as
+// the role badge and flags of an inactive account do.
+.vehicle-row--inactive,
+.vehicle-card--inactive {
+  .vehicle-plate,
+  .vehicle-name__make,
+  .vehicle-name__model,
+  .quantity__number,
+  .quantity__unit,
+  .quantity__note,
+  .expiry-date,
+  .expiry-date__prefix,
+  .record-facts dt,
+  .record-facts dd,
+  .record-card__heading {
+    color: $c-muted;
+  }
+}

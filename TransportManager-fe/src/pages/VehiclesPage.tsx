@@ -1,23 +1,72 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, Pencil, Plus, UserRoundCog } from "lucide-react";
+import { ArrowRightLeft, CircleMinus, Pencil, Plus, UserRoundCog } from "lucide-react";
 import { AssignVehicleDriverDialog } from "../components/AssignVehicleDriverDialog";
 import { CardList, type RecordCard } from "../components/CardList";
 import { ChangeVehicleStatusDialog } from "../components/ChangeVehicleStatusDialog";
 import { CreateVehicleDialog } from "../components/CreateVehicleDialog";
+import { DeactivateVehicleDialog } from "../components/DeactivateVehicleDialog";
 import { EditVehicleDialog } from "../components/EditVehicleDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue, ExpiryDate } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
-import { MoreActionsMenu } from "../components/MoreActionsMenu";
+import { MoreActionsMenu, type MoreActionsMenuItem } from "../components/MoreActionsMenu";
+import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import { StatusPill } from "../components/StatusPill";
 import { getVehicles, vehicleQueryKeys, type Vehicle, type VehicleListParams } from "../api/vehicles";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
-import { formatConsumptionNorm, formatMileage, vehicleStatusDisplay } from "../utils/vehicleDisplay";
+import {
+  formatConsumptionNorm,
+  formatInstantAsLocalDate,
+  formatMileage,
+  vehicleStatusDisplay,
+} from "../utils/vehicleDisplay";
+import { useReasonBubble } from "../utils/useReasonBubble";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 import { useAuth } from "../context/AuthContextDefinition";
 
 const vehicleStateLabels = { active: "Aktivno", inactive: "Neaktivno" };
+
+/** Why the actions of an inactive vehicle are blocked (docs/DESIGN.md, "Vehicle and driver planning decisions"). */
+const inactiveVehicleExplanation = "Neaktivno vozilo se ne može menjati.";
+
+/** The tooltip of the `Neaktivno` label: `Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato.` */
+function deactivationText(deactivation: NonNullable<Vehicle["deactivation"]>): string {
+  return `Deaktivirao: ${deactivation.deactivatedByName}, ${formatInstantAsLocalDate(deactivation.deactivatedAt)} Razlog: ${deactivation.reason}`;
+}
+
+/**
+ * The `Aktivno`/`Neaktivno` state of a vehicle. `Neaktivno` is a button that opens the stored
+ * deactivation in a bubble, with the rules of a blocked button's reason bubble: on mouse hover,
+ * keyboard focus, and a tap (docs/DESIGN.md, "Row actions in lists"). `idPrefix` keeps a card's
+ * bubble apart from the row's.
+ */
+function VehicleState({ vehicle, idPrefix }: { vehicle: Vehicle; idPrefix: string }) {
+  const deactivation = vehicle.isActive ? null : vehicle.deactivation;
+  const bubble = useReasonBubble<HTMLButtonElement>({
+    reasonId: `${idPrefix}vehicle-deactivation-${vehicle.id}`,
+    enabled: deactivation !== null,
+    side: "start",
+  });
+  if (deactivation === null) {
+    return <StatusPill isActive={vehicle.isActive} labels={vehicleStateLabels} />;
+  }
+  return (
+    <span className="blocked-action state-label" {...bubble.wrapperProps}>
+      <button
+        type="button"
+        className="status-pill status-pill--inactive status-pill--button"
+        {...bubble.triggerProps}
+        onClick={bubble.toggle}
+      >
+        {vehicleStateLabels.inactive}
+      </button>
+      <span className="reason-bubble" {...bubble.bubbleProps}>
+        {deactivationText(deactivation)}
+      </span>
+    </span>
+  );
+}
 
 /** Make on the first line, model below it, smaller and muted. */
 function MakeAndModel({ vehicle }: { vehicle: Vehicle }) {
@@ -76,14 +125,17 @@ type VehicleActionHandlers = {
   onEdit: (vehicle: Vehicle) => void;
   onChangeStatus: (vehicle: Vehicle) => void;
   onAssignDriver: (vehicle: Vehicle) => void;
+  /** Absent for a role that can never deactivate (everyone but an administrator). */
+  onDeactivate?: (vehicle: Vehicle) => void;
 };
 
 /**
  * The actions of one vehicle, the same on its table row and its card: `Izmeni` and the `Još`
- * menu with `Promeni status` and `Dodeli vozača`; the administrator's `Deaktiviraj` and
- * `Ponovo aktiviraj` join it with vehicles-and-drivers Slices 10 and 12, as its last items. `idPrefix` keeps a
- * card's menu id apart from the row's, so a card drawn when the screen narrows never inherits the
- * open menu of the row it replaces.
+ * menu with `Promeni status` and `Dodeli vozača`, and the administrator's `Deaktiviraj` on an
+ * active vehicle as its last item (`Ponovo aktiviraj` joins it with vehicles-and-drivers Slice 12).
+ * An inactive vehicle keeps `Izmeni` and the two menu items, blocked with their reason. `idPrefix`
+ * keeps a card's menu and bubble ids apart from the row's, so a card drawn when the screen narrows
+ * never inherits the open menu of the row it replaces.
  */
 function VehicleActions({
   vehicle,
@@ -94,34 +146,38 @@ function VehicleActions({
   idPrefix: string;
   actions: VehicleActionHandlers;
 }) {
+  const blockedReason = vehicle.isActive ? null : inactiveVehicleExplanation;
+  const items: MoreActionsMenuItem[] = [
+    {
+      label: "Promeni status",
+      icon: ArrowRightLeft,
+      blockedReason,
+      onSelect: () => actions.onChangeStatus(vehicle),
+    },
+    {
+      label: "Dodeli vozača",
+      icon: UserRoundCog,
+      blockedReason,
+      onSelect: () => actions.onAssignDriver(vehicle),
+    },
+  ];
+  const onDeactivate = actions.onDeactivate;
+  if (onDeactivate && vehicle.isActive) {
+    items.push({ label: "Deaktiviraj", icon: CircleMinus, blockedReason: null, onSelect: () => onDeactivate(vehicle) });
+  }
   return (
     <>
-      <button
-        type="button"
+      <RuleBlockedButton
         className="secondary"
-        aria-label={`Izmeni podatke vozila ${vehicle.plate}`}
+        blockedReason={blockedReason}
+        reasonId={`${idPrefix}vehicle-edit-disabled-${vehicle.id}`}
+        ariaLabel={`Izmeni podatke vozila ${vehicle.plate}`}
         onClick={() => actions.onEdit(vehicle)}
       >
         <Pencil aria-hidden="true" />
         Izmeni
-      </button>
-      <MoreActionsMenu
-        menuId={`${idPrefix}vehicle-more-actions-${vehicle.id}`}
-        items={[
-          {
-            label: "Promeni status",
-            icon: ArrowRightLeft,
-            blockedReason: null,
-            onSelect: () => actions.onChangeStatus(vehicle),
-          },
-          {
-            label: "Dodeli vozača",
-            icon: UserRoundCog,
-            blockedReason: null,
-            onSelect: () => actions.onAssignDriver(vehicle),
-          },
-        ]}
-      />
+      </RuleBlockedButton>
+      <MoreActionsMenu menuId={`${idPrefix}vehicle-more-actions-${vehicle.id}`} items={items} />
     </>
   );
 }
@@ -129,7 +185,7 @@ function VehicleActions({
 /** `actions` is absent for a role that can never change vehicles, so the row has no actions cell. */
 function VehicleRow({ vehicle, actions }: { vehicle: Vehicle; actions?: VehicleActionHandlers }) {
   return (
-    <tr className={vehicle.isActive ? undefined : "users-table__row--inactive"}>
+    <tr className={vehicle.isActive ? undefined : "users-table__row--inactive vehicle-row--inactive"}>
       <td className="vehicle-plate">{vehicle.plate}</td>
       <td><MakeAndModel vehicle={vehicle} /></td>
       <td><OperationalStatus code={vehicle.status} /></td>
@@ -142,7 +198,7 @@ function VehicleRow({ vehicle, actions }: { vehicle: Vehicle; actions?: VehicleA
           <ExpiryDate prefix="Teh." date={vehicle.nextInspectionOn} warning={vehicle.nextInspectionWarning} />
         </div>
       </td>
-      <td><StatusPill isActive={vehicle.isActive} labels={vehicleStateLabels} /></td>
+      <td><VehicleState vehicle={vehicle} idPrefix="" /></td>
       {actions && (
         <td className="data-table__actions">
           <VehicleActions vehicle={vehicle} idPrefix="" actions={actions} />
@@ -153,14 +209,14 @@ function VehicleRow({ vehicle, actions }: { vehicle: Vehicle; actions?: VehicleA
 }
 
 /**
- * The card of one vehicle in the narrow layout: the plate as the heading, the other values as
- * labeled lines (so the two dates can be told apart). The state pill comes with
- * vehicles-and-drivers Slice 10, once inactive vehicles can exist. A role that can never change
- * vehicles gets no actions.
+ * The card of one vehicle in the narrow layout: the plate as the heading with the state pill at
+ * the right, the other values as labeled lines (so the two dates can be told apart). An inactive
+ * vehicle's card is muted. A role that can never change vehicles gets no actions.
  */
 function vehicleCard(vehicle: Vehicle, actions?: VehicleActionHandlers): RecordCard {
   return {
     heading: vehicle.plate,
+    trailing: <VehicleState vehicle={vehicle} idPrefix="card-" />,
     middle: (
       <>
         <MakeAndModel vehicle={vehicle} />
@@ -181,6 +237,7 @@ function vehicleCard(vehicle: Vehicle, actions?: VehicleActionHandlers): RecordC
       </>
     ),
     actions: actions ? <VehicleActions vehicle={vehicle} idPrefix="card-" actions={actions} /> : undefined,
+    className: vehicle.isActive ? undefined : "vehicle-card--inactive",
   };
 }
 
@@ -199,11 +256,18 @@ export function VehiclesPage() {
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [changingStatus, setChangingStatus] = useState<Vehicle | null>(null);
   const [assigningDriver, setAssigningDriver] = useState<Vehicle | null>(null);
+  const [deactivating, setDeactivating] = useState<Vehicle | null>(null);
   // A Viewer never changes vehicles, so the buttons and the actions column are hidden rather than disabled.
   const role = useAuth().session?.role;
   const canChangeVehicles = role === "Operator" || role === "Administrator";
+  // Only an administrator deactivates; for an operator the item is hidden, not blocked.
   const actions: VehicleActionHandlers | undefined = canChangeVehicles
-    ? { onEdit: setEditing, onChangeStatus: setChangingStatus, onAssignDriver: setAssigningDriver }
+    ? {
+        onEdit: setEditing,
+        onChangeStatus: setChangingStatus,
+        onAssignDriver: setAssigningDriver,
+        onDeactivate: role === "Administrator" ? setDeactivating : undefined,
+      }
     : undefined;
   const narrow = useNarrowLayout();
   const params: VehicleListParams = { page };
@@ -243,6 +307,13 @@ export function VehiclesPage() {
             key={assigningDriver.id}
             vehicle={assigningDriver}
             onClose={() => setAssigningDriver(null)}
+          />
+        )}
+        {deactivating !== null && (
+          <DeactivateVehicleDialog
+            key={deactivating.id}
+            vehicle={deactivating}
+            onClose={() => setDeactivating(null)}
           />
         )}
         <div className="list-panel">

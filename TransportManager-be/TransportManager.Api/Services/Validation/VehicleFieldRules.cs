@@ -22,6 +22,8 @@ public static class VehicleFieldMessages
     public const string Version = "Verzija vozila je obavezna.";
 
     public const string Status = "Izabrani status nije ispravan.";
+
+    public const string DeactivationReason = "Razlog deaktivacije je obavezan i može imati najviše 500 karaktera.";
 }
 
 /// <summary>Vehicle field limits (docs/DESIGN.md, "Vehicle and driver field limits").</summary>
@@ -32,6 +34,7 @@ public static class VehicleFieldLimits
     public const int MakeModelMaxLength = 50;
     public const int StartingMileageMax = 9_999_999;
     public const int ConsumptionNormMax = 100;
+    public const int DeactivationReasonMaxLength = 500;
 }
 
 /// <summary>

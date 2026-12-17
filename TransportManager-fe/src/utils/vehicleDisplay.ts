@@ -30,6 +30,22 @@ export function formatCalendarDate(date: string): string {
   return `${day}.${month}.${year}.`;
 }
 
+/**
+ * A UTC instant (ISO 8601, for example `2026-11-15T13:30:00Z`) as the calendar date it falls on in
+ * `timeZone`, `15.11.2026.`; without `timeZone`, in the browser's time zone, so an instant just
+ * before UTC midnight can be the next day locally (docs/DESIGN.md, `deactivatedAt`).
+ */
+export function formatInstantAsLocalDate(instant: string, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat("sr-Latn-RS", {
+    timeZone,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).formatToParts(new Date(instant));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((candidate) => candidate.type === type)?.value ?? "";
+  return `${part("day")}.${part("month")}.${part("year")}.`;
+}
+
 /** The number of the estimated mileage, `125.000`; the page adds the unit `km` and the `procena` label. */
 export function formatMileage(kilometers: number | string): string {
   return wholeNumber.format(Number(kilometers));

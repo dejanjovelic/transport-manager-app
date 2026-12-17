@@ -9,6 +9,7 @@ export type CreateVehicleRequest = components["schemas"]["CreateVehicleRequestDt
 export type UpdateVehicleRequest = components["schemas"]["UpdateVehicleRequestDto"];
 export type ChangeVehicleStatusRequest = components["schemas"]["ChangeVehicleStatusRequestDto"];
 export type AssignVehicleDriverRequest = components["schemas"]["AssignVehicleDriverRequestDto"];
+export type DeactivateVehicleRequest = components["schemas"]["DeactivateVehicleRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 /** Query keys of vehicle server state; `all` prefixes every vehicle query, `list` every page. */
@@ -76,6 +77,20 @@ export async function changeVehicleStatus(id: number, request: ChangeVehicleStat
 export async function assignVehicleDriver(id: number, request: AssignVehicleDriverRequest): Promise<Vehicle> {
   const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
   const response = await api.put<Vehicle>(`/vehicles/${id}/driver`, request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
+ * Deactivates a vehicle with a required reason, without a version (the server checks the current
+ * state), and returns it inactive, without a driver, with its stored deactivation and new version.
+ */
+export async function deactivateVehicle(id: number, request: DeactivateVehicleRequest): Promise<Vehicle> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<Vehicle>(`/vehicles/${id}/deactivate`, request, {
     headers: {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },

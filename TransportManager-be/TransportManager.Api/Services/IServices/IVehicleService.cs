@@ -28,8 +28,9 @@ public interface IVehicleService
     /// <summary>
     /// Saves the vehicle's plate, make, model, starting mileage, dates, and consumption norm when
     /// <see cref="UpdateVehicleRequestDto.Version"/> is current: an unknown identifier is
-    /// <c>VEHICLE_NOT_FOUND</c>, a stale version <c>VEHICLE_VERSION_CONFLICT</c>, and a plate that
-    /// is the same as another vehicle's <c>VEHICLE_PLATE_TAKEN</c>. A change raises the version by
+    /// <c>VEHICLE_NOT_FOUND</c>, a stale version <c>VEHICLE_VERSION_CONFLICT</c>, an inactive
+    /// vehicle <c>VEHICLE_INACTIVE</c> (also for an unchanged save), and a plate that is the same
+    /// as another vehicle's <c>VEHICLE_PLATE_TAKEN</c>. A change raises the version by
     /// 1 and adds one <c>VehicleUpdated</c> audit entry in the same transaction; an unchanged save
     /// writes nothing. The status and the driver are never changed.
     /// </summary>
@@ -41,8 +42,8 @@ public interface IVehicleService
 
     /// <summary>
     /// Sets the vehicle's operational status when <see cref="ChangeVehicleStatusRequestDto.Version"/>
-    /// is current: an unknown identifier is <c>VEHICLE_NOT_FOUND</c> and a stale version
-    /// <c>VEHICLE_VERSION_CONFLICT</c>. A change raises the version by 1 and adds one
+    /// is current: an unknown identifier is <c>VEHICLE_NOT_FOUND</c>, a stale version
+    /// <c>VEHICLE_VERSION_CONFLICT</c>, and an inactive vehicle <c>VEHICLE_INACTIVE</c>. A change raises the version by 1 and adds one
     /// <c>VehicleStatusChanged</c> audit entry in the same transaction; choosing the current status
     /// (in any letter case) writes nothing and returns the unchanged vehicle.
     /// </summary>
@@ -56,7 +57,7 @@ public interface IVehicleService
     /// Assigns the driver <see cref="AssignVehicleDriverRequestDto.DriverId"/> to the vehicle, or
     /// removes its driver when that is null, when the version is current. Checks in order: an
     /// unknown vehicle is <c>VEHICLE_NOT_FOUND</c>, a stale version <c>VEHICLE_VERSION_CONFLICT</c>,
-    /// an unknown driver <c>DRIVER_NOT_FOUND</c>, and a driver on another vehicle
+    /// an inactive vehicle <c>VEHICLE_INACTIVE</c>, an unknown driver <c>DRIVER_NOT_FOUND</c>, and a driver on another vehicle
     /// <c>DRIVER_ALREADY_ASSIGNED</c> naming that vehicle's plate. A change raises the version by 1
     /// and adds one <c>VehicleDriverChanged</c> audit entry in the same transaction; choosing the
     /// current driver, or none for a vehicle without one, writes nothing and returns the unchanged
@@ -66,5 +67,19 @@ public interface IVehicleService
         ClaimsPrincipal actor,
         int id,
         AssignVehicleDriverRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deactivates the vehicle on behalf of the signed-in administrator, without a version: an
+    /// unknown identifier is <c>VEHICLE_NOT_FOUND</c> and an inactive vehicle
+    /// <c>VEHICLE_ALREADY_INACTIVE</c>. Stores the normalized reason, the time, and the
+    /// administrator's identifier and full name, removes the current driver (the driver stays
+    /// active), keeps the operational status, raises the version by 1, and adds one
+    /// <c>VehicleDeactivated</c> audit entry in the same transaction.
+    /// </summary>
+    Task<VehicleDto> DeactivateVehicleAsync(
+        ClaimsPrincipal actor,
+        int id,
+        DeactivateVehicleRequestDto request,
         CancellationToken cancellationToken = default);
 }

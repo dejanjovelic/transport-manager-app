@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using AutoMapper;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using TransportManager.Api.Domain;
@@ -22,6 +23,7 @@ public sealed class VehicleService(
     IUnitOfWork unitOfWork,
     SqliteBusyRetryPolicy sqliteBusyRetryPolicy,
     IMapper mapper,
+    UserManager<ApplicationUser> userManager,
     TimeProvider timeProvider,
     ILogger<VehicleService> logger)
     : IVehicleService
@@ -278,8 +280,9 @@ public sealed class VehicleService(
 
         try
         {
-            // Checks run in the order of docs/DESIGN.md: vehicle exists, version, then the plate.
-            // The transaction holds the write lock, so nothing changes between these reads and the save.
+            // Checks run in the order of docs/DESIGN.md: vehicle exists, version, vehicle is active,
+            // then the plate. The transaction holds the write lock, so nothing changes between these
+            // reads and the save.
             var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
 
             // The version the client sent is compared, never the one just loaded.
@@ -287,6 +290,9 @@ public sealed class VehicleService(
             {
                 throw VersionConflict();
             }
+
+            // Also before the unchanged-save check: an inactive vehicle returns its code even then.
+            ThrowIfInactive(vehicle);
 
             // Checked explicitly, not through EF Core change tracking (docs/DESIGN.md, "Unchanged
             // save"). Make and model keep their letter case, so a case change is a change.
@@ -416,7 +422,7 @@ public sealed class VehicleService(
 
         try
         {
-            // Checks run in the order of docs/DESIGN.md: vehicle exists, then the version.
+            // Checks run in the order of docs/DESIGN.md: vehicle exists, version, then vehicle is active.
             var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
 
             // The version the client sent is compared, never the one just loaded.
@@ -424,6 +430,9 @@ public sealed class VehicleService(
             {
                 throw VersionConflict();
             }
+
+            // Also before the no-op check: choosing the current status of an inactive vehicle is refused.
+            ThrowIfInactive(vehicle);
 
             var oldCode = vehicle.Status.Code;
             if (string.Equals(oldCode, newCode, StringComparison.Ordinal))
@@ -523,9 +532,9 @@ public sealed class VehicleService(
 
         try
         {
-            // Checks run in the order of docs/DESIGN.md: vehicle exists, version, driver exists, then
-            // the driver is not on another vehicle. The transaction holds the write lock, so nothing
-            // changes between these reads and the save.
+            // Checks run in the order of docs/DESIGN.md: vehicle exists, version, vehicle is active,
+            // driver exists, then the driver is not on another vehicle. The transaction holds the
+            // write lock, so nothing changes between these reads and the save.
             var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
 
             // The version the client sent is compared, never the one just loaded.
@@ -533,6 +542,9 @@ public sealed class VehicleService(
             {
                 throw VersionConflict();
             }
+
+            // Before the driver checks and the no-op check (docs/DESIGN.md, "Vehicle and driver audit entries").
+            ThrowIfInactive(vehicle);
 
             Driver? newDriver = null;
             if (newDriverId is { } driverId)
@@ -604,6 +616,116 @@ public sealed class VehicleService(
                 ?? throw new InvalidOperationException(
                     "The current-driver index rejected the assignment, but no vehicle holds the driver.", exception);
             throw DriverAlreadyAssigned(holder.RegistrationPlate);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    public async Task<VehicleDto> DeactivateVehicleAsync(
+        ClaimsPrincipal actor,
+        int id,
+        DeactivateVehicleRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+        var reason = UserFieldNormalization.NormalizeWhitespace(request.Reason)
+            ?? throw new ArgumentException("The reason was not validated before the service ran.", nameof(request));
+
+        var (deactivated, removedDriverId) = await ExecuteWithBusyRetryAsync(
+            "VehicleDeactivationTransaction",
+            retryCancellationToken => DeactivateOnceAsync(actorUserId, actorName, id, reason, retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "Vehicle {VehicleId} deactivated with driver {RemovedDriverId} removed by administrator {ActorUserId}",
+            deactivated.Id,
+            removedDriverId,
+            actorUserId);
+        return deactivated;
+    }
+
+    private async Task<(VehicleDto Vehicle, int? RemovedDriverId)> DeactivateOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: vehicle exists, then it is still active.
+            // There is no version. The transaction holds the write lock, so of two deactivations at
+            // the same moment the second reads the first one's result.
+            var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
+
+            if (!vehicle.IsActive)
+            {
+                throw new BadRequestException("VEHICLE_ALREADY_INACTIVE", "Vozilo je već neaktivno.");
+            }
+
+            // The administrator's full name as it is now (docs/DESIGN.md, "Lifecycle, audit, and
+            // concurrent changes"). The policy has checked the role on claims rebuilt for this
+            // request, as for the other vehicle writes; an account that cannot be read is no session.
+            var administrator = await userManager.FindByIdAsync(actorUserId) ?? throw new UnauthorizedException();
+            var administratorName = $"{administrator.FirstName} {administrator.LastName}";
+
+            // The names as they are now: a later rename does not change this entry.
+            var removedDriver = vehicle.CurrentDriver;
+            var removedDriverReference = DriverReference(removedDriver);
+
+            vehicle.IsActive = false;
+            vehicle.DeactivationReason = reason;
+            vehicle.DeactivatedAtUtc = timeProvider.GetUtcNow().UtcDateTime;
+            vehicle.DeactivatedByUserId = actorUserId;
+            vehicle.DeactivatedByName = administratorName;
+            // The assignment is stored on the vehicle, so only the vehicle's row changes; the driver
+            // stays active. The operational status is not changed.
+            vehicle.CurrentDriver = null;
+            vehicle.CurrentDriverId = null;
+            vehicle.Version++;
+
+            // The vehicle is saved before the audit entry is added, so the order of the writes is
+            // fixed; both commit together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            var changes = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                [nameof(Vehicle.IsActive)] = new { Old = true, New = false },
+                [nameof(Vehicle.DeactivationReason)] = new { Old = (string?)null, New = reason }
+            };
+            if (removedDriver is not null)
+            {
+                changes[nameof(Vehicle.CurrentDriver)] = new { Old = removedDriverReference, New = (object?)null };
+            }
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = vehicle.DeactivatedAtUtc.Value,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = AuditOperations.VehicleDeactivated,
+                EntityType = AuditEntityTypes.Vehicle,
+                EntityId = vehicle.Id.ToString(CultureInfo.InvariantCulture),
+                EntityKey = vehicle.RegistrationPlate,
+                Changes = JsonSerializer.Serialize(changes)
+            });
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var deactivated = ToDto(vehicle, Today());
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (deactivated, removedDriver?.Id);
         }
         catch
         {
@@ -695,6 +817,17 @@ public sealed class VehicleService(
 
     private static ConflictException VersionConflict() =>
         new("VEHICLE_VERSION_CONFLICT", "Vozilo je u međuvremenu izmenjeno. Učitajte ponovo i ponovite izmenu.");
+
+    /// <summary>An inactive vehicle is read-only until it is reactivated (docs/DESIGN.md, "Vehicle and driver error codes").</summary>
+    private static void ThrowIfInactive(Vehicle vehicle)
+    {
+        if (!vehicle.IsActive)
+        {
+            throw new BadRequestException(
+                "VEHICLE_INACTIVE",
+                "Neaktivno vozilo se ne može menjati. Da biste ga izmenili, ponovo ga aktivirajte.");
+        }
+    }
 
     private static NotFoundException VehicleNotFound() => new("VEHICLE_NOT_FOUND", "Vozilo nije pronađeno.");
 
