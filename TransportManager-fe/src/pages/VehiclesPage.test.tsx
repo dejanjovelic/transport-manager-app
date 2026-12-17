@@ -201,8 +201,8 @@ describe("vehicle list page", () => {
         "Reg. 20.12.2026. Uskoro ističe Teh. 02.11.2026. Isteklo",
         "Aktivno",
       ],
-      ["NS 101-AB", "Iveco Daily", "Na servisu", "—", "0 km procena", "30 l/100 km", "Reg. 01.05.2027. Teh. —", "Aktivno"],
-      ["ČA 123-AB", "MAN TGX", "Na turi", "—", "9.999.999 km procena", "—", "Reg. — Teh. —", "Aktivno"],
+      ["NS 101-AB", "Iveco Daily", "Na servisu", "Bez vozača", "0 km procena", "30 l/100 km", "Reg. 01.05.2027. Teh. nije uneto", "Aktivno"],
+      ["ČA 123-AB", "MAN TGX", "Na turi", "Bez vozača", "9.999.999 km procena", "nije uneto", "Reg. nije uneto Teh. nije uneto", "Aktivno"],
     ]);
     expect(screen.getByText("Uskoro ističe")).toHaveClass("expiry-badge", "expiry-badge--soon");
     expect(screen.getByText("Isteklo")).toHaveClass("expiry-badge", "expiry-badge--expired");
@@ -246,13 +246,21 @@ describe("vehicle list page", () => {
     expect(within(cells[6]).getByText("Teh.")).toHaveClass("expiry-date__prefix");
 
     // The second vehicle's driver and inspection, the third's driver, norm, and dates, and the
-    // fourth's driver, norm, dates, and unknown status.
-    const dashes = screen.getAllByText("—");
-    expect(dashes).toHaveLength(11);
-    for (const dash of dashes) {
-      expect(dash).toHaveClass("empty-value");
-    }
-    expect(within(screen.getAllByRole("row")[4]).getAllByRole("cell")[2].textContent).toBe("—");
+    // fourth's driver, norm, dates, and unknown status, each as its muted italic text.
+    const empties = Array.from(document.querySelectorAll(".empty-value")).map((empty) => empty.textContent);
+    expect(empties).toEqual([
+      "Bez vozača", "nije uneto",
+      "Bez vozača", "nije uneto", "nije uneto", "nije uneto",
+      "Nepoznat status", "Bez vozača", "nije uneto", "nije uneto", "nije uneto",
+    ]);
+    const fourth = within(screen.getAllByRole("row")[4]).getAllByRole("cell");
+    expect(fourth[2]).toHaveAccessibleName("Nepoznat status");
+    // The status cell keeps `Nepoznat status` on one line, like the pill it replaces.
+    expect(fourth[2]).toHaveClass("vehicle-status");
+    expect(fourth[3]).toHaveAccessibleName("Bez vozača");
+    expect(fourth[5]).toHaveAccessibleName("nije uneto");
+    expect(fourth[6]).toHaveAccessibleName("Reg. nije uneto Teh. nije uneto");
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
   });
 
   it("shows the pager line with the shown and total counts", async () => {
@@ -329,11 +337,21 @@ describe("vehicle list page", () => {
       expect(cards[0].querySelector(".quantity__note")).toBeNull();
       expect(within(cards[1]).getByText("Na servisu")).toHaveClass("status-pill--grey");
       expect(within(cards[2]).getByText("Na turi")).toHaveClass("status-pill--blue");
-      const thirdCardDashes = within(cards[2]).getAllByText("—");
-      expect(thirdCardDashes).toHaveLength(4);
-      for (const dash of thirdCardDashes) {
-        expect(dash).toHaveClass("empty-value");
-      }
+      expect(Array.from(cards[2].querySelectorAll("dl > div")).map((fact) => [
+        fact.querySelector("dt")?.textContent,
+        fact.querySelector("dd")?.textContent,
+      ])).toEqual([
+        ["Status", "Na turi"],
+        ["Vozač", "Bez vozača"],
+        ["Kilometraža", "9.999.999 km (procena)"],
+        ["Normativ potrošnje", "nije uneto"],
+        ["Registracija ističe", "nije uneto"],
+        ["Tehnički pregled", "nije uneto"],
+      ]);
+      const thirdCardEmpties = cards[2].querySelectorAll(".empty-value");
+      expect(Array.from(thirdCardEmpties).map((empty) => empty.textContent)).toEqual(["Bez vozača", "nije uneto", "nije uneto", "nije uneto"]);
+      expect(within(cards[1]).getByText("Bez vozača")).toHaveClass("empty-value");
+      expect(screen.queryByText("—")).not.toBeInTheDocument();
       for (const card of cards) {
         // The state pill sits in the card's top area, at the right of the heading.
         const trailing = card.querySelector<HTMLElement>(".record-card__top > .record-card__trailing");
@@ -343,6 +361,15 @@ describe("vehicle list page", () => {
         expect(within(card).queryByRole("button")).not.toBeInTheDocument();
         expect(card.querySelector(".record-card__actions")).toBeNull();
       }
+    });
+
+    it("shows Nepoznat status as muted italic text on the card of a vehicle whose status the frontend does not know", async () => {
+      start("/vozila", { vehicles: () => ({ status: 200, data: list([vehicle({ id: 4, plate: "SU 1-AA", status: "LEGACY" })]) }) });
+
+      await screen.findByRole("heading", { name: "SU 1-AA" });
+      const status = screen.getByText("Status").closest("div")!.querySelector("dd")!;
+      expect(status).toHaveTextContent(/^Nepoznat status$/);
+      expect(within(status).getByText("Nepoznat status")).toHaveClass("empty-value");
     });
 
     it.each(["Operator", "Administrator"])("shows Izmeni and Još at the bottom of each card to an %s", async (role) => {

@@ -732,9 +732,10 @@
   }
 }
 
-// An absent value, `—`.
+// An empty value: a state text such as `Bez vozača`, or `nije uneto`.
 .empty-value {
   color: $c-muted;
+  font-style: italic;
 }
 
 // A vehicle's plate in the table, which identifies the row.
@@ -773,7 +774,7 @@
 }
 
 // The `Rokovi` cell: the registration line above the inspection line.
-// Each deadline stays on one line: prefix, date, and badge.
+// Each deadline stays on one line: prefix, date or `nije uneto`, and badge.
 .deadlines {
   display: grid;
   gap: 4px;
@@ -781,6 +782,15 @@
   .expiry-date {
     flex-wrap: nowrap;
   }
+
+  .empty-value {
+    white-space: nowrap;
+  }
+}
+
+// The table's status cell keeps `Nepoznat status` on one line, like the status pill it replaces.
+.vehicle-status .empty-value {
+  white-space: nowrap;
 }
 
 .expiry-date__prefix {

@@ -78,11 +78,11 @@ function MakeAndModel({ vehicle }: { vehicle: Vehicle }) {
   );
 }
 
-/** The operational status as a coloured pill, or a muted `—` for a code the frontend does not know. */
+/** The operational status as a coloured pill, or a muted `Nepoznat status` for a code the frontend does not know. */
 function OperationalStatus({ code }: { code: string }) {
   const status = vehicleStatusDisplay(code);
   if (status === null) {
-    return <EmptyValue />;
+    return <EmptyValue text="Nepoznat status" />;
   }
   // The pill always shows its active label here; the colour comes from the status, not the state.
   return <StatusPill isActive labels={{ active: status.label, inactive: status.label }} colour={status.colour} />;
@@ -110,14 +110,14 @@ function EstimatedMileage({ kilometers, inline = false }: { kilometers: number |
   );
 }
 
-/** The current driver as `Prezime Ime`, or a muted `—` for a vehicle without one. */
+/** The current driver as `Prezime Ime`, or a muted `Bez vozača` for a vehicle without one. */
 function CurrentDriver({ vehicle }: { vehicle: Vehicle }) {
   const driver = vehicle.currentDriver;
-  return driver ? <>{driver.lastName} {driver.firstName}</> : <EmptyValue />;
+  return driver ? <>{driver.lastName} {driver.firstName}</> : <EmptyValue text="Bez vozača" />;
 }
 
 function ConsumptionNorm({ norm }: { norm: number | string | null }) {
-  return norm === null ? <EmptyValue /> : <Quantity number={formatConsumptionNorm(norm)} unit="l/100 km" />;
+  return norm === null ? <EmptyValue text="nije uneto" /> : <Quantity number={formatConsumptionNorm(norm)} unit="l/100 km" />;
 }
 
 /** What the actions of a vehicle open; absent for a role that can never change vehicles. */
@@ -188,7 +188,7 @@ function VehicleRow({ vehicle, actions }: { vehicle: Vehicle; actions?: VehicleA
     <tr className={vehicle.isActive ? undefined : "users-table__row--inactive vehicle-row--inactive"}>
       <td className="vehicle-plate">{vehicle.plate}</td>
       <td><MakeAndModel vehicle={vehicle} /></td>
-      <td><OperationalStatus code={vehicle.status} /></td>
+      <td className="vehicle-status"><OperationalStatus code={vehicle.status} /></td>
       <td><CurrentDriver vehicle={vehicle} /></td>
       <td className="data-table__number"><EstimatedMileage kilometers={vehicle.estimatedMileage} /></td>
       <td className="data-table__number"><ConsumptionNorm norm={vehicle.consumptionNorm} /></td>

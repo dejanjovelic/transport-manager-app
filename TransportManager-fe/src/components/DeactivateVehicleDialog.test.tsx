@@ -210,7 +210,7 @@ describe("deactivate vehicle dialog", { timeout: 20_000 }, () => {
 
     // The row shows the reply at once: inactive, without a driver, with its tooltip.
     const cells = within(screen.getByRole("table")).getAllByRole("cell");
-    expect(cells[3]).toHaveTextContent("—");
+    expect(cells[3]).toHaveTextContent(/^Bez vozača$/);
     const state = within(cells[7]).getByRole("button", { name: "Neaktivno" });
     expect(state).toHaveAccessibleDescription("Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato 15.11.2026.");
     expect(cells[0].closest("tr")).toHaveClass("vehicle-row--inactive");
