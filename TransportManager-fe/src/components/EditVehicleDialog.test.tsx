@@ -127,8 +127,8 @@ describe("edit vehicle panel", { timeout: 20_000 }, () => {
     // The numbers as the list shows them.
     expect(within(panel).getByLabelText("Početna kilometraža (km)")).toHaveValue("125.000");
     expect(within(panel).getByLabelText("Normativ potrošnje (l/100 km)")).toHaveValue("32,5");
-    expect(within(panel).getByLabelText("Registracija ističe")).toHaveValue("2099-12-20");
-    expect(within(panel).getByLabelText("Tehnički pregled")).toHaveValue("2099-06-01");
+    expect(within(panel).getByLabelText("Registracija ističe")).toHaveValue("20.12.2099.");
+    expect(within(panel).getByLabelText("Tehnički pregled")).toHaveValue("01.06.2099.");
     // Prefilled from the row: opening reads nothing.
     expect(server.calls("get", "/vehicles/1")).toBe(0);
   });
@@ -156,6 +156,18 @@ describe("edit vehicle panel", { timeout: 20_000 }, () => {
 
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({ ...unchangedBody, consumptionNorm: null, registrationExpiresOn: null, nextInspectionOn: null });
+  });
+
+  it("sends an emptied stored date as no date and a retyped one as yyyy-MM-dd", async () => {
+    const { bodies } = await start([saved({})]);
+    const panel = await openPanel();
+    await userEvent.clear(within(panel).getByLabelText("Registracija ističe"));
+    await paste(within(panel).getByLabelText("Tehnički pregled"), "1,7,2099");
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ ...unchangedBody, registrationExpiresOn: null, nextInspectionOn: "2099-07-01" });
   });
 
   it("closes on Otkaži, discards the typed input, and opens again with the row's values", async () => {

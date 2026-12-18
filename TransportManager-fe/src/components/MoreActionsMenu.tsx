@@ -8,6 +8,7 @@ import {
   type PointerEvent,
 } from "react";
 import { ChevronDown, type LucideIcon } from "lucide-react";
+import { takesFocusOnPress } from "../utils/focusables";
 import { placeMenu } from "../utils/menuPlacement";
 import { closePopup, setOpenPopup, useIsOpenPopup } from "../utils/openPopup";
 
@@ -17,14 +18,6 @@ export interface MoreActionsMenuItem {
   /** Why a rule blocks the action, shown as the item's second line; `null` when it is allowed. */
   blockedReason: string | null;
   onSelect: () => void;
-}
-
-/** Whether a press on `target` moves focus there (or, for a label, to its control). */
-function takesFocusOnPress(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element
-    && target.closest("a[href], button, input, select, textarea, label, [tabindex], [contenteditable='true']") !== null
-  );
 }
 
 /** Which item gets focus when the menu opens, and whether its focus ring shows. */
@@ -236,7 +229,8 @@ export function MoreActionsMenu({ menuId, items }: { menuId: string; items: More
         data-focus-ring={buttonRing || undefined}
         onBlur={(event) => {
           setButtonRing(false);
-          if (holdButtonFocus.current && event.relatedTarget === null) {
+          // A press that takes no focus leaves focus on the page or on a container such as the side panel.
+          if (holdButtonFocus.current && !takesFocusOnPress(event.relatedTarget)) {
             event.currentTarget.focus({ preventScroll: true });
           } else {
             holdButtonFocus.current = false;

@@ -1,4 +1,4 @@
-import type { FieldErrors, UseFormRegister } from "react-hook-form";
+import type { Control, FieldErrors, UseFormRegister } from "react-hook-form";
 import { atMost, normalizeWhitespace, notBlank } from "../utils/userForm";
 import {
   consumptionNormMessage,
@@ -12,18 +12,21 @@ import {
   startingMileageMessage,
   type VehicleForm,
 } from "../utils/vehicleForm";
+import { DateField } from "./DateField";
 
 /**
  * The seven vehicle fields with their labels, checks, and field errors. `idPrefix` keeps the ids
- * of the create and the edit form apart.
+ * of the create and the edit form apart. The dates are shared date fields, which need `control`.
  */
 export function VehicleFormFields({
   idPrefix,
   register,
+  control,
   errors,
 }: {
   idPrefix: string;
   register: UseFormRegister<VehicleForm>;
+  control: Control<VehicleForm>;
   errors: FieldErrors<VehicleForm>;
 }) {
   return (
@@ -95,11 +98,14 @@ export function VehicleFormFields({
       />
       {errors.consumptionNorm && <p className="field-error">{errors.consumptionNorm.message}</p>}
 
-      <label htmlFor={`${idPrefix}-registration`}>Registracija ističe</label>
-      <input id={`${idPrefix}-registration`} type="date" {...register("registrationExpiresOn")} />
+      <DateField
+        id={`${idPrefix}-registration`}
+        label="Registracija ističe"
+        name="registrationExpiresOn"
+        control={control}
+      />
 
-      <label htmlFor={`${idPrefix}-inspection`}>Tehnički pregled</label>
-      <input id={`${idPrefix}-inspection`} type="date" {...register("nextInspectionOn")} />
+      <DateField id={`${idPrefix}-inspection`} label="Tehnički pregled" name="nextInspectionOn" control={control} />
     </>
   );
 }

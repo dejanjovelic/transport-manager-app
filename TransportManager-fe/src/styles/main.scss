@@ -707,6 +707,92 @@ $reason-bubble-arrow: 7px;
   font-size: 0.88rem;
 }
 
+// The shared date field (docs/DESIGN.md, "Date field"): the text field with its calendar button
+// on one line. The wrapper adds no box, so the label, field, and error sit in the form's flow
+// like every other field.
+.date-field {
+  display: contents;
+}
+
+.date-field__row {
+  display: flex;
+  gap: 6px;
+
+  input {
+    flex: 1;
+    min-width: 0;
+
+    // The placeholder carries the format, so it has text contrast (4.76:1 on white), not the
+    // browser's pale grey.
+    &::placeholder {
+      color: $c-muted;
+      opacity: 1;
+    }
+  }
+}
+
+button.date-field__button {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+
+// The calendar is placed against the window (`position: fixed`), so the side panel's scrolling
+// body cannot clip it; `placeCalendar` sets `left` and `top`. Its z-index is the `Još` menu's.
+.date-field__calendar {
+  position: fixed;
+  z-index: 27;
+  top: 0;
+  left: 0;
+  padding: 4px;
+  border: 1px solid $c-border;
+  border-radius: $radius-lg;
+  background: $c-surface;
+  box-shadow: $shadow-lg;
+  color: $c-text;
+  font-size: 13px;
+
+  --rdp-accent-color: #{$c-primary};
+  --rdp-accent-background-color: #{$c-primary-soft};
+  --rdp-day-width: 36px;
+  --rdp-day-height: 36px;
+  --rdp-day_button-width: 34px;
+  --rdp-day_button-height: 34px;
+  --rdp-day_button-border-radius: #{$radius-sm};
+  --rdp-nav-height: 36px;
+  --rdp-nav_button-width: 36px;
+  --rdp-nav_button-height: 36px;
+
+  .rdp-caption_label {
+    padding-left: 8px;
+    font-weight: 600;
+  }
+
+  // The library's buttons keep their own look, not the application's primary button.
+  button {
+    box-shadow: none;
+  }
+
+  .rdp-selected .rdp-day_button {
+    border-color: $c-primary;
+    color: #fff;
+    background: $c-primary;
+  }
+}
+
+// Touch screens: the day cells and the month arrows are at least 44 px. Seven days then take
+// 308 px, which still fits a 320 px screen with the calendar's padding and border.
+@media (any-pointer: coarse) {
+  .date-field__calendar {
+    --rdp-day-width: 44px;
+    --rdp-day-height: 44px;
+    --rdp-day_button-width: 44px;
+    --rdp-day_button-height: 44px;
+    --rdp-nav-height: 44px;
+    --rdp-nav_button-width: 44px;
+    --rdp-nav_button-height: 44px;
+  }
+}
+
 // A modal dialog: the backdrop covers the page so it cannot be clicked, and the dialog
 // scrolls on its own on short screens.
 .dialog-backdrop {

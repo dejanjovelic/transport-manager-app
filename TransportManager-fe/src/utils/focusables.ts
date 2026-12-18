@@ -20,3 +20,17 @@ export function nextInCycle(cycle: HTMLElement[], current: Element | null, backw
     ? cycle[index <= 0 ? cycle.length - 1 : index - 1]
     : cycle[index === -1 || index === cycle.length - 1 ? 0 : index + 1];
 }
+
+/**
+ * Whether a press on `target` lands on a control that takes focus (or, for a label, gives it to its
+ * control). A container that only code can focus (a negative `tabindex`, such as the side panel)
+ * is not a control, although the browser focuses it on a press.
+ */
+export function takesFocusOnPress(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element
+    && target.closest(
+      "a[href], button, input, select, textarea, label, [tabindex]:not([tabindex^='-']), [contenteditable='true']",
+    ) !== null
+  );
+}

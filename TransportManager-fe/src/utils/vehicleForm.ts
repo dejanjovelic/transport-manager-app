@@ -1,5 +1,6 @@
 import type { FieldPath } from "react-hook-form";
 import type { CreateVehicleRequest, Vehicle } from "../api/vehicles";
+import { dateTextToIso, isoToDateText } from "./dateText";
 import { normalizeWhitespace } from "./userForm";
 import { formatConsumptionNorm, formatMileage } from "./vehicleDisplay";
 
@@ -20,8 +21,9 @@ export type VehicleForm = {
 };
 
 /**
- * The fields that show a server field error beside them. The dates have no message of their own:
- * a malformed date comes only from a broken request and is a general form error (docs/DESIGN.md).
+ * The fields that show a server field error beside them. The dates have no server message of
+ * their own: the date field checks its text before sending, so a malformed date comes only from a
+ * broken request and is a general form error (docs/DESIGN.md).
  */
 export const vehicleFieldNames: FieldPath<VehicleForm>[] = [
   "plate",
@@ -109,15 +111,15 @@ export function toCreateVehicleRequest(form: VehicleForm): CreateVehicleRequest 
     make: form.make,
     model: form.model,
     startingMileage: parseStartingMileage(form.startingMileage),
-    registrationExpiresOn: form.registrationExpiresOn === "" ? null : form.registrationExpiresOn,
-    nextInspectionOn: form.nextInspectionOn === "" ? null : form.nextInspectionOn,
+    registrationExpiresOn: dateTextToIso(form.registrationExpiresOn),
+    nextInspectionOn: dateTextToIso(form.nextInspectionOn),
     consumptionNorm: parseConsumptionNorm(form.consumptionNorm) ?? null,
   };
 }
 
 /**
  * The edit form filled from a vehicle: the numbers as the list shows them (`125.000`, `32,5`),
- * which the form reads back as the same values, and the dates as the date fields expect them.
+ * which the form reads back as the same values, and the dates as `20.12.2026.`.
  */
 export function toVehicleForm(vehicle: Vehicle): VehicleForm {
   return {
@@ -126,7 +128,7 @@ export function toVehicleForm(vehicle: Vehicle): VehicleForm {
     model: vehicle.model,
     startingMileage: formatMileage(vehicle.startingMileage),
     consumptionNorm: vehicle.consumptionNorm === null ? "" : formatConsumptionNorm(vehicle.consumptionNorm),
-    registrationExpiresOn: vehicle.registrationExpiresOn ?? "",
-    nextInspectionOn: vehicle.nextInspectionOn ?? "",
+    registrationExpiresOn: isoToDateText(vehicle.registrationExpiresOn),
+    nextInspectionOn: isoToDateText(vehicle.nextInspectionOn),
   };
 }

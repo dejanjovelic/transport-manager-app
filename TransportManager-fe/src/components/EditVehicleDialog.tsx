@@ -28,6 +28,7 @@ export function EditVehicleDialog({ vehicle, onClose }: { vehicle: Vehicle; onCl
   const [formMessages, setFormMessages] = useState<string[]>([]);
   const {
     register,
+    control,
     handleSubmit,
     setError,
     reset,
@@ -98,7 +99,7 @@ export function EditVehicleDialog({ vehicle, onClose }: { vehicle: Vehicle; onCl
   return (
     <Dialog title={`Izmena podataka vozila ${loaded.plate}`} variant="panel" onEscape={close}>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <VehicleFormFields idPrefix="edit-vehicle" register={register} errors={errors} />
+        <VehicleFormFields idPrefix="edit-vehicle" register={register} control={control} errors={errors} />
 
         {formMessages.length > 0 && (
           <div className="alert" role="alert">

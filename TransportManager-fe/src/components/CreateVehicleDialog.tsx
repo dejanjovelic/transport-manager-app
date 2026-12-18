@@ -34,6 +34,7 @@ export function CreateVehicleDialog({ onClose }: { onClose: () => void }) {
   });
   const {
     register,
+    control,
     handleSubmit,
     setError,
     setValue,
@@ -111,7 +112,7 @@ export function CreateVehicleDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Novo vozilo" variant="panel" onEscape={close}>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <VehicleFormFields idPrefix="create-vehicle" register={register} errors={errors} />
+        <VehicleFormFields idPrefix="create-vehicle" register={register} control={control} errors={errors} />
 
         <label htmlFor="create-vehicle-driver">Vozač</label>
         <select

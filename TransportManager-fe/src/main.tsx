@@ -11,6 +11,8 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
+// The date field's calendar; loaded before the application styles, which adjust it.
+import "react-day-picker/style.css";
 import "./styles/main.scss";
 
 const queryClient = createQueryClient();

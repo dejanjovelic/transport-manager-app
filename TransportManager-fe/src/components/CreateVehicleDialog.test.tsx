@@ -24,6 +24,7 @@ const unknownOutcomeMessage =
   "Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje vozila u listi pre ponovnog pokušaja.";
 const rememberedOutcomeHint = "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje vozila u listi.";
 const genericFailureMessage = "Vozilo nije sačuvano. Pokušajte ponovo.";
+const dateMessage = "Datum nije ispravan. Unesite ga na primer kao 20.12.2026.";
 const pickerHint = "Prikazani su samo aktivni vozači koji nisu dodeljeni drugom vozilu.";
 const pickerFailureMessage = "Lista vozača trenutno nije dostupna.";
 const alreadyAssignedMessage = "Vozač je već dodeljen vozilu NS 101-AB.";
@@ -190,8 +191,8 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
     expect(field(panel, "Model")).toBeInTheDocument();
     expect(field(panel, "Početna kilometraža (km)")).toHaveAttribute("inputmode", "numeric");
     expect(field(panel, "Normativ potrošnje (l/100 km)")).toHaveAttribute("inputmode", "decimal");
-    expect(field(panel, "Registracija ističe")).toHaveAttribute("type", "date");
-    expect(field(panel, "Tehnički pregled")).toHaveAttribute("type", "date");
+    expect(field(panel, "Registracija ističe")).toHaveAttribute("inputmode", "decimal");
+    expect(field(panel, "Tehnički pregled")).toHaveAttribute("inputmode", "decimal");
     expect(within(panel).getByRole("button", { name: "Zatvori" })).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Otkaži" })).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Sačuvaj" })).toBeInTheDocument();
@@ -217,8 +218,8 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
     const panel = await openPanel();
     await fill(panel);
     await userEvent.type(field(panel, "Normativ potrošnje (l/100 km)"), "32,5", { delay: null });
-    await userEvent.type(field(panel, "Registracija ističe"), "2026-12-20", { delay: null });
-    await userEvent.type(field(panel, "Tehnički pregled"), "2025-01-31", { delay: null });
+    await userEvent.type(field(panel, "Registracija ističe"), "20.12.2026", { delay: null });
+    await userEvent.type(field(panel, "Tehnički pregled"), "31.01.2025", { delay: null });
 
     await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
 
@@ -527,6 +528,49 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
 
     expect(within(panel).getByRole("alert")).toHaveTextContent(genericFailureMessage);
     expectNoPopUp();
+  });
+
+  it("shows the date message beside an invalid date, keeps the text, and sends nothing", async () => {
+    const { server } = await start([{ status: 201, data: created }]);
+    const panel = await openPanel();
+    await fill(panel);
+    await userEvent.type(field(panel, "Registracija ističe"), "5/3/2027", { delay: null });
+    await userEvent.type(field(panel, "Tehnički pregled"), "31.02.2027", { delay: null });
+
+    await save(panel);
+
+    expect(field(panel, "Registracija ističe")).toHaveValue("5/3/2027");
+    expect(field(panel, "Tehnički pregled")).toHaveValue("31.02.2027");
+    expect(within(panel).getAllByText(dateMessage)).toHaveLength(2);
+    expect(field(panel, "Registracija ističe")).toHaveAttribute("aria-invalid", "true");
+    expect(server.calls("post", "/vehicles")).toBe(0);
+    expectNoPopUp();
+  });
+
+  it("closes the calendar on Escape without closing the panel", async () => {
+    await start([]);
+    const panel = await openPanel();
+    const button = within(panel).getByRole("button", { name: "Izaberi datum: Tehnički pregled" });
+    expect(within(panel).getByRole("button", { name: "Izaberi datum: Registracija ističe" })).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(screen.getByRole("dialog", { name: "Izaberi datum: Tehnički pregled" })).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Izaberi datum: Tehnički pregled" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Novo vozilo" })).toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it("closes on Escape in a date's text box while its calendar is closed", async () => {
+    await start([]);
+    const panel = await openPanel();
+    await userEvent.click(field(panel, "Registracija ističe"));
+    expect(field(panel, "Registracija ističe")).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Novo vozilo" })).not.toBeInTheDocument();
   });
 
   it("checks every field beside it before sending", async () => {

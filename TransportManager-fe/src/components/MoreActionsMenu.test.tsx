@@ -439,6 +439,22 @@ describe("more-actions menu", () => {
       expect(buttonA).not.toHaveFocus();
     });
 
+    it("on a press on a container that only code can focus, such as the side panel", async () => {
+      render(
+        <section tabIndex={-1} aria-label="Panel">
+          <h2>Naslov panela</h2>
+          <MoreActionsMenu menuId="menu-panel" items={[{ label: "Jedina", blockedReason: null, onSelect: vi.fn() }]} />
+        </section>,
+      );
+      const button = screen.getByRole("button", { name: "Još" });
+      await userEvent.click(button);
+
+      await userEvent.click(screen.getByText("Naslov panela"));
+
+      expect(openMenu()).not.toBeInTheDocument();
+      expect(button).toHaveFocus();
+    });
+
     it("but a press on another control takes focus there and reaches it", async () => {
       const { buttonA, after } = renderMenus();
       await userEvent.click(buttonA);
