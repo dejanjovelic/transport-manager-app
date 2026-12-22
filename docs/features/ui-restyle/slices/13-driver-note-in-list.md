@@ -8,7 +8,7 @@ Every signed-in role can read a driver's `Napomena` from the driver list and car
 
 Frontend only: the driver list response already carries `note` for every role. The behaviour follows "Driver note in the list" in `docs/DESIGN.md`:
 
-- Icon: a driver with a note gets a small note icon button right after the name, in the table's `Prezime i ime` cell and in the card heading. A driver without a note shows no icon. No column is added.
+- Icon: a driver with a note gets a small note icon button right after the name, in the table's `Prezime i ime` cell and right after the card heading (decided by the user on 2026-12-18). A driver without a note shows no icon. No column is added.
 - Accessible name: `Napomena: {Prezime Ime}` (for example `Napomena: Petrović Marko`). The note text is the button's screen-reader description.
 - Bubble: the pattern and rules of the `Neaktivno` deactivation bubble. It opens on mouse hover, keyboard focus, and a tap, and only one is open at a time. A second tap, a press elsewhere, Escape, or focus leaving closes it, and it is never clipped by a scrolling ancestor.
 - Long notes (up to 1000 characters, with line breaks): the bubble keeps the note's line breaks and has a maximum width and height. Longer text scrolls inside the bubble, so the bubble stays inside the screen on a phone too.
@@ -16,7 +16,7 @@ Frontend only: the driver list response already carries `note` for every role. T
 
 ## Acceptance criteria
 
-- A driver with a note shows the note icon button after the name in the table and in the card heading. A driver without a note (absent or empty) shows none, and the table has no new column.
+- A driver with a note shows the note icon button after the name in the table and right after the card heading. A driver without a note (absent or empty) shows none, and the table has no new column.
 - The button's accessible name is `Napomena: {Prezime Ime}`, and its accessible description is the note text.
 - Hover, keyboard focus, and a tap open the bubble with the full note. A second tap, a press elsewhere, Escape, and focus leaving close it. Opening one note bubble closes any other open one.
 - The bubble keeps line breaks, is limited in width and height, scrolls a long note inside itself, is not clipped by the table's scrolling container, and stays inside the screen.

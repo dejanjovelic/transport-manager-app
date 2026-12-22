@@ -332,6 +332,63 @@ $reason-bubble-arrow: 7px;
   }
 }
 
+// The note icon after a driver's name and its bubble (see DriverNote). A note can be up to 1000
+// characters with line breaks, so the text keeps its line breaks and scrolls inside a bubble of
+// limited size. Its height is at most half the window less 3rem, so the bubble always fits below
+// or above the icon (even a 44 px tap area) and stays inside the window, also on a short phone.
+// The text scrolls in an inner box, because the arrow lies outside the bubble and a scrolling
+// bubble would clip it; a scroll that reaches its end does not move the page, which would close it.
+.driver-note {
+  display: inline-block;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+button.driver-note__button {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border-color: transparent;
+  color: $c-muted;
+  background: transparent;
+  box-shadow: none;
+
+  &:where(:hover) {
+    color: $c-primary;
+    background: $c-surface-muted;
+  }
+}
+
+// Touch screens: the icon stays small, and an invisible area around it makes the tap area 44 px,
+// so the row does not grow.
+@media (any-pointer: coarse) {
+  button.driver-note__button::before {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+}
+
+.reason-bubble--note {
+  max-width: min(22rem, calc(100vw - 16px));
+  padding: 0;
+}
+
+.reason-bubble__scroll {
+  display: block;
+  max-height: min(15rem, calc(50vh - 3rem));
+  padding: 0.55rem 0.8rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(255, 255, 255, 0.5) transparent;
+  font-weight: 500;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
 // The `Još ▾` button and its menu of a row's less frequent actions (see MoreActionsMenu). The
 // menu is placed against the window (`position: fixed`), so the table's scroll area cannot clip
 // it. Only the focused item is highlighted (a mouse moves focus to the item under it); the focus

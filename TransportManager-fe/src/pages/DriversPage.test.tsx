@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -51,6 +51,13 @@ function start(route: string, options: { role?: string; drivers?: (config: Inter
   return { server, ...renderApp(route) };
 }
 
+/** A cell's text without the closed note bubble, whose text is in the DOM for screen readers. */
+function visibleText(cell: HTMLElement): string {
+  const copy = cell.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll(".reason-bubble").forEach((bubble) => bubble.remove());
+  return copy.textContent ?? "";
+}
+
 describe("driver list page", () => {
   const originalAdapter = api.defaults.adapter;
 
@@ -75,7 +82,7 @@ describe("driver list page", () => {
     expect(await screen.findByRole("heading", { name: "Vozači" })).toBeInTheDocument();
   });
 
-  it("shows the last name before the first name, the phone number, the vehicle, and the state, without the note", async () => {
+  it("shows the last name before the first name, the phone number, the vehicle, and the state, with the note only in its bubble", async () => {
     start("/vozaci", {
       drivers: () => ({
         status: 200,
@@ -101,7 +108,7 @@ describe("driver list page", () => {
       "Status",
     ]);
     const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
+    expect(rows.map((row) => within(row).getAllByRole("cell").map(visibleText))).toEqual([
       ["Anić Marko", "064 123 4567", "BG 253-KL", "Aktivan"],
       ["Đorđević Đorđe", "nije uneto", "Bez vozila", "Aktivan"],
     ]);
@@ -112,7 +119,8 @@ describe("driver list page", () => {
     expect(empty[2]).toHaveAccessibleName("Bez vozila");
     expect(within(empty[2]).getByText("Bez vozila")).toHaveClass("empty-value");
     expect(screen.queryByText("—")).not.toBeInTheDocument();
-    expect(screen.queryByText("Vozi noću.")).not.toBeInTheDocument();
+    // The note is not a column: it is only in the closed bubble of the note icon.
+    expect(screen.getByText("Vozi noću.").closest(".reason-bubble")).not.toBeVisible();
   });
 
   it("hides the row-actions column from a Viewer, so the list has no empty column", async () => {
@@ -272,10 +280,11 @@ describe("driver list page", () => {
       expect(screen.queryByText("—")).not.toBeInTheDocument();
       for (const card of cards) {
         expect(within(card).queryByText(/^(Aktivan|Neaktivan)$/)).not.toBeInTheDocument();
-        expect(within(card).queryByRole("button")).not.toBeInTheDocument();
+        expect(within(card).queryByRole("button", { name: /Izmeni|Još/ })).not.toBeInTheDocument();
         expect(card.querySelector(".record-card__actions")).toBeNull();
       }
-      expect(screen.queryByText("Vozi noću.")).not.toBeInTheDocument();
+      // The note is only in the closed bubble of the note icon.
+      expect(screen.getByText("Vozi noću.").closest(".reason-bubble")).not.toBeVisible();
       expect(document.querySelector(".pager__summary")).toHaveTextContent("Prikazano 2 od 2");
     });
 
@@ -309,6 +318,262 @@ describe("driver list page", () => {
 
       expect(await screen.findByText("Nema vozača za prikaz.")).toBeInTheDocument();
       expect(document.querySelector(".card-list")).toBeNull();
+    });
+  });
+
+  describe("the driver note", () => {
+    const note = "Vozi noću.";
+    const withNotes = () => ({
+      status: 200,
+      data: list([
+        driver({ id: 1, firstName: "Marko", lastName: "Petrović", note }),
+        driver({ id: 2, firstName: "Ana", lastName: "Babić" }),
+        driver({ id: 3, firstName: "Jovan", lastName: "Bojić", note: "" }),
+        driver({ id: 4, firstName: "Mila", lastName: "Ilić", note: "Samo kombi." }),
+      ]),
+    });
+
+    async function tap(target: Element) {
+      await userEvent.pointer({ keys: "[TouchA]", target });
+    }
+
+    async function tabTo(element: HTMLElement) {
+      await userEvent.tab();
+      while (document.activeElement !== element) {
+        await userEvent.tab();
+      }
+    }
+
+    function bubbleOf(button: HTMLElement): HTMLElement {
+      return document.getElementById(button.getAttribute("aria-describedby")!)!;
+    }
+
+    /**
+     * Gives the note's scrolling box a layout, which jsdom does not compute: a 20 px line, the
+     * visible `clientHeight`, the full `scrollHeight`, and a `scrollTop` that keeps its value.
+     */
+    function layOut(button: HTMLElement, sizes: { clientHeight: number; scrollHeight: number }) {
+      const text = bubbleOf(button).querySelector<HTMLElement>(".reason-bubble__scroll")!;
+      text.style.lineHeight = "20px";
+      let top = 0;
+      Object.defineProperty(text, "clientHeight", { configurable: true, value: sizes.clientHeight });
+      Object.defineProperty(text, "scrollHeight", { configurable: true, value: sizes.scrollHeight });
+      Object.defineProperty(text, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (value: number) => (top = value),
+      });
+      return text;
+    }
+
+    const scrollKeys = ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"];
+
+    it.each(roles)("shows a %s the note icon after the name only for a driver with a note, opening the note on keyboard focus", async (role) => {
+      start("/vozaci", { role, drivers: withNotes });
+
+      const table = await screen.findByRole("table");
+      const buttons = within(table).getAllByRole("button", { name: /^Napomena:/ });
+      expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Napomena: Petrović Marko", "Napomena: Ilić Mila"]);
+      // In the name cell, after the name; no column is added.
+      const rows = within(table).getAllByRole("row").slice(1);
+      expect(within(rows[0]).getAllByRole("cell")[0]).toContainElement(buttons[0]);
+      expect(visibleText(within(rows[0]).getAllByRole("cell")[0])).toBe("Petrović Marko");
+      expect(within(rows[1]).queryByRole("button", { name: /^Napomena:/ })).not.toBeInTheDocument();
+      expect(within(rows[2]).queryByRole("button", { name: /^Napomena:/ })).not.toBeInTheDocument();
+      expect(within(table).queryByRole("columnheader", { name: "Napomena" })).not.toBeInTheDocument();
+
+      const button = buttons[0];
+      expect(button).toHaveAccessibleDescription(note);
+      const bubble = bubbleOf(button);
+      expect(bubble).toHaveAttribute("role", "tooltip");
+      expect(bubble).not.toBeVisible();
+      await tabTo(button);
+      expect(bubble).toBeVisible();
+      expect(bubble).toHaveTextContent(note);
+      await userEvent.keyboard("{Escape}");
+      expect(bubble).not.toBeVisible();
+      expect(button).toHaveFocus();
+    });
+
+    it("opens the note on mouse hover and closes it when the mouse leaves", async () => {
+      start("/vozaci", { drivers: withNotes });
+      const button = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+
+      await userEvent.hover(button);
+      expect(bubbleOf(button)).toBeVisible();
+      await userEvent.unhover(button);
+      await waitFor(() => expect(bubbleOf(button)).not.toBeVisible());
+    });
+
+    it("opens the note on a tap and closes it on a second tap and on a press elsewhere", async () => {
+      start("/vozaci", { drivers: withNotes });
+      const button = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+
+      await tap(button);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(note);
+      await tap(button);
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+      await tap(button);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(note);
+      await tap(screen.getByRole("heading", { name: "Vozači" }));
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+
+    it("closes the note when focus leaves the icon", async () => {
+      start("/vozaci", { drivers: withNotes });
+      const button = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+
+      await tabTo(button);
+      expect(bubbleOf(button)).toBeVisible();
+      await userEvent.tab();
+      expect(button).not.toHaveFocus();
+      expect(bubbleOf(button)).not.toBeVisible();
+    });
+
+    it("keeps only one note bubble open at a time", async () => {
+      start("/vozaci", { drivers: withNotes });
+      const first = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+      const second = screen.getByRole("button", { name: "Napomena: Ilić Mila" });
+
+      await tap(first);
+      expect(bubbleOf(first)).toBeVisible();
+      await tap(second);
+      expect(bubbleOf(first)).not.toBeVisible();
+      expect(bubbleOf(second)).toBeVisible();
+      expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    });
+
+    it("keeps the note's line breaks in a scrolling box that Tab skips", async () => {
+      const multiLine = "Prva linija\nDruga linija\n\nČetvrta linija";
+      start("/vozaci", {
+        drivers: () => ({ status: 200, data: list([driver({ id: 1, firstName: "Marko", lastName: "Petrović", note: multiLine })]) }),
+      });
+      const button = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+
+      const text = bubbleOf(button).querySelector(".reason-bubble__scroll")!;
+      expect(text.textContent).toBe(multiLine);
+      expect(text).toHaveAttribute("tabindex", "-1");
+    });
+
+    it("scrolls an open note that overflows with the keys, keeping focus on the icon", async () => {
+      start("/vozaci", { drivers: withNotes });
+      const button = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+      const text = layOut(button, { clientHeight: 100, scrollHeight: 500 });
+
+      await tabTo(button);
+      expect(bubbleOf(button)).toBeVisible();
+      const press = (key: string) => fireEvent.keyDown(button, { key });
+      // One line is 20 px, one page is the visible 100 px less one line.
+      const steps: [string, number][] = [
+        ["ArrowDown", 20],
+        ["ArrowDown", 40],
+        ["ArrowUp", 20],
+        ["PageDown", 100],
+        ["PageUp", 20],
+        ["End", 400],
+        ["ArrowDown", 400],
+        ["PageUp", 320],
+        ["Home", 0],
+        ["ArrowUp", 0],
+      ];
+      for (const [key, top] of steps) {
+        // `false`: the key's default action, such as scrolling the page, is prevented.
+        expect(press(key)).toBe(false);
+        expect(text.scrollTop).toBe(top);
+        expect(button).toHaveFocus();
+        expect(bubbleOf(button)).toBeVisible();
+      }
+    });
+
+    it("opens a scrolled note at its start again, however it is reopened", async () => {
+      start("/vozaci", { drivers: withNotes });
+      const button = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+      const text = layOut(button, { clientHeight: 100, scrollHeight: 500 });
+
+      // Opened by focus, scrolled to the end, closed by Escape, and reopened by a tap.
+      await tabTo(button);
+      fireEvent.keyDown(button, { key: "End" });
+      expect(text.scrollTop).toBe(400);
+      await userEvent.keyboard("{Escape}");
+      expect(bubbleOf(button)).not.toBeVisible();
+      await tap(button);
+      expect(bubbleOf(button)).toBeVisible();
+      expect(text.scrollTop).toBe(0);
+
+      // Scrolled partway (as by the wheel or a finger), closed by a tap elsewhere, and reopened by hover.
+      text.scrollTop = 200;
+      await tap(screen.getByRole("heading", { name: "Vozači" }));
+      expect(bubbleOf(button)).not.toBeVisible();
+      await userEvent.hover(button);
+      expect(bubbleOf(button)).toBeVisible();
+      expect(text.scrollTop).toBe(0);
+
+      // Scrolled again, closed by focus leaving, and reopened by keyboard focus.
+      await userEvent.unhover(button);
+      await waitFor(() => expect(bubbleOf(button)).not.toBeVisible());
+      await tabTo(button);
+      text.scrollTop = 300;
+      await userEvent.tab();
+      expect(bubbleOf(button)).not.toBeVisible();
+      await userEvent.tab({ shift: true });
+      expect(button).toHaveFocus();
+      expect(bubbleOf(button)).toBeVisible();
+      expect(text.scrollTop).toBe(0);
+    });
+
+    it("does not take the keys while the note is closed, also when its text would overflow", async () => {
+      start("/vozaci", { drivers: withNotes });
+      const button = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+      const text = layOut(button, { clientHeight: 100, scrollHeight: 500 });
+
+      await tabTo(button);
+      await userEvent.keyboard("{Escape}");
+      expect(bubbleOf(button)).not.toBeVisible();
+      for (const key of scrollKeys) {
+        expect(fireEvent.keyDown(button, { key })).toBe(true);
+      }
+      expect(text.scrollTop).toBe(0);
+    });
+
+    it("does not take the keys while the open note's text fits", async () => {
+      start("/vozaci", { drivers: withNotes });
+      const button = await screen.findByRole("button", { name: "Napomena: Petrović Marko" });
+      const text = layOut(button, { clientHeight: 100, scrollHeight: 100 });
+
+      await tabTo(button);
+      expect(bubbleOf(button)).toBeVisible();
+      for (const key of scrollKeys) {
+        expect(fireEvent.keyDown(button, { key })).toBe(true);
+      }
+      expect(text.scrollTop).toBe(0);
+    });
+
+    describe("on a narrow screen", () => {
+      beforeEach(() => {
+        setScreen("narrow");
+      });
+
+      it.each(roles)("shows a %s the note icon right after the card heading, outside it, opening the note on a tap", async (role) => {
+        start("/vozaci", { role, drivers: withNotes });
+
+        const heading = await screen.findByRole("heading", { name: "Petrović Marko" });
+        const cards = Array.from(document.querySelectorAll<HTMLElement>(".card-list > .record-card"));
+        const button = within(cards[0]).getByRole("button", { name: "Napomena: Petrović Marko" });
+        expect(heading).not.toContainElement(button);
+        expect(heading.nextElementSibling).toContainElement(button);
+        expect(within(cards[1]).queryByRole("button", { name: /^Napomena:/ })).not.toBeInTheDocument();
+        expect(within(cards[2]).queryByRole("button", { name: /^Napomena:/ })).not.toBeInTheDocument();
+        expect(button).toHaveAccessibleDescription(note);
+
+        await tap(button);
+        expect(screen.getByRole("tooltip")).toHaveTextContent(note);
+        // The open note does not become part of the heading's text.
+        expect(heading).toHaveAccessibleName("Petrović Marko");
+        expect(heading.textContent).toBe("Petrović Marko");
+        await tap(button);
+        expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+      });
     });
   });
 });

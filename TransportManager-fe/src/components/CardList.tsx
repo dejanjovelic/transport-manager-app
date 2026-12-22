@@ -6,6 +6,11 @@ export type RecordCard = {
   leading?: ReactNode;
   /** Top area: the record's name, the card's heading, announced before its actions. */
   heading: ReactNode;
+  /**
+   * Top area, on the heading's line right after it but outside the heading element: for example
+   * a small icon button, whose name and bubble text must not become part of the heading's text.
+   */
+  headingAfter?: ReactNode;
   /** Top area, under the heading: for example the username. */
   subheading?: ReactNode;
   /** Top area, at the right edge: for example a status pill. */
@@ -41,7 +46,14 @@ export function CardList<T>({
             <div className="record-card__top">
               {card.leading}
               <div className="record-card__title">
-                <h2 className="record-card__heading">{card.heading}</h2>
+                {card.headingAfter ? (
+                  <div className="record-card__heading-line">
+                    <h2 className="record-card__heading">{card.heading}</h2>
+                    {card.headingAfter}
+                  </div>
+                ) : (
+                  <h2 className="record-card__heading">{card.heading}</h2>
+                )}
                 {card.subheading && <div className="record-card__subheading">{card.subheading}</div>}
               </div>
               {card.trailing && <div className="record-card__trailing">{card.trailing}</div>}

@@ -48,6 +48,22 @@ describe("CardList", () => {
     }
   });
 
+  it("puts a part right after the heading on its line, outside the heading element", () => {
+    render(
+      <CardList
+        items={items}
+        getKey={(item) => item.id}
+        renderCard={(item) => ({ heading: item.name, headingAfter: <button type="button">{`Ikona ${item.id}`}</button> })}
+      />,
+    );
+
+    const heading = screen.getByRole("heading", { name: "Prvi zapis" });
+    const button = screen.getByRole("button", { name: "Ikona a" });
+    expect(heading).not.toContainElement(button);
+    expect(heading.nextElementSibling).toBe(button);
+    expect(heading.parentElement).toHaveClass("record-card__heading-line");
+  });
+
   it("leaves out the bottom area of a card without actions", () => {
     render(<CardList items={[1]} getKey={String} renderCard={(item) => ({ heading: `Zapis ${item}` })} />);
 

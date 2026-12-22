@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Pencil, UserPlus } from "lucide-react";
 import { CardList, type RecordCard } from "../components/CardList";
 import { CreateDriverDialog } from "../components/CreateDriverDialog";
+import { DriverNote } from "../components/DriverNote";
 import { EditDriverDialog } from "../components/EditDriverDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue } from "../components/ExpiryDate";
@@ -35,7 +36,10 @@ function DriverActions({ driver, onEdit }: { driver: Driver; onEdit: (driver: Dr
 function DriverRow({ driver, onEdit }: { driver: Driver; onEdit?: (driver: Driver) => void }) {
   return (
     <tr className={driver.isActive ? undefined : "users-table__row--inactive"}>
-      <td>{driver.lastName} {driver.firstName}</td>
+      <td>
+        {driver.lastName} {driver.firstName}
+        <DriverNote driverId={driver.id} name={`${driver.lastName} ${driver.firstName}`} note={driver.note} idPrefix="" />
+      </td>
       <td>{driver.phoneNumber ? driver.phoneNumber : <EmptyValue text="nije uneto" />}</td>
       <td><CurrentVehicle driver={driver} /></td>
       <td><StatusPill isActive={driver.isActive} /></td>
@@ -54,12 +58,15 @@ function CurrentVehicle({ driver }: { driver: Driver }) {
 }
 
 /**
- * The card of one driver in the narrow layout: the name, the phone number, the vehicle, and the actions (none
- * for a role that can never change drivers). The state pill comes with vehicles-and-drivers Slice 13.
+ * The card of one driver in the narrow layout: the name with the note icon right after it, the phone number,
+ * the vehicle, and the actions (none for a role that can never change drivers). The state pill comes with vehicles-and-drivers Slice 13.
  */
 function driverCard(driver: Driver, onEdit?: (driver: Driver) => void): RecordCard {
   return {
     heading: <>{driver.lastName} {driver.firstName}</>,
+    headingAfter: (
+      <DriverNote driverId={driver.id} name={`${driver.lastName} ${driver.firstName}`} note={driver.note} idPrefix="card-" />
+    ),
     middle: (
       <>
         {driver.phoneNumber && <div className="contact">{driver.phoneNumber}</div>}

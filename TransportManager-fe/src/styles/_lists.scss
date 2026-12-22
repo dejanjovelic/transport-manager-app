@@ -513,6 +513,17 @@
     min-width: 0;
   }
 
+  // The heading with a small control right after it, outside the heading element (`headingAfter`).
+  &__heading-line {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+
+    .driver-note {
+      flex-shrink: 0;
+    }
+  }
+
   &__heading {
     margin: 0;
     color: $c-text;
