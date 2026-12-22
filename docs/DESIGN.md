@@ -83,6 +83,13 @@ One backend application and one separate frontend project in the same solution s
 
 The context and trade-off are described in [ADR-0007](adr/0007-no-store-for-all-api-responses.md).
 
+### Frontend file caching
+
+- `index.html` is served with `Cache-Control: no-cache`, so the browser may store it but checks with the server before every use and picks up a new release at once. An unchanged file is answered with `304 Not Modified` through its `ETag`. (Confirmed by the user on 2026-12-22.)
+- The rule covers every response that carries `index.html`: `/index.html` from the static file middleware, and `/` and every client-side route (for example `/vozila`) from the fallback. Both use the same static file options in `Controllers/ResponseCaching/FrontendFileCaching.cs`.
+- Files under `/assets/` are served with `Cache-Control: public, max-age=31536000, immutable`. Vite puts a content hash in every file name there, so a release never reuses a name and the fresh `index.html` points to the new files. (Confirmed by the user on 2026-12-22.)
+- These responses carry no `Pragma` header. `/api` responses keep `no-store` (see "API response caching").
+
 The architectural context and source-code-structure trade-off are recorded in [ADR-0001](adr/0001-modular-monolith-and-source-layout.md).
 
 ## Database

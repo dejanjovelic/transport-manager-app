@@ -90,7 +90,7 @@ try
     }
 
     app.UseDefaultFiles();
-    app.UseStaticFiles();
+    app.UseStaticFiles(FrontendFileCaching.CreateStaticFileOptions());
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();
@@ -99,7 +99,7 @@ try
     app.MapFallback("/api/{**path}", () => Results.NotFound())
         .AllowAnonymous()
         .ExcludeFromDescription();
-    app.MapFallbackToFile("index.html").AllowAnonymous();
+    app.MapFallbackToFile("index.html", FrontendFileCaching.CreateStaticFileOptions()).AllowAnonymous();
 
     await app.RunAsync();
     return 0;

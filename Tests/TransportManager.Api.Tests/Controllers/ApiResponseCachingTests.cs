@@ -123,10 +123,15 @@ public sealed class ApiResponseCachingTests
         await AssertEmptyApiNotFoundAsync(response);
     }
 
+    // "/index.html" comes from the static file middleware; "/" and the client routes, including
+    // an extensionless path under /assets, come from the fallback.
     [Theory]
-    [InlineData("/korisnici")]
     [InlineData("/")]
-    public async Task Client_route_outside_api_serves_index_without_api_headers(string path)
+    [InlineData("/index.html")]
+    [InlineData("/vozila")]
+    [InlineData("/korisnici")]
+    [InlineData("/assets/nepostojece")]
+    public async Task Index_is_served_with_no_cache_and_without_api_headers(string path)
     {
         await using var factory = await CreateFactoryAsync();
         using var client = factory.CreateHttpsClient();
@@ -135,11 +140,30 @@ public sealed class ApiResponseCachingTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(IndexHtml, await response.Content.ReadAsStringAsync());
-        AssertNoApiHeaders(response);
+        AssertIndexNoCache(response);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/vozila")]
+    public async Task Unchanged_index_revalidates_with_not_modified_and_no_cache(string path)
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = factory.CreateHttpsClient();
+        var first = await client.GetAsync(path);
+        var etag = first.Headers.ETag;
+        Assert.NotNull(etag);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.IfNoneMatch.Add(etag);
+
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+        AssertIndexNoCache(response);
     }
 
     [Fact]
-    public async Task Static_frontend_file_has_no_api_headers()
+    public async Task Hashed_asset_may_be_cached_long_term_without_api_headers()
     {
         await using var factory = await CreateFactoryAsync();
         using var client = factory.CreateHttpsClient();
@@ -148,6 +172,9 @@ public sealed class ApiResponseCachingTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(AppScript, await response.Content.ReadAsStringAsync());
+        Assert.Equal(
+            "public, max-age=31536000, immutable",
+            response.Headers.CacheControl?.ToString());
         AssertNoApiHeaders(response);
     }
 
@@ -181,6 +208,12 @@ public sealed class ApiResponseCachingTests
     {
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.Equal("no-cache", Assert.Single(response.Headers.Pragma).Name);
+    }
+
+    private static void AssertIndexNoCache(HttpResponseMessage response)
+    {
+        Assert.Equal("no-cache", response.Headers.CacheControl?.ToString());
+        AssertNoApiHeaders(response);
     }
 
     private static void AssertNoApiHeaders(HttpResponseMessage response)
