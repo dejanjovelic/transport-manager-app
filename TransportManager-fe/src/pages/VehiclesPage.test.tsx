@@ -232,6 +232,10 @@ describe("vehicle list page", () => {
     for (const name of ["Kilometraža", "Normativ potrošnje"]) {
       expect(screen.getByRole("columnheader", { name })).toHaveClass("data-table__number");
     }
+    // Only these two headings may wrap onto two lines (docs/DESIGN.md, "Vehicle table headings and values").
+    expect(
+      screen.getAllByRole("columnheader").filter((header) => header.classList.contains("data-table__wrapping-heading")).map((header) => header.textContent),
+    ).toEqual(["Registarska oznaka", "Normativ potrošnje"]);
     const firstRow = screen.getAllByRole("row")[1];
     const cells = within(firstRow).getAllByRole("cell");
     expect(cells[3].textContent).toBe("Petrović Marko");

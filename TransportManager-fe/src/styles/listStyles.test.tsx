@@ -217,23 +217,25 @@ describe("list styles", () => {
         <table className="data-table">
           <thead>
             <tr>
-              <th>Registarska oznaka</th>
+              <th className="data-table__wrapping-heading">Registarska oznaka</th>
+              <th>Marka i model</th>
               <th className="data-table__number data-table__wrapping-heading">Normativ potrošnje</th>
             </tr>
           </thead>
-          <tbody><tr><td className="vehicle-plate">BG 253-KL</td><td /></tr></tbody>
+          <tbody><tr><td className="vehicle-plate">BG 253-KL</td><td /><td /></tr></tbody>
         </table>,
       );
-      expect(cascaded(screen.getByText("Registarska oznaka"), "white-space", false)).toBe("nowrap");
+      expect(cascaded(screen.getByText("Registarska oznaka"), "white-space", false)).toBe("normal");
+      expect(cascaded(screen.getByText("Marka i model"), "white-space", false)).toBe("nowrap");
       expect(cascaded(screen.getByText("Normativ potrošnje"), "white-space", false)).toBe("normal");
       expect(cascaded(screen.getByText("BG 253-KL"), "white-space", false)).toBe("nowrap");
     });
   });
 
   describe("table cells", () => {
-    // 12 px at the sides, so every list fits a 1536 px window with the side menu open
+    // 8 px at the sides, so every list fits a 1280 px window; the vertical padding is unchanged
     // (docs/DESIGN.md, "Table cell padding").
-    it("have 12 px horizontal padding in the headings and the rows", () => {
+    it("have 8 px horizontal padding and the unchanged vertical padding in the headings and the rows", () => {
       render(
         <table className="data-table">
           <thead><tr><th>Naslov</th></tr></thead>
@@ -241,9 +243,13 @@ describe("list styles", () => {
         </table>,
       );
       for (const cell of [screen.getByText("Naslov"), screen.getByText("Vrednost")]) {
-        expect(cascaded(cell, "padding-left", false), cell.textContent ?? "").toBe("12px");
-        expect(cascaded(cell, "padding-right", false), cell.textContent ?? "").toBe("12px");
+        expect(cascaded(cell, "padding-left", false), cell.textContent ?? "").toBe("8px");
+        expect(cascaded(cell, "padding-right", false), cell.textContent ?? "").toBe("8px");
       }
+      // jsdom does not expand `padding-block` into its longhands, so the heading's is read as written.
+      expect(cascaded(screen.getByText("Naslov"), "padding-block", false)).toBe("10px");
+      expect(cascaded(screen.getByText("Vrednost"), "padding-top", false)).toBe("12px");
+      expect(cascaded(screen.getByText("Vrednost"), "padding-bottom", false)).toBe("12px");
     });
   });
 

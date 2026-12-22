@@ -7,8 +7,8 @@ import { SignOutButton } from "../components/SignOutButton";
 import { useAuth } from "../context/AuthContextDefinition";
 import { focusables, nextInCycle } from "../utils/focusables";
 import { initials } from "../utils/initials";
-import { narrowLayoutMaxWidthPx } from "../utils/narrowLayout";
 import { roleLabel } from "../utils/roleLabels";
+import { sideMenuHiddenQuery } from "../utils/sideMenuLayout";
 import { menuGroupsFor, passwordChangeEntry } from "./menuEntries";
 
 const sideMenuId = "side-menu";
@@ -18,8 +18,8 @@ const entryClassName = ({ isActive }: { isActive: boolean }) =>
 
 /**
  * The shared layout of every normal-session page: the full-width top bar with the menu button
- * and the brand, the side menu, and the page itself. On a narrow screen the menu opens below the
- * top bar; meanwhile only the page is inert, and Tab cycles through the top bar, the menu, and a
+ * and the brand, the side menu, and the page itself. At 1520 px or less the menu is hidden behind
+ * the menu button and opens below the top bar; meanwhile only the page is inert, and Tab cycles through the top bar, the menu, and a
  * visible session warning (docs/DESIGN.md, "Application frame").
  */
 export function AppLayout() {
@@ -54,20 +54,21 @@ export function AppLayout() {
     }
   }, [menu]);
 
-  // An open menu closes when the screen becomes wide, so the page never stays inert. Focus stays
-  // where it is, because the menu is then shown at the side and the menu button is hidden.
+  // An open menu closes when the screen becomes wider than 1520 px, so the page never stays inert.
+  // Focus stays where it is, because the menu is then shown at the side and the menu button is
+  // hidden. Crossing only the 860 px narrow-layout breakpoint leaves the menu open.
   useEffect(() => {
     if (!menuOpen || typeof window.matchMedia !== "function") {
       return undefined;
     }
-    const narrow = window.matchMedia(`screen and (max-width: ${narrowLayoutMaxWidthPx}px)`);
+    const menuHidden = window.matchMedia(sideMenuHiddenQuery);
     const onChange = () => {
-      if (!narrow.matches) {
+      if (!menuHidden.matches) {
         setMenu({ open: false, returnFocus: false });
       }
     };
-    narrow.addEventListener("change", onChange);
-    return () => narrow.removeEventListener("change", onChange);
+    menuHidden.addEventListener("change", onChange);
+    return () => menuHidden.removeEventListener("change", onChange);
   }, [menuOpen]);
 
   // Escape closes the open menu while focus is in the top bar, the menu, or nowhere (after a

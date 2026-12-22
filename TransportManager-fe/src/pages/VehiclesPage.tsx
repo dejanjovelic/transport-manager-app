@@ -331,7 +331,7 @@ export function VehiclesPage() {
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th scope="col">Registarska oznaka</th>
+                          <th scope="col" className="data-table__wrapping-heading">Registarska oznaka</th>
                           <th scope="col">Marka i model</th>
                           <th scope="col">Status</th>
                           <th scope="col">Vozač</th>

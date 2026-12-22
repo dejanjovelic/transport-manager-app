@@ -47,7 +47,15 @@ function matchMedia(query: string): MediaQueryList {
  * tablet does, and notifies every listener whose query changes its result, inside `act`.
  */
 export function setScreen(layout: ScreenLayout) {
-  width = widths[layout];
+  setScreenWidth(widths[layout]);
+}
+
+/**
+ * Like `setScreen`, with an exact width in CSS pixels, for example on either side of a
+ * breakpoint.
+ */
+export function setScreenWidth(newWidth: number) {
+  width = newWidth;
   window.matchMedia = matchMedia;
   const changed = Array.from(queries).filter((entry) => entry.listeners.size > 0 && entry.matched !== evaluate(entry.query));
   if (changed.length === 0) {

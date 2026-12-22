@@ -8,6 +8,7 @@ import { api } from "../api/api";
 import { createQueryClient } from "../api/queryClient";
 import { AuthProvider } from "../context/AuthContext";
 import { renderApp } from "../test/renderApp";
+import { setScreenWidth } from "../test/screenWidth";
 import { defaultLifetime } from "../test/sessionFixtures";
 import {
   createSessionServer,
@@ -375,6 +376,67 @@ describe("shared layout with the side menu", () => {
         await waitFor(() => expect(menuButton()).toHaveFocus());
       },
     );
+  });
+
+  // The menu is hidden behind the menu button at 1520 px or less, not only on a narrow screen
+  // (860 px or less). The tests above run at the shared setup's 1280 px, inside that range.
+  describe("menu when the window width changes", () => {
+    async function openMenuAt(width: number) {
+      setScreenWidth(width);
+      const user = userEvent.setup();
+      start("/");
+      await screen.findByText("Dobro došli, Petar.");
+      await user.click(menuButton());
+      expect(screen.getByTestId("side-menu-backdrop")).toBeInTheDocument();
+      return user;
+    }
+
+    const expectMenuOpen = () => {
+      expect(menuButton()).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByTestId("side-menu-backdrop")).toBeInTheDocument();
+      expect(document.querySelector(".app-layout__main")).toHaveAttribute("inert");
+    };
+
+    it("stays open when a narrow window becomes wider than 860 px but not wider than 1520 px", async () => {
+      await openMenuAt(390);
+
+      setScreenWidth(861);
+      expectMenuOpen();
+      setScreenWidth(1520);
+      expectMenuOpen();
+    });
+
+    it("stays open when a medium-wide window becomes narrow and medium-wide again", async () => {
+      await openMenuAt(1280);
+
+      setScreenWidth(860);
+      expectMenuOpen();
+      setScreenWidth(861);
+      expectMenuOpen();
+    });
+
+    it("closes when the window becomes wider than 1520 px, without moving focus to the menu button", async () => {
+      await openMenuAt(1520);
+      const focusedEntry = within(menuNavigation()).getByRole("link", { name: "Početna" });
+      expect(focusedEntry).toHaveFocus();
+
+      setScreenWidth(1521);
+
+      expect(screen.queryByTestId("side-menu-backdrop")).not.toBeInTheDocument();
+      expect(menuButton()).toHaveAttribute("aria-expanded", "false");
+      expect(document.querySelector(".app-layout__main")).not.toHaveAttribute("inert");
+      expect(focusedEntry).toHaveFocus();
+      expect(menuButton()).not.toHaveFocus();
+    });
+
+    it("closes when a narrow window becomes wider than 1520 px", async () => {
+      await openMenuAt(390);
+
+      setScreenWidth(1600);
+
+      expect(screen.queryByTestId("side-menu-backdrop")).not.toBeInTheDocument();
+      expect(document.querySelector(".app-layout__main")).not.toHaveAttribute("inert");
+    });
   });
 
   describe("menu on a narrow screen with the session warning", () => {
