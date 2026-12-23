@@ -1,4 +1,4 @@
-import { format } from "date-fns";
+import { format } from "date-fns/format";
 
 /** The single message for any text that is not a valid date (docs/DESIGN.md, "Date field"). */
 export const invalidDateMessage = "Datum nije ispravan. Unesite ga na primer kao 20.12.2026.";

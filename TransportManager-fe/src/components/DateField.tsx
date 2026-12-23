@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { DayPicker } from "react-day-picker";
-import { srLatn } from "react-day-picker/locale";
+import { srLatn } from "react-day-picker/locale/sr-Latn";
 import { CalendarDays } from "lucide-react";
 import { useController, type Control, type FieldPath, type FieldValues } from "react-hook-form";
 import { placeCalendar } from "../utils/calendarPlacement";
