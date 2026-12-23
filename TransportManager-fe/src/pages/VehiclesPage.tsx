@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, CircleMinus, Pencil, Plus, UserRoundCog } from "lucide-react";
+import { ArrowRightLeft, CircleCheck, CircleMinus, Pencil, Plus, UserRoundCog } from "lucide-react";
 import { AssignVehicleDriverDialog } from "../components/AssignVehicleDriverDialog";
 import { CardList, type RecordCard } from "../components/CardList";
 import { ChangeVehicleStatusDialog } from "../components/ChangeVehicleStatusDialog";
@@ -12,6 +12,7 @@ import { EmptyState } from "../components/EmptyState";
 import { EmptyValue, ExpiryDate } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
 import { MoreActionsMenu, type MoreActionsMenuItem } from "../components/MoreActionsMenu";
+import { ReactivateVehicleDialog } from "../components/ReactivateVehicleDialog";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import { SearchField } from "../components/SearchField";
 import { StatusPill } from "../components/StatusPill";
@@ -236,12 +237,14 @@ type VehicleActionHandlers = {
   onAssignDriver: (vehicle: Vehicle) => void;
   /** Absent for a role that can never deactivate (everyone but an administrator). */
   onDeactivate?: (vehicle: Vehicle) => void;
+  /** Absent for a role that can never reactivate (everyone but an administrator). */
+  onReactivate?: (vehicle: Vehicle) => void;
 };
 
 /**
  * The actions of one vehicle, the same on its table row and its card: `Izmeni` and the `Još`
- * menu with `Promeni status` and `Dodeli vozača`, and the administrator's `Deaktiviraj` on an
- * active vehicle as its last item (`Ponovo aktiviraj` joins it with vehicles-and-drivers Slice 12).
+ * menu with `Promeni status` and `Dodeli vozača`, and as its last item the administrator's one
+ * status action: `Deaktiviraj` on an active vehicle, `Ponovo aktiviraj` on an inactive one.
  * An inactive vehicle keeps `Izmeni` and the two menu items, blocked with their reason. `idPrefix`
  * keeps a card's menu and bubble ids apart from the row's, so a card drawn when the screen narrows
  * never inherits the open menu of the row it replaces.
@@ -270,9 +273,12 @@ function VehicleActions({
       onSelect: () => actions.onAssignDriver(vehicle),
     },
   ];
-  const onDeactivate = actions.onDeactivate;
+  const { onDeactivate, onReactivate } = actions;
   if (onDeactivate && vehicle.isActive) {
     items.push({ label: "Deaktiviraj", icon: CircleMinus, blockedReason: null, onSelect: () => onDeactivate(vehicle) });
+  }
+  if (onReactivate && !vehicle.isActive) {
+    items.push({ label: "Ponovo aktiviraj", icon: CircleCheck, blockedReason: null, onSelect: () => onReactivate(vehicle) });
   }
   return (
     <>
@@ -367,16 +373,18 @@ export function VehiclesPage() {
   const [changingStatus, setChangingStatus] = useState<Vehicle | null>(null);
   const [assigningDriver, setAssigningDriver] = useState<Vehicle | null>(null);
   const [deactivating, setDeactivating] = useState<Vehicle | null>(null);
+  const [reactivating, setReactivating] = useState<Vehicle | null>(null);
   // A Viewer never changes vehicles, so the buttons and the actions column are hidden rather than disabled.
   const role = useAuth().session?.role;
   const canChangeVehicles = role === "Operator" || role === "Administrator";
-  // Only an administrator deactivates; for an operator the item is hidden, not blocked.
+  // Only an administrator deactivates and reactivates; for an operator the items are hidden, not blocked.
   const actions: VehicleActionHandlers | undefined = canChangeVehicles
     ? {
         onEdit: setEditing,
         onChangeStatus: setChangingStatus,
         onAssignDriver: setAssigningDriver,
         onDeactivate: role === "Administrator" ? setDeactivating : undefined,
+        onReactivate: role === "Administrator" ? setReactivating : undefined,
       }
     : undefined;
   const narrow = useNarrowLayout();
@@ -433,6 +441,13 @@ export function VehiclesPage() {
             key={deactivating.id}
             vehicle={deactivating}
             onClose={() => setDeactivating(null)}
+          />
+        )}
+        {reactivating !== null && (
+          <ReactivateVehicleDialog
+            key={reactivating.id}
+            vehicle={reactivating}
+            onClose={() => setReactivating(null)}
           />
         )}
         <div className="list-panel">

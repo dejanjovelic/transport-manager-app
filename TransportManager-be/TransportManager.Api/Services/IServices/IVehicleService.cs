@@ -84,4 +84,17 @@ public interface IVehicleService
         int id,
         DeactivateVehicleRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reactivates the vehicle on behalf of the signed-in administrator, without a version: an
+    /// unknown identifier is <c>VEHICLE_NOT_FOUND</c> and an active vehicle
+    /// <c>VEHICLE_ALREADY_ACTIVE</c>. Clears the stored reason, time, and administrator, sets the
+    /// operational status to <c>AVAILABLE</c>, keeps the vehicle without a driver (the earlier
+    /// status and driver are never restored), raises the version by 1, and adds one
+    /// <c>VehicleReactivated</c> audit entry in the same transaction.
+    /// </summary>
+    Task<VehicleDto> ReactivateVehicleAsync(
+        ClaimsPrincipal actor,
+        int id,
+        CancellationToken cancellationToken = default);
 }

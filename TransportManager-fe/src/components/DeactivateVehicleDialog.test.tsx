@@ -215,16 +215,19 @@ describe("deactivate vehicle dialog", { timeout: 20_000 }, () => {
     expect(state).toHaveAccessibleDescription("Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato 15.11.2026.");
     expect(cells[0].closest("tr")).toHaveClass("vehicle-row--inactive");
 
-    // Izmeni stays, blocked; the two menu items are greyed out; Deaktiviraj is gone.
+    // Izmeni stays, blocked; the two menu items are greyed out; Ponovo aktiviraj (vehicles-and-drivers
+    // Slice 12) replaces Deaktiviraj as the last item.
     const edit = within(cells[8]).getByRole("button", { name: "Izmeni podatke vozila BG 253-KL" });
     expect(edit).toHaveAttribute("aria-disabled", "true");
     expect(edit).toHaveAccessibleDescription(inactiveExplanation);
     expect(screen.getByRole("button", { name: "Još" })).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Još" }));
     const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-    expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual(["true", "true"]);
+    expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual(["true", "true", null]);
     expect(items[0]).toHaveTextContent(`Promeni status${inactiveExplanation}`);
     expect(items[1]).toHaveTextContent(`Dodeli vozača${inactiveExplanation}`);
+    expect(items[2]).toHaveTextContent(/^Ponovo aktiviraj$/);
+    expect(screen.queryByRole("menuitem", { name: /Deaktiviraj/ })).not.toBeInTheDocument();
 
     // The pop-up appeared only once.
     expect(popUpTexts()).toEqual(["Vozilo BG 253-KL je deaktivirano."]);

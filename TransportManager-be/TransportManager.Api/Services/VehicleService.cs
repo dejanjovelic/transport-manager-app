@@ -812,6 +812,108 @@ public sealed class VehicleService(
         }
     }
 
+    public async Task<VehicleDto> ReactivateVehicleAsync(
+        ClaimsPrincipal actor,
+        int id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+
+        var reactivated = await ExecuteWithBusyRetryAsync(
+            "VehicleReactivationTransaction",
+            retryCancellationToken => ReactivateOnceAsync(actorUserId, actorName, id, retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "Vehicle {VehicleId} reactivated by administrator {ActorUserId}",
+            reactivated.Id,
+            actorUserId);
+        return reactivated;
+    }
+
+    private async Task<VehicleDto> ReactivateOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: vehicle exists, then it is still inactive.
+            // There is no version. The transaction holds the write lock, so of two reactivations at
+            // the same moment the second reads the first one's result.
+            var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
+
+            if (vehicle.IsActive)
+            {
+                throw new BadRequestException("VEHICLE_ALREADY_ACTIVE", "Vozilo je već aktivno.");
+            }
+
+            var oldReason = vehicle.DeactivationReason;
+            var oldCode = vehicle.Status.Code;
+
+            // A reactivated vehicle is AVAILABLE and stays without a driver: the earlier status and
+            // driver are never restored (docs/DESIGN.md, "Lifecycle, audit, and concurrent changes").
+            if (!string.Equals(oldCode, VehicleStatusCodes.Available, StringComparison.Ordinal))
+            {
+                var available = await vehicleStatusRepository.FindByCodeAsync(VehicleStatusCodes.Available, cancellationToken)
+                    ?? throw new InvalidOperationException(
+                        $"The vehicle status {VehicleStatusCodes.Available} is missing; the production seed guarantees it.");
+                vehicle.StatusId = available.Id;
+                vehicle.Status = available;
+            }
+
+            vehicle.IsActive = true;
+            vehicle.DeactivationReason = null;
+            vehicle.DeactivatedAtUtc = null;
+            vehicle.DeactivatedByUserId = null;
+            vehicle.DeactivatedByName = null;
+            vehicle.Version++;
+
+            // The vehicle is saved before the audit entry is added, so the order of the writes is
+            // fixed; both commit together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            var changes = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                [nameof(Vehicle.IsActive)] = new { Old = false, New = true },
+                [nameof(Vehicle.DeactivationReason)] = new { Old = oldReason, New = (string?)null }
+            };
+            // Codes, not labels (docs/DESIGN.md, "Vehicle and driver audit entries").
+            AddChange(changes, nameof(Vehicle.Status), oldCode, VehicleStatusCodes.Available);
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = AuditOperations.VehicleReactivated,
+                EntityType = AuditEntityTypes.Vehicle,
+                EntityId = vehicle.Id.ToString(CultureInfo.InvariantCulture),
+                EntityKey = vehicle.RegistrationPlate,
+                Changes = JsonSerializer.Serialize(changes)
+            });
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var reactivated = ToDto(vehicle, Today());
+            await unitOfWork.CommitAsync(cancellationToken);
+            return reactivated;
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
     /// <summary>
     /// The audit form of a driver reference: <c>{ "Id": 7, "Name": "Petrović Marko" }</c>, or null
     /// for no driver (docs/DESIGN.md, "Vehicle and driver audit entries").

@@ -100,3 +100,17 @@ export async function deactivateVehicle(id: number, request: DeactivateVehicleRe
   });
   return response.data;
 }
+
+/**
+ * Reactivates a vehicle, without a body or a version (the server checks the current state), and
+ * returns it active, AVAILABLE, without a driver or a deactivation, with its new version.
+ */
+export async function reactivateVehicle(id: number): Promise<Vehicle> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<Vehicle>(`/vehicles/${id}/reactivate`, undefined, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}

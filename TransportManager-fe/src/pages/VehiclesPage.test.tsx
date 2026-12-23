@@ -411,7 +411,13 @@ describe("vehicle list page", () => {
       expect(edit).toHaveAttribute("aria-disabled", "true");
       await userEvent.click(within(card).getByRole("button", { name: "Još" }));
       const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-      expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual(["true", "true"]);
+      // The administrator's status action on an inactive card is Ponovo aktiviraj, enabled.
+      expect(items.map((item) => item.textContent?.split(inactiveExplanation)[0])).toEqual([
+        "Promeni status",
+        "Dodeli vozača",
+        "Ponovo aktiviraj",
+      ]);
+      expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual(["true", "true", null]);
     });
   });
 
@@ -463,6 +469,7 @@ describe("vehicle list page", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
+    // The administrator's status action is Ponovo aktiviraj instead of Deaktiviraj; an operator has none.
     it.each(["Operator", "Administrator"])(
       "shows Promeni status and Dodeli vozača greyed out with the visible reason, and no Deaktiviraj, to an %s",
       async (role) => {
@@ -470,7 +477,15 @@ describe("vehicle list page", () => {
 
         await userEvent.click(await screen.findByRole("button", { name: "Još" }));
         const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-        expect(items).toHaveLength(2);
+        expect(screen.queryByRole("menuitem", { name: /Deaktiviraj/ })).not.toBeInTheDocument();
+        if (role === "Administrator") {
+          expect(items).toHaveLength(3);
+          expect(items[2]).toHaveTextContent(/^Ponovo aktiviraj$/);
+          expect(items[2]).not.toHaveAttribute("aria-disabled");
+        } else {
+          expect(items).toHaveLength(2);
+          expect(screen.queryByRole("menuitem", { name: /Ponovo aktiviraj/ })).not.toBeInTheDocument();
+        }
         for (const [index, label] of ["Promeni status", "Dodeli vozača"].entries()) {
           expect(items[index]).toHaveAttribute("aria-disabled", "true");
           expect(items[index]).toHaveTextContent(`${label}${inactiveExplanation}`);
