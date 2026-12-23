@@ -1,9 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TransportManager.Api.Controllers.ModelBinding;
 using TransportManager.Api.Services.Dtos.Authentication;
 using TransportManager.Api.Services.Dtos.Vehicles;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Startup;
 
 namespace TransportManager.Api.Controllers;
@@ -25,8 +27,15 @@ public sealed class VehiclesController(IVehicleService vehicleService) : Control
     public async Task<ActionResult<VehicleListDto>> GetVehicles(
         [FromQuery, Range(1, int.MaxValue, ErrorMessage = "Broj stranice mora biti najmanje 1.")]
         int page = 1,
+        [ModelBinder(typeof(EnumNameModelBinder))] VehicleStatusFilter status = VehicleStatusFilter.Active,
+        [ModelBinder(typeof(EnumNameModelBinder))] VehicleOperationalStatusFilter? operationalStatus = null,
+        [ModelBinder(typeof(BooleanNameModelBinder))] bool warningsOnly = false,
+        [FromQuery] string? search = null,
+        [ModelBinder(typeof(EnumNameModelBinder))] VehicleSort sort = VehicleSort.Plate,
         CancellationToken cancellationToken = default) =>
-        await vehicleService.GetVehiclesAsync(page, cancellationToken);
+        await vehicleService.GetVehiclesAsync(
+            new VehicleListQuery(page, status, operationalStatus, warningsOnly, search, sort),
+            cancellationToken);
 
     // Only whole numbers match, so any other identifier is an unknown /api path (an empty 404).
     [HttpGet("{id:int}")]

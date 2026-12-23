@@ -1,11 +1,12 @@
 /** The `active` / `inactive` / `all` status filter shared by the lists. */
 export type StatusFilterValue = "active" | "inactive" | "all";
 
-const statusOptions: { value: StatusFilterValue; label: string }[] = [
-  { value: "active", label: "Aktivni" },
-  { value: "inactive", label: "Neaktivni" },
-  { value: "all", label: "Svi" },
-];
+/** The button texts of each value; the default is the masculine form of the user and driver lists. */
+export type StatusSwitchLabels = Record<StatusFilterValue, string>;
+
+const defaultLabels: StatusSwitchLabels = { active: "Aktivni", inactive: "Neaktivni", all: "Svi" };
+
+const statusValues: StatusFilterValue[] = ["active", "inactive", "all"];
 
 /**
  * The status filter as a group of three ordinary buttons; the selected one is `aria-pressed`.
@@ -15,28 +16,31 @@ const statusOptions: { value: StatusFilterValue; label: string }[] = [
 export function StatusSwitch({
   value,
   labelId,
+  labels = defaultLabels,
   onChange,
 }: {
   value: StatusFilterValue;
   /** The id of the visible label that names the group. */
   labelId: string;
+  /** For example `Aktivna` / `Neaktivna` / `Sva` on the vehicle list. */
+  labels?: StatusSwitchLabels;
   onChange: (value: StatusFilterValue) => void;
 }) {
   return (
     <div className="status-switch" role="group" aria-labelledby={labelId}>
-      {statusOptions.map((option) => (
+      {statusValues.map((option) => (
         <button
-          key={option.value}
+          key={option}
           type="button"
           className="status-switch__option"
-          aria-pressed={option.value === value}
+          aria-pressed={option === value}
           onClick={() => {
-            if (option.value !== value) {
-              onChange(option.value);
+            if (option !== value) {
+              onChange(option);
             }
           }}
         >
-          {option.label}
+          {labels[option]}
         </button>
       ))}
     </div>

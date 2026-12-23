@@ -1,15 +1,17 @@
 using System.Security.Claims;
 using TransportManager.Api.Services.Dtos.Vehicles;
+using TransportManager.Api.Services.Models;
 
 namespace TransportManager.Api.Services.IServices;
 
 public interface IVehicleService
 {
     /// <summary>
-    /// Reads one page (from 1) of the active vehicles, sorted by registration plate in the Serbian
-    /// alphabet, with the expiry warnings calculated from the server's local calendar date.
+    /// Reads one page (from 1) of the vehicles matching the query's filters and search, in the
+    /// query's ascending sort with the registration plate as the final tie-breaker. The expiry
+    /// warnings, and so the warning filter, use the server's local calendar date.
     /// </summary>
-    Task<VehicleListDto> GetVehiclesAsync(int page, CancellationToken cancellationToken = default);
+    Task<VehicleListDto> GetVehiclesAsync(VehicleListQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>Reads one vehicle; an unknown identifier is <c>VEHICLE_NOT_FOUND</c>.</summary>
     Task<VehicleDto> GetVehicleAsync(int id, CancellationToken cancellationToken = default);

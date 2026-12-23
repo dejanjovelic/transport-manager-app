@@ -5,6 +5,9 @@ export type VehicleList = components["schemas"]["VehicleListDto"];
 export type Vehicle = components["schemas"]["VehicleDto"];
 export type ExpiryWarning = components["schemas"]["ExpiryWarning"];
 export type VehicleListParams = NonNullable<paths["/api/vehicles"]["get"]["parameters"]["query"]>;
+export type VehicleStatusFilter = components["schemas"]["VehicleStatusFilter"];
+export type VehicleOperationalStatusFilter = NonNullable<components["schemas"]["VehicleOperationalStatusFilter"]>;
+export type VehicleSort = components["schemas"]["VehicleSort"];
 export type CreateVehicleRequest = components["schemas"]["CreateVehicleRequestDto"];
 export type UpdateVehicleRequest = components["schemas"]["UpdateVehicleRequestDto"];
 export type ChangeVehicleStatusRequest = components["schemas"]["ChangeVehicleStatusRequestDto"];
@@ -18,7 +21,7 @@ export const vehicleQueryKeys = {
   list: ["vehicles", "list"] as const,
 };
 
-/** Reads one page (from 1) of the vehicle list. */
+/** Reads one page (from 1) of the vehicle list with the given filters, search, and sort. */
 export async function getVehicles(params: VehicleListParams): Promise<VehicleList> {
   const response = await api.get<VehicleList>("/vehicles", { params });
   return response.data;

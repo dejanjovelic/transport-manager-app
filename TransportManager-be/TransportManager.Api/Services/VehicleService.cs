@@ -11,6 +11,7 @@ using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.Dtos.Vehicles;
 using TransportManager.Api.Services.Exceptions;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Services.Validation;
 
 namespace TransportManager.Api.Services;
@@ -28,30 +29,107 @@ public sealed class VehicleService(
     ILogger<VehicleService> logger)
     : IVehicleService
 {
+    private static readonly CultureInfo SerbianCulture = CultureInfo.GetCultureInfo("sr-Latn-RS");
+
     // SQLite compares case-insensitively only for ASCII, so ordering happens in memory with
     // the Serbian alphabet (dž, lj and nj are letters of their own).
-    private static readonly StringComparer SerbianComparer =
-        StringComparer.Create(CultureInfo.GetCultureInfo("sr-Latn-RS"), ignoreCase: false);
+    private static readonly StringComparer SerbianComparer = StringComparer.Create(SerbianCulture, ignoreCase: false);
 
-    public async Task<VehicleListDto> GetVehiclesAsync(int page, CancellationToken cancellationToken = default)
+    private static readonly StringComparer SerbianIgnoreCaseComparer = StringComparer.Create(SerbianCulture, ignoreCase: true);
+
+    public async Task<VehicleListDto> GetVehiclesAsync(VehicleListQuery query, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(query);
+        var page = query.Page;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
 
         var vehicles = await ExecuteWithBusyRetryAsync("VehicleListRead", vehicleRepository.ListAllAsync, cancellationToken);
 
-        // The identifier only keeps the order stable should two rows ever share a plate.
-        var matching = vehicles
-            .Where(vehicle => vehicle.IsActive)
-            .OrderBy(vehicle => vehicle.RegistrationPlate, SerbianComparer)
-            .ThenBy(vehicle => vehicle.Id)
+        // One date for the whole response, so the warning filter and every row's badges are
+        // judged against the same day.
+        var today = Today();
+        var operationalStatus = query.OperationalStatus is { } filter ? StatusCode(filter) : null;
+        var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim().ToUpper(SerbianCulture);
+        var matching = Sort(
+                vehicles
+                    .Where(vehicle => query.Status switch
+                    {
+                        VehicleStatusFilter.Active => vehicle.IsActive,
+                        VehicleStatusFilter.Inactive => !vehicle.IsActive,
+                        _ => true
+                    })
+                    .Where(vehicle => operationalStatus is null || vehicle.Status.Code == operationalStatus)
+                    .Where(vehicle => !query.WarningsOnly || HasWarning(vehicle, today))
+                    .Where(vehicle => search is null || MatchesSearch(vehicle, search)),
+                query.Sort)
             .ToList();
 
         var (pageVehicles, totalPages) = ListPaging.TakePage(matching, page);
-        // One date for the whole response, so every row is judged against the same day.
-        var today = Today();
         var items = pageVehicles.Select(vehicle => ToDto(vehicle, today)).ToList();
         return new VehicleListDto(items, page, ListPaging.PageSize, matching.Count, totalPages);
     }
+
+    /// <summary>
+    /// Ascending in the chosen order, then by registration plate, so paging stays stable. The
+    /// identifier only keeps the order stable should two rows ever share a plate.
+    /// </summary>
+    private static IOrderedEnumerable<Vehicle> Sort(IEnumerable<Vehicle> vehicles, VehicleSort sort)
+    {
+        var ordered = sort switch
+        {
+            // Letter case is ignored, so "Volvo" and "VOLVO" form one group ordered by model
+            // (decided by the user on 2026-12-22, vehicles-and-drivers Slice 11).
+            VehicleSort.MakeModel => vehicles
+                .OrderBy(vehicle => vehicle.Make, SerbianIgnoreCaseComparer)
+                .ThenBy(vehicle => vehicle.Model, SerbianIgnoreCaseComparer)
+                .ThenBy(vehicle => vehicle.RegistrationPlate, SerbianComparer),
+            VehicleSort.EstimatedMileage => vehicles
+                // Until trips exist, the estimate equals the starting mileage.
+                .OrderBy(vehicle => vehicle.StartingMileage)
+                .ThenBy(vehicle => vehicle.RegistrationPlate, SerbianComparer),
+            // The earlier of the two dates, so expired dates come first; a vehicle without
+            // either date comes after every vehicle with at least one.
+            VehicleSort.NearestExpiration => vehicles
+                .OrderBy(vehicle => NearestExpiration(vehicle) is null)
+                .ThenBy(NearestExpiration)
+                .ThenBy(vehicle => vehicle.RegistrationPlate, SerbianComparer),
+            _ => vehicles.OrderBy(vehicle => vehicle.RegistrationPlate, SerbianComparer)
+        };
+        return ordered.ThenBy(vehicle => vehicle.Id);
+    }
+
+    private static DateOnly? NearestExpiration(Vehicle vehicle) =>
+        (vehicle.RegistrationExpiresOn, vehicle.NextInspectionOn) switch
+        {
+            ({ } registration, { } inspection) => registration < inspection ? registration : inspection,
+            ({ } registration, null) => registration,
+            (null, var inspection) => inspection
+        };
+
+    private static bool HasWarning(Vehicle vehicle, DateOnly today) =>
+        ExpiryWarnings.For(vehicle.RegistrationExpiresOn, today) != ExpiryWarning.None
+        || ExpiryWarnings.For(vehicle.NextInspectionOn, today) != ExpiryWarning.None;
+
+    private static bool MatchesSearch(Vehicle vehicle, string upperSearch) =>
+        ContainsSearch(vehicle.RegistrationPlate, upperSearch)
+        || ContainsSearch(vehicle.Make, upperSearch)
+        || ContainsSearch(vehicle.Model, upperSearch)
+        || (vehicle.CurrentDriver is { } driver
+            && (ContainsSearch(driver.FirstName, upperSearch) || ContainsSearch(driver.LastName, upperSearch)));
+
+    // Serbian casing (š finds Š) with an exact character match, so diacritics still count (s does
+    // not find š), as in the user list. Culture collation is not used here: it treats dž, lj and
+    // nj as indivisible, so "l" would not find "Ljubić".
+    private static bool ContainsSearch(string value, string upperSearch) =>
+        value.ToUpper(SerbianCulture).Contains(upperSearch, StringComparison.Ordinal);
+
+    private static string StatusCode(VehicleOperationalStatusFilter filter) => filter switch
+    {
+        VehicleOperationalStatusFilter.Available => VehicleStatusCodes.Available,
+        VehicleOperationalStatusFilter.InService => VehicleStatusCodes.InService,
+        VehicleOperationalStatusFilter.OnTrip => VehicleStatusCodes.OnTrip,
+        _ => throw new ArgumentOutOfRangeException(nameof(filter))
+    };
 
     public async Task<VehicleDto> GetVehicleAsync(int id, CancellationToken cancellationToken = default)
     {

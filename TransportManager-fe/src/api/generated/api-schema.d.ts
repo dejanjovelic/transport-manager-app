@@ -1705,6 +1705,11 @@ export interface paths {
             parameters: {
                 query?: {
                     page?: number | string;
+                    status?: components["schemas"]["VehicleStatusFilter"];
+                    operationalStatus?: components["schemas"]["VehicleOperationalStatusFilter"];
+                    warningsOnly?: boolean;
+                    search?: string;
+                    sort?: components["schemas"]["VehicleSort"];
                 };
                 header?: never;
                 path?: never;
@@ -2616,6 +2621,12 @@ export interface components {
             /** Format: int32 */
             totalPages: number | string;
         };
+        /** @enum {unknown} */
+        VehicleOperationalStatusFilter: "AVAILABLE" | "IN_SERVICE" | "ON_TRIP" | null;
+        /** @enum {unknown} */
+        VehicleSort: "plate" | "makeModel" | "estimatedMileage" | "nearestExpiration";
+        /** @enum {unknown} */
+        VehicleStatusFilter: "active" | "inactive" | "all";
     };
     responses: never;
     parameters: never;

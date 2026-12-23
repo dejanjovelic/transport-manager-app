@@ -179,6 +179,34 @@
     flex: 1 1 18rem;
   }
 
+  // A checkbox has its label to its right, not above it (docs/DESIGN.md, "Filter labels"); it
+  // takes the controls' height, so it lines up with them at the bottom of the bar.
+  &__checkbox {
+    flex: 0 0 auto;
+  }
+
+  &__checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: $control-height;
+    margin: 0;
+    color: $c-text;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+
+    input {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      padding: 0;
+      accent-color: $c-primary;
+      cursor: pointer;
+    }
+  }
+
   &__label {
     display: block;
     margin: 0 0 4px;

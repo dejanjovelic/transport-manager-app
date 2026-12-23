@@ -3,6 +3,7 @@ using TransportManager.Api.Domain;
 using TransportManager.Api.Domain.IRepositories;
 using TransportManager.Api.Services.Dtos.Vehicles;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Tests.Infrastructure;
 
 namespace TransportManager.Api.Tests.Services;
@@ -90,6 +91,51 @@ public sealed class VehicleServiceTests
             item);
     }
 
+    // The design's example date 20.12.2026 on either date field: the filter keeps a vehicle from
+    // the first day of Uskoro ističe (20.11) on, and Isteklo too; the day before it does not.
+    [Theory]
+    [InlineData(2026, 11, 19, false)]
+    [InlineData(2026, 11, 20, true)]
+    [InlineData(2026, 12, 20, true)]
+    [InlineData(2026, 12, 21, true)]
+    public async Task Warning_filter_keeps_a_vehicle_from_the_first_warning_day_on_the_server_date(
+        int year,
+        int month,
+        int day,
+        bool kept)
+    {
+        var registration = NewVehicle(1, "AA 1-AA");
+        registration.RegistrationExpiresOn = new DateOnly(2026, 12, 20);
+        var inspection = NewVehicle(2, "BB 1-BB");
+        inspection.NextInspectionOn = new DateOnly(2026, 12, 20);
+        var later = NewVehicle(3, "CC 1-CC");
+        later.RegistrationExpiresOn = new DateOnly(2027, 6, 1);
+        later.NextInspectionOn = new DateOnly(2027, 6, 1);
+        var neither = NewVehicle(4, "DD 1-DD");
+        // Noon local time, so only the date matters.
+        var now = new DateTimeOffset(year, month, day, 11, 0, 0, TimeSpan.Zero);
+
+        var list = await ListAsync(new VehicleListQuery(WarningsOnly: true), now, PlusOneHour, registration, inspection, later, neither);
+
+        Assert.Equal(kept ? ["AA 1-AA", "BB 1-BB"] : [], list.Items.Select(item => item.Plate));
+        Assert.Equal(kept ? 2 : 0, list.TotalCount);
+    }
+
+    // 23:30 UTC on 19.11 is already 20.11 one hour east: the server's local date decides.
+    [Fact]
+    public async Task Warning_filter_uses_the_server_local_calendar_date()
+    {
+        var vehicle = NewVehicle(1, "BG 253-KL");
+        vehicle.RegistrationExpiresOn = new DateOnly(2026, 12, 20);
+        var now = new DateTimeOffset(2026, 11, 19, 23, 30, 0, TimeSpan.Zero);
+
+        var east = await ListAsync(new VehicleListQuery(WarningsOnly: true), now, PlusOneHour, vehicle);
+        var west = await ListAsync(new VehicleListQuery(WarningsOnly: true), now, MinusTwoHours, vehicle);
+
+        Assert.Equal(["BG 253-KL"], east.Items.Select(item => item.Plate));
+        Assert.Empty(west.Items);
+    }
+
     private static Vehicle NewVehicle(int id, string plate) => new()
     {
         Id = id,
@@ -100,14 +146,21 @@ public sealed class VehicleServiceTests
         Status = new VehicleStatus { Id = 1, Code = VehicleStatusCodes.Available }
     };
 
-    private static async Task<VehicleListDto> ListAsync(DateTimeOffset utcNow, TimeZoneInfo localTimeZone, params Vehicle[] vehicles)
+    private static Task<VehicleListDto> ListAsync(DateTimeOffset utcNow, TimeZoneInfo localTimeZone, params Vehicle[] vehicles) =>
+        ListAsync(new VehicleListQuery(), utcNow, localTimeZone, vehicles);
+
+    private static async Task<VehicleListDto> ListAsync(
+        VehicleListQuery query,
+        DateTimeOffset utcNow,
+        TimeZoneInfo localTimeZone,
+        params Vehicle[] vehicles)
     {
         await using var environment = await TestEnvironment.CreateAsync(configureServices: services =>
         {
             services.AddSingleton<TimeProvider>(new MutableTimeProvider(utcNow, localTimeZone));
             services.AddScoped<IVehicleRepository>(_ => new FixedVehicleRepository([.. vehicles]));
         });
-        return await environment.Services.GetRequiredService<IVehicleService>().GetVehiclesAsync(1);
+        return await environment.Services.GetRequiredService<IVehicleService>().GetVehiclesAsync(query);
     }
 
     private static string Name(ExpiryWarning warning) => warning switch

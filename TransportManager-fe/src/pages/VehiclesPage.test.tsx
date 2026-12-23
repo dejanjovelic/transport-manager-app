@@ -1,11 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { Vehicle, VehicleList } from "../api/vehicles";
 import { renderApp } from "../test/renderApp";
-import { setScreen } from "../test/screenWidth";
+import { setScreen, type ScreenLayout } from "../test/screenWidth";
 import { defaultLifetime } from "../test/sessionFixtures";
 import { createSessionServer, reply, testUser, type Reply } from "../test/sessionTestServer";
 
@@ -214,9 +214,9 @@ describe("vehicle list page", () => {
     start("/vozila", { vehicles: () => ({ status: 200, data: list([...sample, vehicle({ id: 4, plate: "SU 1-AA", status: "LEGACY" })]) }) });
 
     await screen.findByRole("cell", { name: "BG 253-KL" });
-    expect(screen.getByText("Slobodno")).toHaveClass("status-pill", "status-pill--green");
-    expect(screen.getByText("Na servisu")).toHaveClass("status-pill", "status-pill--grey");
-    expect(screen.getByText("Na turi")).toHaveClass("status-pill", "status-pill--blue");
+    expect(within(screen.getByRole("table")).getByText("Slobodno")).toHaveClass("status-pill", "status-pill--green");
+    expect(within(screen.getByRole("table")).getByText("Na servisu")).toHaveClass("status-pill", "status-pill--grey");
+    expect(within(screen.getByRole("table")).getByText("Na turi")).toHaveClass("status-pill", "status-pill--blue");
     for (const pill of document.querySelectorAll("td .status-pill")) {
       if (pill.textContent !== "Aktivno") {
         expect(pill).not.toHaveClass("status-pill--active", "status-pill--inactive");
@@ -371,7 +371,7 @@ describe("vehicle list page", () => {
       start("/vozila", { vehicles: () => ({ status: 200, data: list([vehicle({ id: 4, plate: "SU 1-AA", status: "LEGACY" })]) }) });
 
       await screen.findByRole("heading", { name: "SU 1-AA" });
-      const status = screen.getByText("Status").closest("div")!.querySelector("dd")!;
+      const status = within(document.querySelector<HTMLElement>(".record-card")!).getByText("Status").closest("div")!.querySelector("dd")!;
       expect(status).toHaveTextContent(/^Nepoznat status$/);
       expect(within(status).getByText("Nepoznat status")).toHaveClass("empty-value");
     });
@@ -487,5 +487,278 @@ describe("vehicle list page", () => {
       await screen.findByRole("button", { name: "Neaktivno" });
       expect(screen.queryAllByRole("button", { name: /Izmeni|Još/ })).toHaveLength(0);
     });
+  });
+});
+
+function statusButton(label: "Aktivna" | "Neaktivna" | "Sva") {
+  return within(screen.getByRole("group", { name: "Status" })).getByRole("button", { name: label });
+}
+
+/** Exactly the layout of `layout` is in the DOM: the table on a wide screen, the cards on a narrow one. */
+function expectOnlyLayout(layout: ScreenLayout) {
+  const tables = document.querySelectorAll("table");
+  const cardLists = document.querySelectorAll(".card-list");
+  expect([tables.length, cardLists.length]).toEqual(layout === "wide" ? [1, 0] : [0, 1]);
+}
+
+describe("vehicle list filters", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+    vi.restoreAllMocks();
+  });
+
+  /** Every read is recorded, and each answer names its request: `BG 1-AA` for the first, and so on. */
+  function startRecording(options: { role?: string } = {}) {
+    const requests: Record<string, unknown>[] = [];
+    const started = start("/vozila", {
+      ...options,
+      vehicles: (config) => {
+        const params = { ...(config.params as Record<string, unknown>) };
+        requests.push(params);
+        return {
+          status: 200,
+          data: list([vehicle({ id: requests.length, plate: `BG ${requests.length}-AA` })], {
+            page: Number(params.page),
+            totalCount: 26,
+            totalPages: 2,
+          }),
+        };
+      },
+    });
+    return { ...started, requests };
+  }
+
+  it("offers every control with its visible label and plain option texts, and first requests the default view", async () => {
+    const { requests } = startRecording();
+
+    expect(await screen.findByRole("cell", { name: "BG 1-AA" })).toBeInTheDocument();
+    const labels = Array.from(document.querySelectorAll(".filter-bar .filter-bar__label")).map((label) => label.textContent);
+    expect(labels).toEqual(["Status", "Operativni status", "Sortiranje", "Pretraga"]);
+    const status = screen.getByRole("group", { name: "Status" });
+    expect(within(status).getAllByRole("button").map((button) => button.textContent)).toEqual(["Aktivna", "Neaktivna", "Sva"]);
+    expect(statusButton("Aktivna")).toHaveAttribute("aria-pressed", "true");
+    expect(statusButton("Neaktivna")).toHaveAttribute("aria-pressed", "false");
+    expect(statusButton("Sva")).toHaveAttribute("aria-pressed", "false");
+    const optionLabels = (label: string) =>
+      within(screen.getByLabelText(label)).getAllByRole("option").map((option) => option.textContent);
+    expect(optionLabels("Operativni status")).toEqual(["Svi statusi", "Slobodno", "Na servisu", "Na turi"]);
+    expect(screen.getByLabelText("Operativni status")).toHaveValue("");
+    expect(optionLabels("Sortiranje")).toEqual(["Registarska oznaka", "Marka i model", "Kilometraža", "Najbliži rok"]);
+    expect(screen.getByLabelText("Sortiranje")).toHaveValue("plate");
+    // The checkbox's own label is its visible text, to the right of the box.
+    const warningsOnly = screen.getByRole("checkbox", { name: "Samo sa upozorenjem" });
+    expect(warningsOnly).not.toBeChecked();
+    const checkboxLabel = warningsOnly.closest("label")!;
+    expect(checkboxLabel).toHaveClass("filter-bar__checkbox-label");
+    expect(checkboxLabel.firstChild).toBe(warningsOnly);
+    expect(checkboxLabel).toHaveTextContent(/^Samo sa upozorenjem$/);
+    const search = screen.getByLabelText("Pretraga");
+    expect(search).toHaveValue("");
+    expect(search).toHaveAttribute("placeholder", "Oznaka, marka, model ili vozač");
+    expect(search).toHaveAttribute("enterkeyhint", "search");
+    const searchArea = screen.getByRole("search");
+    expect(within(searchArea).getByRole("button", { name: "Pretraži" })).toHaveAttribute("type", "submit");
+    expect(searchArea.querySelector(".search-field__icon")).toHaveAttribute("aria-hidden", "true");
+    expect(requests).toEqual([{ page: 1, status: "active", sort: "plate" }]);
+  });
+
+  it.each(["wide", "narrow"] as const)(
+    "requests the list with each changed control and returns to the first page (%s screen)",
+    async (layout) => {
+      setScreen(layout);
+      const { requests } = startRecording({ role: "Operator" });
+      const user = userEvent.setup();
+      const last = () => requests.at(-1);
+      const nextPage = async () => {
+        await user.click(await screen.findByRole("button", { name: "Sledeća" }));
+        await waitFor(() => expect(last()).toMatchObject({ page: 2 }));
+      };
+
+      expect(await screen.findByText("BG 1-AA")).toBeInTheDocument();
+      await nextPage();
+
+      await user.click(statusButton("Sva"));
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "plate" }));
+
+      await nextPage();
+      await user.selectOptions(screen.getByLabelText("Operativni status"), "Na servisu");
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", operationalStatus: "IN_SERVICE", sort: "plate" }));
+
+      await nextPage();
+      await user.click(screen.getByRole("checkbox", { name: "Samo sa upozorenjem" }));
+      await waitFor(() =>
+        expect(last()).toEqual({ page: 1, status: "all", operationalStatus: "IN_SERVICE", warningsOnly: true, sort: "plate" }),
+      );
+      expect(screen.getByRole("checkbox", { name: "Samo sa upozorenjem" })).toBeChecked();
+
+      await nextPage();
+      await user.selectOptions(screen.getByLabelText("Sortiranje"), "Najbliži rok");
+      await waitFor(() =>
+        expect(last()).toEqual({
+          page: 1,
+          status: "all",
+          operationalStatus: "IN_SERVICE",
+          warningsOnly: true,
+          sort: "nearestExpiration",
+        }),
+      );
+
+      // Typing alone sends nothing; the search applies on Pretraži, trimmed, from page 1.
+      await nextPage();
+      const countBeforeTyping = requests.length;
+      await user.type(screen.getByLabelText("Pretraga"), "  petrović  ");
+      expect(requests).toHaveLength(countBeforeTyping);
+      await user.click(screen.getByRole("button", { name: "Pretraži" }));
+      await waitFor(() =>
+        expect(last()).toEqual({
+          page: 1,
+          status: "all",
+          operationalStatus: "IN_SERVICE",
+          warningsOnly: true,
+          sort: "nearestExpiration",
+          search: "petrović",
+        }),
+      );
+
+      // Back to every status, without the warning filter, and an emptied search applied with
+      // Enter: none of these parameters is sent.
+      await user.selectOptions(screen.getByLabelText("Operativni status"), "Svi statusi");
+      await user.click(screen.getByRole("checkbox", { name: "Samo sa upozorenjem" }));
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "nearestExpiration", search: "petrović" }));
+      await nextPage();
+      await user.clear(screen.getByLabelText("Pretraga"));
+      await user.type(screen.getByLabelText("Pretraga"), "{Enter}");
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "nearestExpiration" }));
+      expect(await screen.findByText(`BG ${requests.length}-AA`)).toBeInTheDocument();
+      expectOnlyLayout(layout);
+    },
+  );
+
+  it.each([
+    ["Operativni status", "Na turi", { operationalStatus: "ON_TRIP" }],
+    ["Sortiranje", "Marka i model", { sort: "makeModel" }],
+    ["Sortiranje", "Kilometraža", { sort: "estimatedMileage" }],
+  ] as const)("applies typed but unsubmitted search text, trimmed, when %s changes to %s", async (label, option, change) => {
+    const { requests } = startRecording();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("BG 1-AA")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Pretraga"), " šar ");
+    expect(requests).toHaveLength(1);
+
+    await user.selectOptions(screen.getByLabelText(label), option);
+
+    await waitFor(() => expect(requests.at(-1)).toEqual({ page: 1, status: "active", sort: "plate", ...change, search: "šar" }));
+    expect(screen.getByLabelText("Pretraga")).toHaveValue(" šar ");
+  });
+
+  it("applies typed but unsubmitted search text when the warning checkbox changes", async () => {
+    const { requests } = startRecording();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("BG 1-AA")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Pretraga"), "253");
+    await user.click(screen.getByText("Samo sa upozorenjem"));
+
+    await waitFor(() =>
+      expect(requests.at(-1)).toEqual({ page: 1, status: "active", warningsOnly: true, sort: "plate", search: "253" }),
+    );
+  });
+
+  it("applies a newly selected status at once with the current search text and page 1", async () => {
+    const { requests } = startRecording();
+    const user = userEvent.setup();
+    const last = () => requests.at(-1);
+
+    expect(await screen.findByText("BG 1-AA")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sledeća" }));
+    await waitFor(() => expect(last()).toEqual({ page: 2, status: "active", sort: "plate" }));
+    await user.type(screen.getByLabelText("Pretraga"), " bg ");
+
+    await user.click(statusButton("Neaktivna"));
+
+    await waitFor(() => expect(last()).toEqual({ page: 1, status: "inactive", sort: "plate", search: "bg" }));
+    expect(statusButton("Neaktivna")).toHaveAttribute("aria-pressed", "true");
+    expect(statusButton("Aktivna")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("sends no request when the already selected status button is clicked", async () => {
+    const { requests } = startRecording();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("BG 1-AA")).toBeInTheDocument();
+    // On page 2 with typed text, applying the selected value again would read page 1 with the
+    // text, so a wrong request could not hide behind the cache.
+    await user.click(screen.getByRole("button", { name: "Sledeća" }));
+    expect(await screen.findByText("BG 2-AA")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Pretraga"), "bg");
+
+    await user.click(statusButton("Aktivna"));
+
+    // The next real change is the next request, so a request from the click above would show
+    // up between the two.
+    await user.click(statusButton("Sva"));
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests).toEqual([
+      { page: 1, status: "active", sort: "plate" },
+      { page: 2, status: "active", sort: "plate" },
+      { page: 1, status: "all", sort: "plate", search: "bg" },
+    ]);
+  });
+
+  it("never shows the previous list under a newly selected status whose read fails, and keeps the list area's height while it waits", async () => {
+    // jsdom has no layout, so the list area reports a fixed measured height.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("list-panel__body") ? 320 : 0;
+    });
+    const { server } = start("/vozila", { vehicles: () => ({ status: 200, data: list([vehicle({ id: 1, plate: "BG 253-KL" })]) }) });
+    expect(await screen.findByText("BG 253-KL")).toBeInTheDocument();
+    const listBody = document.querySelector<HTMLElement>(".list-panel .list-panel__body")!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.on("get /vehicles", async (config) => {
+      await held;
+      return reply(config, { status: 500 });
+    });
+
+    await userEvent.click(statusButton("Neaktivna"));
+
+    // The new value shows at once, and the previous list is gone while the read waits.
+    expect(statusButton("Neaktivna")).toHaveAttribute("aria-pressed", "true");
+    expect(listBody).toHaveTextContent(/^Učitavanje vozila\.\.\.$/);
+    expect(listBody.style.minHeight).toBe("320px");
+    expect(screen.queryByText("BG 253-KL")).not.toBeInTheDocument();
+
+    release();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lista vozila trenutno nije dostupna.");
+    expect(statusButton("Neaktivna")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("BG 253-KL")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(listBody.style.minHeight).toBe("");
+  });
+
+  it("shows an inactive vehicle found through Neaktivna with its Neaktivno tooltip", async () => {
+    const requests: Record<string, unknown>[] = [];
+    start("/vozila", {
+      vehicles: (config) => {
+        const params = { ...(config.params as Record<string, unknown>) };
+        requests.push(params);
+        return { status: 200, data: list(params.status === "inactive" ? [inactiveVehicle] : []) };
+      },
+    });
+    expect(await screen.findByText("Nema vozila za prikaz.")).toBeInTheDocument();
+
+    await userEvent.click(statusButton("Neaktivna"));
+
+    const state = await screen.findByRole("button", { name: "Neaktivno" });
+    expect(state).toHaveAccessibleDescription(deactivationTooltip);
+    await tap(state);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(deactivationTooltip);
+    expect(requests.at(-1)).toEqual({ page: 1, status: "inactive", sort: "plate" });
   });
 });

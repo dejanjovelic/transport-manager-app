@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, CircleMinus, Pencil, Plus, UserRoundCog } from "lucide-react";
 import { AssignVehicleDriverDialog } from "../components/AssignVehicleDriverDialog";
@@ -12,20 +13,128 @@ import { EmptyValue, ExpiryDate } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
 import { MoreActionsMenu, type MoreActionsMenuItem } from "../components/MoreActionsMenu";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
+import { SearchField } from "../components/SearchField";
 import { StatusPill } from "../components/StatusPill";
-import { getVehicles, vehicleQueryKeys, type Vehicle, type VehicleListParams } from "../api/vehicles";
+import { StatusSwitch, type StatusSwitchLabels } from "../components/StatusSwitch";
+import {
+  getVehicles,
+  vehicleQueryKeys,
+  type Vehicle,
+  type VehicleListParams,
+  type VehicleOperationalStatusFilter,
+  type VehicleSort,
+  type VehicleStatusFilter,
+} from "../api/vehicles";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
 import {
   formatConsumptionNorm,
   formatInstantAsLocalDate,
   formatMileage,
   vehicleStatusDisplay,
+  vehicleStatusLabels,
 } from "../utils/vehicleDisplay";
+import { useHeldHeight } from "../utils/useHeldHeight";
 import { useReasonBubble } from "../utils/useReasonBubble";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 import { useAuth } from "../context/AuthContextDefinition";
 
 const vehicleStateLabels = { active: "Aktivno", inactive: "Neaktivno" };
+
+const statusSwitchLabels: StatusSwitchLabels = { active: "Aktivna", inactive: "Neaktivna", all: "Sva" };
+
+const sortOptions: { value: VehicleSort; label: string }[] = [
+  { value: "plate", label: "Registarska oznaka" },
+  { value: "makeModel", label: "Marka i model" },
+  { value: "estimatedMileage", label: "Kilometraža" },
+  { value: "nearestExpiration", label: "Najbliži rok" },
+];
+
+type Filters = {
+  status: VehicleStatusFilter;
+  operationalStatus: VehicleOperationalStatusFilter | "";
+  warningsOnly: boolean;
+  search: string;
+  sort: VehicleSort;
+};
+
+const defaultFilters: Filters = { status: "active", operationalStatus: "", warningsOnly: false, search: "", sort: "plate" };
+
+/** Status and sort are always sent; the other filters only when they narrow the list, as on the user list. */
+function toParams(filters: Filters, page: number): VehicleListParams {
+  const params: VehicleListParams = { page, status: filters.status, sort: filters.sort };
+  if (filters.operationalStatus !== "") {
+    params.operationalStatus = filters.operationalStatus;
+  }
+  if (filters.warningsOnly) {
+    params.warningsOnly = true;
+  }
+  if (filters.search !== "") {
+    params.search = filters.search;
+  }
+  return params;
+}
+
+/**
+ * The filter bar of the vehicle list. Choices apply as soon as they change; the search text applies
+ * on `Pretraži` or Enter and with every choice change (docs/DESIGN.md, "Vehicle and driver planning
+ * decisions"). The checkbox carries its label to its right, the one exception to labels above the
+ * filters (docs/DESIGN.md, "Filter labels").
+ */
+function VehicleFilters({ filters, onChange }: { filters: Filters; onChange: (filters: Filters) => void }) {
+  const { register, handleSubmit, getValues } = useForm<{ search: string }>({ defaultValues: { search: filters.search } });
+
+  // Every change applies the text currently in the search field, so the list always matches
+  // what the controls show; typing alone still sends nothing.
+  function apply(change: Partial<Filters>) {
+    onChange({ ...filters, ...change, search: getValues("search").trim() });
+  }
+
+  return (
+    <form className="filter-bar" role="search" onSubmit={handleSubmit(() => apply({}))}>
+      <div className="filter-bar__field filter-bar__status">
+        <span className="filter-bar__label" id="vehicle-status-label">Status</span>
+        <StatusSwitch
+          value={filters.status}
+          labelId="vehicle-status-label"
+          labels={statusSwitchLabels}
+          onChange={(status: VehicleStatusFilter) => apply({ status })}
+        />
+      </div>
+      <div className="filter-bar__field">
+        <label htmlFor="vehicle-operational-status" className="filter-bar__label">Operativni status</label>
+        <select
+          id="vehicle-operational-status"
+          value={filters.operationalStatus}
+          onChange={(event) => apply({ operationalStatus: event.target.value as VehicleOperationalStatusFilter | "" })}
+        >
+          <option value="">Svi statusi</option>
+          {(Object.keys(vehicleStatusLabels) as VehicleOperationalStatusFilter[]).map((code) => (
+            <option key={code} value={code}>{vehicleStatusLabels[code]}</option>
+          ))}
+        </select>
+      </div>
+      <div className="filter-bar__field filter-bar__checkbox">
+        <label className="filter-bar__checkbox-label">
+          <input
+            type="checkbox"
+            checked={filters.warningsOnly}
+            onChange={(event) => apply({ warningsOnly: event.target.checked })}
+          />
+          Samo sa upozorenjem
+        </label>
+      </div>
+      <div className="filter-bar__field">
+        <label htmlFor="vehicle-sort" className="filter-bar__label">Sortiranje</label>
+        <select id="vehicle-sort" value={filters.sort} onChange={(event) => apply({ sort: event.target.value as VehicleSort })}>
+          {sortOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </div>
+      <SearchField id="vehicle-search" placeholder="Oznaka, marka, model ili vozač" registration={register("search")} />
+    </form>
+  );
+}
 
 /** Why the actions of an inactive vehicle are blocked (docs/DESIGN.md, "Vehicle and driver planning decisions"). */
 const inactiveVehicleExplanation = "Neaktivno vozilo se ne može menjati.";
@@ -252,6 +361,7 @@ function ListFailure({ error }: { error: unknown }) {
 
 export function VehiclesPage() {
   const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState(defaultFilters);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [changingStatus, setChangingStatus] = useState<Vehicle | null>(null);
@@ -270,13 +380,22 @@ export function VehiclesPage() {
       }
     : undefined;
   const narrow = useNarrowLayout();
-  const params: VehicleListParams = { page };
+  const params = toParams(filters, page);
   const vehicles = useQuery({
     queryKey: [...vehicleQueryKeys.list, params],
     queryFn: () => getVehicles(params),
     retry: false,
   });
+
+  function changeFilters(next: Filters) {
+    // Any change starts again from the first page of the new result.
+    setFilters(next);
+    setPage(1);
+  }
   const list = vehicles.data;
+  // While a new read has no answer yet, the list area keeps its height, so the panel does not
+  // shrink and grow again; a failure or the new list releases it.
+  const listBody = useHeldHeight<HTMLDivElement>(vehicles.isPending);
   const totalPages = list ? Number(list.totalPages) : 0;
 
   return (
@@ -317,7 +436,8 @@ export function VehiclesPage() {
           />
         )}
         <div className="list-panel">
-          <div className="list-panel__body">
+          <VehicleFilters filters={filters} onChange={changeFilters} />
+          <div className="list-panel__body" ref={listBody}>
             {vehicles.isPending && <p className="list-panel__status">Učitavanje vozila...</p>}
             {vehicles.isError && <ListFailure error={vehicles.error} />}
             {list && (
