@@ -93,12 +93,18 @@ describe("edit driver panel", { timeout: 20_000 }, () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  it.each(["Operator", "Administrator"])("shows Izmeni on the row to an %s, without a Još button", async (role) => {
+  // Since vehicles-and-drivers Slice 13 the administrator also has Još, holding Deaktiviraj; an
+  // operator has no item in it, so no Još button.
+  it.each(["Operator", "Administrator"])("shows Izmeni on the row to an %s", async (role) => {
     await start([], { role });
 
     const cells = within(screen.getByRole("row", { name: /Petrović Marko/ })).getAllByRole("cell");
     expect(within(cells[cells.length - 1]).getByRole("button", { name: "Izmeni podatke vozača Petrović Marko" })).toHaveTextContent(/^Izmeni$/);
-    expect(screen.queryByRole("button", { name: /Još/ })).not.toBeInTheDocument();
+    if (role === "Administrator") {
+      expect(within(cells[cells.length - 1]).getByRole("button", { name: "Još" })).toBeInTheDocument();
+    } else {
+      expect(screen.queryByRole("button", { name: /Još/ })).not.toBeInTheDocument();
+    }
   });
 
   it("opens as the side panel titled with the driver, prefilled from the row, with focus in Ime", async () => {

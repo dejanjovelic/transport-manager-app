@@ -184,7 +184,8 @@ public sealed class VehicleService(
         var plateKey = VehiclePlate.Key(values.Plate);
 
         // Checks run in the order of docs/DESIGN.md, "Vehicle creation check order": the driver
-        // exists (404), the plate is free, then the driver is on no other vehicle (both 400).
+        // exists (404), the plate is free, the driver is active, then the driver is on no other
+        // vehicle (all 400).
         // Read without change tracking, so that the insert below writes only the new vehicle.
         Driver? driver = null;
         if (driverId is { } chosenDriverId)
@@ -204,6 +205,8 @@ public sealed class VehicleService(
 
         if (driver is not null)
         {
+            ThrowIfDriverInactive(driver);
+
             var holder = await vehicleRepository.FindByCurrentDriverAsync(driver.Id, cancellationToken);
             if (holder is not null)
             {
@@ -215,6 +218,15 @@ public sealed class VehicleService(
 
         try
         {
+            if (driver is not null)
+            {
+                // Read again under the write lock: a deactivation committed after the check above
+                // would otherwise put an inactive driver on the new vehicle, and no index stops that.
+                var current = await driverRepository.FindAsync(driver.Id, cancellationToken)
+                    ?? throw new InvalidOperationException("Drivers are never deleted, but the chosen driver is gone.");
+                ThrowIfDriverInactive(current);
+            }
+
             var available = await vehicleStatusRepository.FindByCodeAsync(VehicleStatusCodes.Available, cancellationToken)
                 ?? throw new InvalidOperationException(
                     $"The vehicle status {VehicleStatusCodes.Available} is missing; the production seed guarantees it.");
@@ -611,7 +623,7 @@ public sealed class VehicleService(
         try
         {
             // Checks run in the order of docs/DESIGN.md: vehicle exists, version, vehicle is active,
-            // driver exists, then the driver is not on another vehicle. The transaction holds the
+            // driver exists, driver is active, then the driver is not on another vehicle. The transaction holds the
             // write lock, so nothing changes between these reads and the save.
             var vehicle = await vehicleRepository.FindForUpdateAsync(id, cancellationToken) ?? throw VehicleNotFound();
 
@@ -631,6 +643,8 @@ public sealed class VehicleService(
                 // and EF Core would then take the driver off that vehicle on its own, moving the driver.
                 newDriver = await driverRepository.FindAsync(driverId, cancellationToken)
                     ?? throw new NotFoundException("DRIVER_NOT_FOUND", "Vozač nije pronađen.");
+
+                ThrowIfDriverInactive(newDriver);
 
                 // The driver's own vehicle is never "another vehicle": choosing the current driver is a no-op.
                 var holder = await vehicleRepository.FindByCurrentDriverAsync(driverId, cancellationToken);
@@ -1006,6 +1020,15 @@ public sealed class VehicleService(
             throw new BadRequestException(
                 "VEHICLE_INACTIVE",
                 "Neaktivno vozilo se ne može menjati. Da biste ga izmenili, ponovo ga aktivirajte.");
+        }
+    }
+
+    /// <summary>An inactive driver cannot be chosen for a vehicle (docs/DESIGN.md, "Vehicle and driver error codes").</summary>
+    private static void ThrowIfDriverInactive(Driver driver)
+    {
+        if (!driver.IsActive)
+        {
+            throw new BadRequestException("DRIVER_INACTIVE", "Neaktivan vozač se ne može dodeliti vozilu.");
         }
     }
 

@@ -319,9 +319,13 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
       expect(driverListsStale(queryClient)).toBe(false);
     });
 
-    it("on DRIVER_ALREADY_ASSIGNED shows the message, stays open, keeps the input, reloads the picker, and goes back to no driver", async () => {
+    // DRIVER_INACTIVE: the driver was deactivated after the picker loaded (docs/DESIGN.md, "Driver picker").
+    it.each([
+      ["DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage],
+      ["DRIVER_INACTIVE", "Neaktivan vozač se ne može dodeliti vozilu."],
+    ])("on %s shows the message, stays open, keeps the input, reloads the picker, and goes back to no driver", async (code, message) => {
       const { bodies, pickerParams } = await start(
-        [rejection(400, "DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage), { status: 201, data: created }],
+        [rejection(400, code, message), { status: 201, data: created }],
         "Operator",
         [{ status: 200, data: [ana, marko] }, { status: 200, data: [marko] }],
       );
@@ -331,7 +335,7 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
 
       await save(panel);
 
-      expect(within(panel).getByRole("alert")).toHaveTextContent(alreadyAssignedMessage);
+      expect(within(panel).getByRole("alert")).toHaveTextContent(message);
       expect(screen.getByRole("dialog", { name: "Novo vozilo" })).toBeInTheDocument();
       expect(field(panel, "Registarska oznaka")).toHaveValue("bg 253-kl");
       expect(field(panel, "Početna kilometraža (km)")).toHaveValue("125.000");

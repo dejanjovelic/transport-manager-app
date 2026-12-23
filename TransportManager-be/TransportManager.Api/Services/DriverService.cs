@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using AutoMapper;
+using Microsoft.AspNetCore.Identity;
 using TransportManager.Api.Domain;
 using TransportManager.Api.Domain.IRepositories;
 using TransportManager.Api.Infrastructure;
@@ -19,6 +20,7 @@ public sealed class DriverService(
     IAuditEntryRepository auditEntryRepository,
     SqliteBusyRetryPolicy sqliteBusyRetryPolicy,
     IMapper mapper,
+    UserManager<ApplicationUser> userManager,
     TimeProvider timeProvider,
     ILogger<DriverService> logger)
     : IDriverService
@@ -65,8 +67,10 @@ public sealed class DriverService(
             },
             cancellationToken);
 
-        // Drivers without a vehicle, plus the given vehicle's own driver (docs/DESIGN.md, "Driver picker").
+        // Active drivers without a vehicle, plus the given vehicle's own driver (docs/DESIGN.md,
+        // "Driver picker"). An inactive driver is never offered, also not as a vehicle's own driver.
         var assignable = drivers
+            .Where(driver => driver.IsActive)
             .Where(driver => driver.CurrentVehicle is null
                 || (vehicleId is not null && driver.CurrentVehicle.Id == vehicleId))
             .OrderBy(driver => driver.LastName, SerbianComparer)
@@ -243,6 +247,15 @@ public sealed class DriverService(
                     "Vozač je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.");
             }
 
+            // After the version and before the unchanged-save check: an inactive driver is read-only
+            // until reactivated (docs/DESIGN.md, "Vehicle and driver error codes").
+            if (!driver.IsActive)
+            {
+                throw new BadRequestException(
+                    "DRIVER_INACTIVE",
+                    "Neaktivan vozač se ne može menjati. Da biste ga izmenili, ponovo ga aktivirajte.");
+            }
+
             // Checked explicitly, not through EF Core change tracking (docs/DESIGN.md, "Unchanged save").
             var changes = new Dictionary<string, object>(StringComparer.Ordinal);
             AddChange(changes, nameof(Driver.FirstName), driver.FirstName, values.FirstName);
@@ -288,6 +301,142 @@ public sealed class DriverService(
             var updated = mapper.Map<DriverDto>(driver);
             await unitOfWork.CommitAsync(cancellationToken);
             return (updated, true);
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
+    public async Task<DriverDto> DeactivateDriverAsync(
+        ClaimsPrincipal actor,
+        int id,
+        DeactivateDriverRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+        var reason = UserFieldNormalization.NormalizeWhitespace(request.Reason)
+            ?? throw new ArgumentException("The reason was not validated before the service ran.", nameof(request));
+
+        var (deactivated, removedFromVehicleId) = await ExecuteWithBusyRetryAsync(
+            "DriverDeactivationTransaction",
+            retryCancellationToken => DeactivateOnceAsync(actorUserId, actorName, id, reason, retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "Driver {DriverId} deactivated and removed from vehicle {RemovedFromVehicleId} by administrator {ActorUserId}",
+            deactivated.Id,
+            removedFromVehicleId,
+            actorUserId);
+        return deactivated;
+    }
+
+    private async Task<(DriverDto Driver, int? RemovedFromVehicleId)> DeactivateOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: driver exists, then it is still active.
+            // There is no version. The transaction holds the write lock, so of two deactivations at
+            // the same moment the second reads the first one's result, and no assignment can give
+            // the driver a vehicle between this read and the save.
+            var driver = await driverRepository.FindForUpdateAsync(id, cancellationToken) ?? throw DriverNotFound();
+
+            if (!driver.IsActive)
+            {
+                throw new BadRequestException("DRIVER_ALREADY_INACTIVE", "Vozač je već neaktivan.");
+            }
+
+            // The administrator's full name as it is now, as for vehicle deactivation (docs/DESIGN.md,
+            // "Vehicle and driver planning decisions"); an account that cannot be read is no session.
+            var administrator = await userManager.FindByIdAsync(actorUserId) ?? throw new UnauthorizedException();
+            var administratorName = $"{administrator.FirstName} {administrator.LastName}";
+
+            var occurredAtUtc = timeProvider.GetUtcNow().UtcDateTime;
+            var vehicle = driver.CurrentVehicle;
+
+            driver.IsActive = false;
+            driver.DeactivationReason = reason;
+            driver.DeactivatedAtUtc = occurredAtUtc;
+            driver.DeactivatedByUserId = actorUserId;
+            driver.DeactivatedByName = administratorName;
+            driver.Version++;
+
+            if (vehicle is not null)
+            {
+                // The assignment is stored on the vehicle, so its row changes too and its version
+                // rises (docs/DESIGN.md, "Version storage for vehicles and drivers").
+                vehicle.CurrentDriverId = null;
+                vehicle.CurrentDriver = null;
+                driver.CurrentVehicle = null;
+                vehicle.Version++;
+            }
+
+            // The rows are saved before the audit entries are added, so the order of the writes is
+            // fixed; everything commits together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = occurredAtUtc,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = AuditOperations.DriverDeactivated,
+                EntityType = AuditEntityTypes.Driver,
+                EntityId = driver.Id.ToString(CultureInfo.InvariantCulture),
+                EntityKey = EntityKey(driver),
+                Changes = JsonSerializer.Serialize(new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    [nameof(Driver.IsActive)] = new { Old = true, New = false },
+                    [nameof(Driver.DeactivationReason)] = new { Old = (string?)null, New = reason }
+                })
+            });
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            if (vehicle is not null)
+            {
+                // A separate entry on the vehicle records the cause in its own history (docs/DESIGN.md,
+                // "Vehicle and driver audit entries"). The name as it is now: a later rename does not
+                // change this entry.
+                auditEntryRepository.Add(new AuditEntry
+                {
+                    OccurredAtUtc = occurredAtUtc,
+                    ActorType = AuditActorTypes.SignedInUser,
+                    ActorUserId = actorUserId,
+                    ActorName = actorName,
+                    Operation = AuditOperations.VehicleDriverRemovedOnDriverDeactivation,
+                    EntityType = AuditEntityTypes.Vehicle,
+                    EntityId = vehicle.Id.ToString(CultureInfo.InvariantCulture),
+                    EntityKey = vehicle.RegistrationPlate,
+                    Changes = JsonSerializer.Serialize(new
+                    {
+                        CurrentDriver = new
+                        {
+                            Old = new { driver.Id, Name = EntityKey(driver) },
+                            New = (object?)null
+                        }
+                    })
+                });
+                await unitOfWork.SaveAsync(cancellationToken);
+            }
+
+            // Built before commit: no database operation follows a successful commit.
+            var deactivated = mapper.Map<DriverDto>(driver);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return (deactivated, vehicle?.Id);
         }
         catch
         {

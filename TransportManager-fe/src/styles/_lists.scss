@@ -836,8 +836,8 @@
   color: $c-muted;
 }
 
-// The `Neaktivno` label of a vehicle: a button, so keyboard focus and a tap can open its
-// deactivation bubble, that looks exactly like the state pill.
+// The `Neaktivno` label of a vehicle and the `Neaktivan` label of a driver: a button, so keyboard
+// focus and a tap can open its deactivation bubble, that looks exactly like the state pill.
 .state-label.blocked-action {
   margin: 0;
 }
@@ -846,6 +846,16 @@
 .record-card .status-pill--button {
   box-shadow: none;
   cursor: default;
+}
+
+// An inactive driver's card mutes the name and the vehicle, as an inactive vehicle's card does;
+// the phone number is muted on every card already. The `Neaktivan` pill keeps its look.
+.driver-card--inactive {
+  .record-card__heading,
+  .record-facts dt,
+  .record-facts dd {
+    color: $c-muted;
+  }
 }
 
 // An inactive vehicle mutes every value, including the plate, the make, the numbers, and the

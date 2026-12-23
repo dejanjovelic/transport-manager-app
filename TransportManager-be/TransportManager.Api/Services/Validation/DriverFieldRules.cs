@@ -14,6 +14,8 @@ public static class DriverFieldMessages
     public const string Note = "Napomena može imati najviše 1000 karaktera.";
 
     public const string Version = "Verzija vozača je obavezna.";
+
+    public const string DeactivationReason = VehicleFieldMessages.DeactivationReason;
 }
 
 /// <summary>Driver field limits (docs/DESIGN.md, "Vehicle and driver field limits").</summary>
@@ -22,6 +24,8 @@ public static class DriverFieldLimits
     public const int NameMaxLength = UserFieldLimits.NameMaxLength;
 
     public const int NoteMaxLength = 1000;
+
+    public const int DeactivationReasonMaxLength = VehicleFieldLimits.DeactivationReasonMaxLength;
 }
 
 /// <summary>

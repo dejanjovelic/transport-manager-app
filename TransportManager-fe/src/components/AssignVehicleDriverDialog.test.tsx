@@ -273,9 +273,13 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
     expectNoPopUp();
   });
 
-  it("on DRIVER_ALREADY_ASSIGNED shows the message, stays open, reloads the picker, and goes back to the current driver", async () => {
+  // DRIVER_INACTIVE: the driver was deactivated after the picker loaded (docs/DESIGN.md, "Driver picker").
+  it.each([
+    ["DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage],
+    ["DRIVER_INACTIVE", "Neaktivan vozač se ne može dodeliti vozilu."],
+  ])("on %s shows the message, stays open, reloads the picker, and goes back to the current driver", async (code, message) => {
     const { bodies, pickerParams } = await start(
-      [rejection(400, "DRIVER_ALREADY_ASSIGNED", alreadyAssignedMessage), saved({})],
+      [rejection(400, code, message), saved({})],
       { pickerReplies: [{ status: 200, data: [ana, ownDriver] }, { status: 200, data: [ownDriver] }] },
     );
     const dialog = await openDialog();
@@ -283,7 +287,7 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
 
     await save(dialog);
 
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(alreadyAssignedMessage);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(message);
     expect(screen.getByRole("dialog", { name: dialogTitle })).toBeInTheDocument();
     await waitFor(() => expect(pickerParams).toHaveLength(2));
     const picker = within(dialog).getByLabelText("Vozač");

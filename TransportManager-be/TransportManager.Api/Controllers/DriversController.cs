@@ -82,4 +82,19 @@ public sealed class DriversController(IDriverService driverService) : Controller
         UpdateDriverRequestDto request,
         CancellationToken cancellationToken) =>
         await driverService.UpdateDriverAsync(User, id, request, cancellationToken);
+
+    [HttpPost("{id:int}/deactivate")]
+    [Authorize(Policy = AuthenticationPolicies.Administrator)]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<DriverDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<DriverDto>> DeactivateDriver(
+        int id,
+        DeactivateDriverRequestDto request,
+        CancellationToken cancellationToken) =>
+        await driverService.DeactivateDriverAsync(User, id, request, cancellationToken);
 }

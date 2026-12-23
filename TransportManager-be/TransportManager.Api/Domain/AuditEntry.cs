@@ -58,6 +58,8 @@ public static class AuditOperations
 
     public const string DriverUpdated = "DriverUpdated";
 
+    public const string DriverDeactivated = "DriverDeactivated";
+
     public const string VehicleCreated = "VehicleCreated";
 
     public const string VehicleUpdated = "VehicleUpdated";
@@ -69,6 +71,9 @@ public static class AuditOperations
     public const string VehicleDeactivated = "VehicleDeactivated";
 
     public const string VehicleReactivated = "VehicleReactivated";
+
+    /// <summary>The driver was taken off the vehicle because the driver was deactivated.</summary>
+    public const string VehicleDriverRemovedOnDriverDeactivation = "VehicleDriverRemovedOnDriverDeactivation";
 }
 
 public static class AuditEntityTypes

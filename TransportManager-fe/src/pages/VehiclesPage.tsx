@@ -13,6 +13,7 @@ import { EmptyValue, ExpiryDate } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
 import { MoreActionsMenu, type MoreActionsMenuItem } from "../components/MoreActionsMenu";
 import { ReactivateVehicleDialog } from "../components/ReactivateVehicleDialog";
+import { RecordStateLabel } from "../components/RecordStateLabel";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import { SearchField } from "../components/SearchField";
 import { StatusPill } from "../components/StatusPill";
@@ -29,13 +30,11 @@ import {
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
 import {
   formatConsumptionNorm,
-  formatInstantAsLocalDate,
   formatMileage,
   vehicleStatusDisplay,
   vehicleStatusLabels,
 } from "../utils/vehicleDisplay";
 import { useHeldHeight } from "../utils/useHeldHeight";
-import { useReasonBubble } from "../utils/useReasonBubble";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 import { useAuth } from "../context/AuthContextDefinition";
 
@@ -140,41 +139,15 @@ function VehicleFilters({ filters, onChange }: { filters: Filters; onChange: (fi
 /** Why the actions of an inactive vehicle are blocked (docs/DESIGN.md, "Vehicle and driver planning decisions"). */
 const inactiveVehicleExplanation = "Neaktivno vozilo se ne može menjati.";
 
-/** The tooltip of the `Neaktivno` label: `Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato.` */
-function deactivationText(deactivation: NonNullable<Vehicle["deactivation"]>): string {
-  return `Deaktivirao: ${deactivation.deactivatedByName}, ${formatInstantAsLocalDate(deactivation.deactivatedAt)} Razlog: ${deactivation.reason}`;
-}
-
-/**
- * The `Aktivno`/`Neaktivno` state of a vehicle. `Neaktivno` is a button that opens the stored
- * deactivation in a bubble, with the rules of a blocked button's reason bubble: on mouse hover,
- * keyboard focus, and a tap (docs/DESIGN.md, "Row actions in lists"). `idPrefix` keeps a card's
- * bubble apart from the row's.
- */
+/** The `Aktivno`/`Neaktivno` state of a vehicle, with the deactivation bubble on `Neaktivno`. */
 function VehicleState({ vehicle, idPrefix }: { vehicle: Vehicle; idPrefix: string }) {
-  const deactivation = vehicle.isActive ? null : vehicle.deactivation;
-  const bubble = useReasonBubble<HTMLButtonElement>({
-    reasonId: `${idPrefix}vehicle-deactivation-${vehicle.id}`,
-    enabled: deactivation !== null,
-    side: "start",
-  });
-  if (deactivation === null) {
-    return <StatusPill isActive={vehicle.isActive} labels={vehicleStateLabels} />;
-  }
   return (
-    <span className="blocked-action state-label" {...bubble.wrapperProps}>
-      <button
-        type="button"
-        className="status-pill status-pill--inactive status-pill--button"
-        {...bubble.triggerProps}
-        onClick={bubble.toggle}
-      >
-        {vehicleStateLabels.inactive}
-      </button>
-      <span className="reason-bubble" {...bubble.bubbleProps}>
-        {deactivationText(deactivation)}
-      </span>
-    </span>
+    <RecordStateLabel
+      isActive={vehicle.isActive}
+      deactivation={vehicle.deactivation}
+      labels={vehicleStateLabels}
+      reasonId={`${idPrefix}vehicle-deactivation-${vehicle.id}`}
+    />
   );
 }
 

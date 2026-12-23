@@ -6,6 +6,7 @@ export type Driver = components["schemas"]["DriverDto"];
 export type DriverListParams = NonNullable<paths["/api/drivers"]["get"]["parameters"]["query"]>;
 export type CreateDriverRequest = components["schemas"]["CreateDriverRequestDto"];
 export type UpdateDriverRequest = components["schemas"]["UpdateDriverRequestDto"];
+export type DeactivateDriverRequest = components["schemas"]["DeactivateDriverRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 /** Query keys of driver server state; `all` prefixes every driver query, `list` every page. */
@@ -14,6 +15,8 @@ export const driverQueryKeys = {
   list: ["drivers", "list"] as const,
   /** The driver picker of one vehicle. */
   assignable: (vehicleId: number) => ["drivers", "assignable", vehicleId] as const,
+  /** Every driver picker: prefixes `assignable` and `unassigned`. */
+  pickers: ["drivers", "assignable"] as const,
   /** The driver picker of the `Novo vozilo` panel: drivers without a vehicle. */
   unassigned: ["drivers", "assignable", "unassigned"] as const,
 };
@@ -58,6 +61,20 @@ export async function createDriver(request: CreateDriverRequest): Promise<Driver
 export async function updateDriver(id: number, request: UpdateDriverRequest): Promise<Driver> {
   const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
   const response = await api.put<Driver>(`/drivers/${id}`, request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
+ * Deactivates a driver with a required reason, without a version (the server checks the current
+ * state), and returns them inactive, without a vehicle, with the stored deactivation and new version.
+ */
+export async function deactivateDriver(id: number, request: DeactivateDriverRequest): Promise<Driver> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<Driver>(`/drivers/${id}/deactivate`, request, {
     headers: {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },

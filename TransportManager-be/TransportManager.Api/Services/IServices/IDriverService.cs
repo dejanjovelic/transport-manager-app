@@ -12,7 +12,7 @@ public interface IDriverService
     Task<DriverListDto> GetDriversAsync(int page, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Reads, without paging, the drivers the driver picker offers: every driver without a vehicle
+    /// Reads, without paging, the drivers the driver picker offers: every active driver without a vehicle
     /// plus, when <paramref name="vehicleId"/> is given, that vehicle's current driver; sorted by
     /// last name, first name, and identifier in the Serbian alphabet. An unknown vehicle is
     /// <c>VEHICLE_NOT_FOUND</c>.
@@ -41,5 +41,19 @@ public interface IDriverService
         ClaimsPrincipal actor,
         int id,
         UpdateDriverRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deactivates an active driver with <paramref name="request"/>'s reason, on behalf of the
+    /// signed-in administrator: an unknown identifier is <c>DRIVER_NOT_FOUND</c> and an inactive
+    /// driver <c>DRIVER_ALREADY_INACTIVE</c>. Stores the reason, time, and administrator, raises the
+    /// driver's version, and writes <c>DriverDeactivated</c>. A driver on a vehicle is taken off it:
+    /// the vehicle's version rises and <c>VehicleDriverRemovedOnDriverDeactivation</c> is written,
+    /// all in one transaction.
+    /// </summary>
+    Task<DriverDto> DeactivateDriverAsync(
+        ClaimsPrincipal actor,
+        int id,
+        DeactivateDriverRequestDto request,
         CancellationToken cancellationToken = default);
 }
