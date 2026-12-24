@@ -58,4 +58,16 @@ public interface IDriverService
         int id,
         DeactivateDriverRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reactivates the driver on behalf of the signed-in administrator, without a version: an
+    /// unknown identifier is <c>DRIVER_NOT_FOUND</c> and an active driver
+    /// <c>DRIVER_ALREADY_ACTIVE</c>. Clears the stored reason, time, and administrator, keeps the
+    /// driver without a vehicle (the earlier assignment is never restored), raises the version by 1,
+    /// and adds one <c>DriverReactivated</c> audit entry in the same transaction.
+    /// </summary>
+    Task<DriverDto> ReactivateDriverAsync(
+        ClaimsPrincipal actor,
+        int id,
+        CancellationToken cancellationToken = default);
 }

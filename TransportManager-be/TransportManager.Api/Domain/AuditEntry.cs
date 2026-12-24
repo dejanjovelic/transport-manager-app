@@ -60,6 +60,8 @@ public static class AuditOperations
 
     public const string DriverDeactivated = "DriverDeactivated";
 
+    public const string DriverReactivated = "DriverReactivated";
+
     public const string VehicleCreated = "VehicleCreated";
 
     public const string VehicleUpdated = "VehicleUpdated";

@@ -495,6 +495,94 @@ public sealed class DriverService(
         }
     }
 
+    public async Task<DriverDto> ReactivateDriverAsync(
+        ClaimsPrincipal actor,
+        int id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+
+        var reactivated = await ExecuteWithBusyRetryAsync(
+            "DriverReactivationTransaction",
+            retryCancellationToken => ReactivateOnceAsync(actorUserId, actorName, id, retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "Driver {DriverId} reactivated by administrator {ActorUserId}",
+            reactivated.Id,
+            actorUserId);
+        return reactivated;
+    }
+
+    private async Task<DriverDto> ReactivateOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: driver exists, then it is still inactive.
+            // There is no version. The transaction holds the write lock, so of two reactivations at
+            // the same moment the second reads the first one's result.
+            var driver = await driverRepository.FindForUpdateAsync(id, cancellationToken) ?? throw DriverNotFound();
+
+            if (driver.IsActive)
+            {
+                throw new BadRequestException("DRIVER_ALREADY_ACTIVE", "Vozač je već aktivan.");
+            }
+
+            var oldReason = driver.DeactivationReason;
+
+            // The deactivation already took the driver off their vehicle; the assignment is never
+            // restored (docs/DESIGN.md, "Lifecycle, audit, and concurrent changes").
+            driver.IsActive = true;
+            driver.DeactivationReason = null;
+            driver.DeactivatedAtUtc = null;
+            driver.DeactivatedByUserId = null;
+            driver.DeactivatedByName = null;
+            driver.Version++;
+
+            // The driver is saved before the audit entry is added, so the order of the writes is
+            // fixed; both commit together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = AuditOperations.DriverReactivated,
+                EntityType = AuditEntityTypes.Driver,
+                EntityId = driver.Id.ToString(CultureInfo.InvariantCulture),
+                EntityKey = EntityKey(driver),
+                Changes = JsonSerializer.Serialize(new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    [nameof(Driver.IsActive)] = new { Old = false, New = true },
+                    [nameof(Driver.DeactivationReason)] = new { Old = oldReason, New = (string?)null }
+                })
+            });
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var reactivated = mapper.Map<DriverDto>(driver);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return reactivated;
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
     /// <summary>
     /// The acting user's identifier and username. The authorization policy has already checked the
     /// role on claims that the security stamp validator rebuilt for this request.

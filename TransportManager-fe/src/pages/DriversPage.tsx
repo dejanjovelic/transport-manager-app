@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, UserMinus, UserPlus } from "lucide-react";
+import { Pencil, UserCheck, UserMinus, UserPlus } from "lucide-react";
 import { CardList, type RecordCard } from "../components/CardList";
 import { CreateDriverDialog } from "../components/CreateDriverDialog";
 import { DeactivateDriverDialog } from "../components/DeactivateDriverDialog";
@@ -11,6 +11,7 @@ import { EmptyState } from "../components/EmptyState";
 import { EmptyValue } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
 import { MoreActionsMenu, type MoreActionsMenuItem } from "../components/MoreActionsMenu";
+import { ReactivateDriverDialog } from "../components/ReactivateDriverDialog";
 import { RecordStateLabel } from "../components/RecordStateLabel";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import { SearchField } from "../components/SearchField";
@@ -121,20 +122,25 @@ type DriverActionHandlers = {
   onEdit: (driver: Driver) => void;
   /** Absent for a role that can never deactivate (everyone but an administrator). */
   onDeactivate?: (driver: Driver) => void;
+  /** Absent for a role that can never reactivate (everyone but an administrator). */
+  onReactivate?: (driver: Driver) => void;
 };
 
 /**
  * The actions of one driver, the same on its table row and its card: `Izmeni`, blocked with its
  * reason on an inactive driver, and for an administrator the `Još` menu whose only item is the
- * status action, `Deaktiviraj` on an active driver. A role with no item gets no `Još` button
- * (docs/DESIGN.md, "Row actions in lists"). `idPrefix` keeps a card's menu and bubble ids apart
- * from the row's.
+ * status action: `Deaktiviraj` on an active driver, `Ponovo aktiviraj` on an inactive one. A role
+ * with no item gets no `Još` button (docs/DESIGN.md, "Row actions in lists"). `idPrefix` keeps a
+ * card's menu and bubble ids apart from the row's.
  */
 function DriverActions({ driver, idPrefix, actions }: { driver: Driver; idPrefix: string; actions: DriverActionHandlers }) {
   const items: MoreActionsMenuItem[] = [];
-  const { onDeactivate } = actions;
+  const { onDeactivate, onReactivate } = actions;
   if (onDeactivate && driver.isActive) {
     items.push({ label: "Deaktiviraj", icon: UserMinus, blockedReason: null, onSelect: () => onDeactivate(driver) });
+  }
+  if (onReactivate && !driver.isActive) {
+    items.push({ label: "Ponovo aktiviraj", icon: UserCheck, blockedReason: null, onSelect: () => onReactivate(driver) });
   }
   return (
     <>
@@ -230,13 +236,18 @@ export function DriversPage() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Driver | null>(null);
   const [deactivating, setDeactivating] = useState<Driver | null>(null);
+  const [reactivating, setReactivating] = useState<Driver | null>(null);
   const narrow = useNarrowLayout();
   // A viewer can never change drivers, so the button is hidden; the API enforces the same rule.
   const role = useAuth().session?.role;
   const canChangeDrivers = role === "Operator" || role === "Administrator";
-  // Only an administrator deactivates; for an operator the item is hidden, not blocked.
+  // Only an administrator deactivates and reactivates; for an operator the items are hidden, not blocked.
   const actions: DriverActionHandlers | undefined = canChangeDrivers
-    ? { onEdit: setEditing, onDeactivate: role === "Administrator" ? setDeactivating : undefined }
+    ? {
+        onEdit: setEditing,
+        onDeactivate: role === "Administrator" ? setDeactivating : undefined,
+        onReactivate: role === "Administrator" ? setReactivating : undefined,
+      }
     : undefined;
   const params = toParams(filters, page);
   const drivers = useQuery({
@@ -274,6 +285,9 @@ export function DriversPage() {
         )}
         {deactivating !== null && (
           <DeactivateDriverDialog key={deactivating.id} driver={deactivating} onClose={() => setDeactivating(null)} />
+        )}
+        {reactivating !== null && (
+          <ReactivateDriverDialog key={reactivating.id} driver={reactivating} onClose={() => setReactivating(null)} />
         )}
         <div className="list-panel">
           <DriverFilters filters={filters} onChange={changeFilters} />

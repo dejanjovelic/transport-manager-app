@@ -84,3 +84,17 @@ export async function deactivateDriver(id: number, request: DeactivateDriverRequ
   });
   return response.data;
 }
+
+/**
+ * Reactivates a driver, without a body or a version (the server checks the current state), and
+ * returns them active, without a vehicle or a deactivation, with the new version.
+ */
+export async function reactivateDriver(id: number): Promise<Driver> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<Driver>(`/drivers/${id}/reactivate`, undefined, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}

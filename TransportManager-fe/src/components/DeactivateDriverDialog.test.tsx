@@ -209,12 +209,16 @@ describe("deactivate driver dialog", { timeout: 20_000 }, () => {
     expect(state).toHaveAccessibleDescription(deactivationTooltip);
     expect(cells[0].closest("tr")).toHaveClass("users-table__row--inactive");
 
-    // Izmeni stays, blocked with its reason; Deaktiviraj is gone, and with it the Još button.
+    // Izmeni stays, blocked with its reason.
     const edit = within(cells[4]).getByRole("button", { name: "Izmeni podatke vozača Petrović Marko" });
     expect(edit).toHaveAttribute("aria-disabled", "true");
     expect(edit).toHaveAccessibleDescription(inactiveExplanation);
-    expect(screen.queryByRole("button", { name: "Još" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Deaktiviraj")).not.toBeInTheDocument();
+    // The row keeps its Još button, now with Ponovo aktiviraj, so focus returns to it.
+    const more = within(cells[4]).getByRole("button", { name: "Još" });
+    expect(more).toHaveFocus();
+    await userEvent.click(more);
+    const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Ponovo aktiviraj"]);
 
     // The pop-up appeared only once.
     expect(popUpTexts()).toEqual(["Vozač Petrović Marko je deaktiviran."]);
@@ -315,7 +319,11 @@ describe("deactivate driver dialog", { timeout: 20_000 }, () => {
         "aria-disabled",
         "true",
       );
-      expect(within(updated).queryByRole("button", { name: "Još" })).not.toBeInTheDocument();
+      const more = within(updated).getByRole("button", { name: "Još" });
+      expect(more).toHaveFocus();
+      await userEvent.click(more);
+      const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
+      expect(items.map((item) => item.textContent)).toEqual(["Ponovo aktiviraj"]);
       expect(popUpTexts()).toEqual(["Vozač Petrović Marko je deaktiviran."]);
     });
   });
