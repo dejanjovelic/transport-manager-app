@@ -93,18 +93,15 @@ describe("edit driver panel", { timeout: 20_000 }, () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  // Since vehicles-and-drivers Slice 13 the administrator also has Još, holding Deaktiviraj; an
-  // operator has no item in it, so no Još button.
+  // Only the administrator also has the status button (ui-restyle Slice 15).
   it.each(["Operator", "Administrator"])("shows Izmeni on the row to an %s", async (role) => {
     await start([], { role });
 
     const cells = within(screen.getByRole("row", { name: /Petrović Marko/ })).getAllByRole("cell");
     expect(within(cells[cells.length - 1]).getByRole("button", { name: "Izmeni podatke vozača Petrović Marko" })).toHaveTextContent(/^Izmeni$/);
-    if (role === "Administrator") {
-      expect(within(cells[cells.length - 1]).getByRole("button", { name: "Još" })).toBeInTheDocument();
-    } else {
-      expect(screen.queryByRole("button", { name: /Još/ })).not.toBeInTheDocument();
-    }
+    expect(within(cells[cells.length - 1]).queryAllByRole("button", { name: "Deaktiviraj" })).toHaveLength(
+      role === "Administrator" ? 1 : 0,
+    );
   });
 
   it("opens as the side panel titled with the driver, prefilled from the row, with focus in Ime", async () => {
@@ -360,7 +357,7 @@ describe("edit driver panel", { timeout: 20_000 }, () => {
       const panel = screen.getByRole("dialog", { name: panelTitle });
       expect(within(panel).getByLabelText("Prezime")).toHaveValue("Petrović");
       expect(within(panel).getByLabelText("Napomena")).toHaveValue("Vozi kamion.");
-      expect(within(card).queryByRole("button", { name: /Još/ })).not.toBeInTheDocument();
+      expect(within(card).queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
 
       await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
 

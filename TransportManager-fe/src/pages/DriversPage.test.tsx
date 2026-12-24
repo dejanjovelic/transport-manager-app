@@ -133,8 +133,7 @@ describe("driver list page", () => {
     expect(within(table).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  // The administrator also gets Još with the status action (vehicles-and-drivers Slice 13); an
-  // operator has no item in it, so no Još button.
+  // The administrator also gets the status action as a button (ui-restyle Slice 15).
   it.each(["Operator", "Administrator"])("shows the row-actions column with Izmeni to an %s", async (role) => {
     start("/vozaci", { role });
 
@@ -149,7 +148,7 @@ describe("driver list page", () => {
     const cells = within(within(table).getAllByRole("row")[1]).getAllByRole("cell");
     expect(cells).toHaveLength(5);
     expect(within(cells[4]).getAllByRole("button").map((button) => button.textContent)).toEqual(
-      role === "Administrator" ? ["Izmeni", "Još"] : ["Izmeni"],
+      role === "Administrator" ? ["Izmeni", "Deaktiviraj"] : ["Izmeni"],
     );
     // The visible label is short; the accessible name is the full action with the driver's name.
     const edit = within(cells[4]).getByRole("button", { name: /^Izmeni/ });
@@ -294,7 +293,7 @@ describe("driver list page", () => {
       expect(cards[0]).not.toHaveClass("driver-card--inactive");
       expect(cards[1]).toHaveClass("driver-card--inactive");
       for (const card of cards) {
-        expect(within(card).queryByRole("button", { name: /Izmeni|Još/ })).not.toBeInTheDocument();
+        expect(within(card).queryByRole("button", { name: /Izmeni|Još|aktiviraj/i })).not.toBeInTheDocument();
         expect(card.querySelector(".record-card__actions")).toBeNull();
       }
       // The note is only in the closed bubble of the note icon.
@@ -610,19 +609,19 @@ describe("driver list page", () => {
       await userEvent.pointer({ keys: "[TouchA]", target });
     }
 
-    it("gives an administrator's active row the Još menu with only Deaktiviraj, which opens the reason dialog", async () => {
+    it("gives an administrator's active row a neutral Deaktiviraj button and no Još, which opens the reason dialog", async () => {
       start("/vozaci", { role: "Administrator" });
 
-      await userEvent.click(await screen.findByRole("button", { name: "Još" }));
-      const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual(["Deaktiviraj"]);
-      expect(items[0]).not.toHaveAttribute("aria-disabled");
-      expect(items[0].querySelector("svg.lucide-user-minus")).toHaveAttribute("aria-hidden", "true");
-      await userEvent.click(items[0]);
+      const button = await screen.findByRole("button", { name: "Deaktiviraj" });
+      expect(button.className).toBe(screen.getByRole("button", { name: /^Izmeni/ }).className);
+      expect(button).not.toHaveAttribute("aria-disabled");
+      expect(button.querySelector("svg.lucide-user-minus")).toHaveAttribute("aria-hidden", "true");
+      expect(screen.queryByRole("button", { name: "Još" })).not.toBeInTheDocument();
+      await userEvent.click(button);
       expect(screen.getByRole("dialog", { name: "Deaktivacija vozača" })).toBeInTheDocument();
     });
 
-    it.each(["Operator", "Viewer"])("gives a %s no Još button and no Deaktiviraj", async (role) => {
+    it.each(["Operator", "Viewer"])("gives a %s no Deaktiviraj and no Još", async (role) => {
       start("/vozaci", { role });
 
       await screen.findByRole("cell", { name: "Petrović Marko" });
@@ -661,7 +660,7 @@ describe("driver list page", () => {
     });
 
     it.each(["Operator", "Administrator"])(
-      "mutes the row and shows a %s Izmeni blocked with its reason in a tap-opened bubble, without Deaktiviraj",
+      "mutes the row and shows a %s Izmeni blocked with its reason in a tap-opened bubble, and only an administrator an enabled Ponovo aktiviraj",
       async (role) => {
         start("/vozaci", { role, drivers: onlyInactive });
 
@@ -670,18 +669,15 @@ describe("driver list page", () => {
         expect(edit).toHaveAttribute("aria-disabled", "true");
         expect(edit).not.toBeDisabled();
         expect(edit).toHaveAccessibleDescription(inactiveExplanation);
-        // The administrator's only item is Ponovo aktiviraj; an operator has no item, so no Još button.
+        expect(within(edit.closest("td")!).getAllByRole("button").map((button) => button.textContent)).toEqual(
+          role === "Administrator" ? ["Izmeni", "Ponovo aktiviraj"] : ["Izmeni"],
+        );
         if (role === "Administrator") {
-          const more = screen.getByRole("button", { name: "Još" });
-          await userEvent.click(more);
-          const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-          expect(items.map((item) => item.textContent)).toEqual(["Ponovo aktiviraj"]);
-          expect(items[0]).not.toHaveAttribute("aria-disabled");
-          await userEvent.keyboard("{Escape}");
-        } else {
-          expect(screen.queryByRole("button", { name: "Još" })).not.toBeInTheDocument();
+          const button = screen.getByRole("button", { name: "Ponovo aktiviraj" });
+          expect(button.className).toBe(edit.className);
+          expect(button).not.toHaveAttribute("aria-disabled");
+          expect(button.querySelector("svg.lucide-user-check")).toHaveAttribute("aria-hidden", "true");
         }
-        expect(screen.queryByText("Deaktiviraj")).not.toBeInTheDocument();
 
         await tap(edit);
         expect(screen.getByRole("tooltip")).toHaveTextContent(inactiveExplanation);
@@ -695,7 +691,7 @@ describe("driver list page", () => {
       start("/vozaci", { role: "Viewer", drivers: onlyInactive });
 
       await screen.findByRole("button", { name: "Neaktivan" });
-      expect(screen.queryAllByRole("button", { name: /Izmeni|Još/ })).toHaveLength(0);
+      expect(screen.queryAllByRole("button", { name: /Izmeni|Još|Deaktiviraj|Ponovo aktiviraj/ })).toHaveLength(0);
     });
 
     describe("on a narrow screen", () => {
@@ -703,7 +699,13 @@ describe("driver list page", () => {
         setScreen("narrow");
       });
 
-      it("gives an administrator's active card Izmeni and the Još menu with Deaktiviraj", async () => {
+      /** The visible labels of all buttons at the bottom of a card, in order. */
+      function actionLabels(card: HTMLElement) {
+        const actions = card.querySelector<HTMLElement>(".record-card__actions")!;
+        return within(actions).getAllByRole("button").map((button) => button.textContent);
+      }
+
+      it("gives an administrator's active card Izmeni and Deaktiviraj, which opens the reason dialog", async () => {
         start("/vozaci", { role: "Administrator" });
 
         await screen.findByRole("heading", { name: "Petrović Marko" });
@@ -711,12 +713,8 @@ describe("driver list page", () => {
         expect(within(card.querySelector<HTMLElement>(".record-card__trailing")!).getByText("Aktivan")).toHaveClass(
           "status-pill--active",
         );
-        expect(within(card).getAllByRole("button", { name: /Izmeni|Još/ }).map((button) => button.textContent)).toEqual([
-          "Izmeni",
-          "Još",
-        ]);
-        await userEvent.click(within(card).getByRole("button", { name: "Još" }));
-        await userEvent.click(screen.getByRole("menuitem", { name: "Deaktiviraj" }));
+        expect(actionLabels(card)).toEqual(["Izmeni", "Deaktiviraj"]);
+        await userEvent.click(within(card).getByRole("button", { name: "Deaktiviraj" }));
         expect(screen.getByRole("dialog", { name: "Deaktivacija vozača" })).toBeInTheDocument();
       });
 
@@ -725,22 +723,18 @@ describe("driver list page", () => {
 
         await screen.findByRole("heading", { name: "Petrović Marko" });
         const card = document.querySelector<HTMLElement>(".card-list > .record-card")!;
-        expect(within(card).getAllByRole("button", { name: /Izmeni|Još/ }).map((button) => button.textContent)).toEqual([
-          "Izmeni",
-        ]);
+        expect(actionLabels(card)).toEqual(["Izmeni"]);
       });
 
-      it("gives an operator's inactive card no Još button", async () => {
+      it("gives an operator's inactive card only Izmeni", async () => {
         start("/vozaci", { role: "Operator", drivers: onlyInactive });
 
         await screen.findByRole("heading", { name: "Bojić Jovan" });
         const card = document.querySelector<HTMLElement>(".card-list > .record-card")!;
-        expect(within(card).getAllByRole("button", { name: /Izmeni|Još/ }).map((button) => button.textContent)).toEqual([
-          "Izmeni",
-        ]);
+        expect(actionLabels(card)).toEqual(["Izmeni"]);
       });
 
-      it("shows an inactive driver's card muted, with Neaktivan and its tooltip at the top and the blocked Izmeni", async () => {
+      it("shows an inactive driver's card muted, with Neaktivan and its tooltip at the top, the blocked Izmeni, and Ponovo aktiviraj", async () => {
         start("/vozaci", { role: "Administrator", drivers: onlyInactive });
 
         await screen.findByRole("heading", { name: "Bojić Jovan" });
@@ -755,9 +749,11 @@ describe("driver list page", () => {
         expect(edit).toHaveAttribute("aria-disabled", "true");
         await tap(edit);
         expect(screen.getByRole("tooltip")).toHaveTextContent(inactiveExplanation);
-        await userEvent.click(within(card).getByRole("button", { name: "Još" }));
-        const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-        expect(items.map((item) => item.textContent)).toEqual(["Ponovo aktiviraj"]);
+        expect(actionLabels(card)).toEqual(["Izmeni", "Ponovo aktiviraj"]);
+        const button = within(card).getByRole("button", { name: "Ponovo aktiviraj" });
+        expect(button).not.toHaveAttribute("aria-disabled");
+        await userEvent.click(button);
+        expect(screen.getByRole("dialog", { name: "Ponovna aktivacija vozača" })).toBeInTheDocument();
       });
     });
   });

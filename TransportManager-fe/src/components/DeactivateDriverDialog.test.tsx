@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
@@ -89,9 +89,13 @@ function allStale(queryClient: QueryClient, queryKey: readonly unknown[]) {
 }
 
 async function openDialog(container: HTMLElement = document.body) {
-  await userEvent.click(within(container).getByRole("button", { name: "Još" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Deaktiviraj" }));
+  await userEvent.click(within(container).getByRole("button", { name: "Deaktiviraj" }));
   return screen.getByRole("dialog", { name: dialogTitle });
+}
+
+/** The table row, or on a narrow screen the card, of the only driver. */
+function record() {
+  return screen.getByRole("button", { name: "Izmeni podatke vozača Petrović Marko" }).closest<HTMLElement>("tr, .record-card")!;
 }
 
 async function confirm(dialog: HTMLElement) {
@@ -137,16 +141,38 @@ describe("deactivate driver dialog", { timeout: 20_000 }, () => {
     );
   });
 
-  it("closes on Otkaži with focus back on Još, and sends nothing", async () => {
+  it.each([
+    ["wide", "Otkaži"],
+    ["wide", "Escape"],
+    ["narrow", "Otkaži"],
+    ["narrow", "Escape"],
+  ] as const)("on a %s screen closes on %s with focus back on Deaktiviraj, and sends nothing", async (layout, way) => {
+    setScreen(layout);
     const { bodies } = await start([{ status: 200, data: deactivated }]);
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("Razlog deaktivacije"), "Otišao");
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "Otkaži" }));
+    if (way === "Escape") {
+      await userEvent.keyboard("{Escape}");
+    } else {
+      await userEvent.click(within(dialog).getByRole("button", { name: "Otkaži" }));
+    }
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Još" })).toHaveFocus();
+    expect(within(record()).getByRole("button", { name: "Deaktiviraj" })).toHaveFocus();
     expect(bodies).toEqual([]);
+  });
+
+  it("returns focus to Deaktiviraj also when the press itself did not focus it, as in Safari", async () => {
+    await start([{ status: 200, data: deactivated }]);
+    const button = within(record()).getByRole("button", { name: "Deaktiviraj" });
+    // A bare click event, without the focus a press gives in other browsers.
+    fireEvent.click(button);
+    const dialog = screen.getByRole("dialog", { name: dialogTitle });
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Otkaži" }));
+
+    expect(button).toHaveFocus();
   });
 
   it("cannot be closed or confirmed again while the request is in flight", async () => {
@@ -241,12 +267,9 @@ describe("deactivate driver dialog", { timeout: 20_000 }, () => {
     const edit = within(cells[4]).getByRole("button", { name: "Izmeni podatke vozača Petrović Marko" });
     expect(edit).toHaveAttribute("aria-disabled", "true");
     expect(edit).toHaveAccessibleDescription(inactiveExplanation);
-    // The row keeps its Još button, now with Ponovo aktiviraj, so focus returns to it.
-    const more = within(cells[4]).getByRole("button", { name: "Još" });
-    expect(more).toHaveFocus();
-    await userEvent.click(more);
-    const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Ponovo aktiviraj"]);
+    // The same button now reads Ponovo aktiviraj and has focus.
+    expect(within(cells[4]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni", "Ponovo aktiviraj"]);
+    expect(within(cells[4]).getByRole("button", { name: "Ponovo aktiviraj" })).toHaveFocus();
 
     // The pop-up appeared only once.
     expect(popUpTexts()).toEqual(["Vozač Petrović Marko je deaktiviran."]);
@@ -328,7 +351,7 @@ describe("deactivate driver dialog", { timeout: 20_000 }, () => {
   });
 
   describe("on a narrow screen", () => {
-    it("opens from the Još menu at the bottom of the card and updates the card in place", async () => {
+    it("opens from the button at the bottom of the card, updates the card in place, and leaves focus on its Ponovo aktiviraj", async () => {
       setScreen("narrow");
       await start([{ status: 200, data: deactivated }]);
       const card = document.querySelector<HTMLElement>(".card-list > .record-card")!;
@@ -347,11 +370,8 @@ describe("deactivate driver dialog", { timeout: 20_000 }, () => {
         "aria-disabled",
         "true",
       );
-      const more = within(updated).getByRole("button", { name: "Još" });
-      expect(more).toHaveFocus();
-      await userEvent.click(more);
-      const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual(["Ponovo aktiviraj"]);
+      expect(within(updated).queryByRole("button", { name: "Deaktiviraj" })).not.toBeInTheDocument();
+      expect(within(updated).getByRole("button", { name: "Ponovo aktiviraj" })).toHaveFocus();
       expect(popUpTexts()).toEqual(["Vozač Petrović Marko je deaktiviran."]);
     });
   });

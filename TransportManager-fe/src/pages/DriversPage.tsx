@@ -10,7 +10,6 @@ import { EditDriverDialog } from "../components/EditDriverDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue } from "../components/ExpiryDate";
 import { ListPager } from "../components/ListPager";
-import { MoreActionsMenu, type MoreActionsMenuItem } from "../components/MoreActionsMenu";
 import { ReactivateDriverDialog } from "../components/ReactivateDriverDialog";
 import { RecordStateLabel } from "../components/RecordStateLabel";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
@@ -128,20 +127,12 @@ type DriverActionHandlers = {
 
 /**
  * The actions of one driver, the same on its table row and its card: `Izmeni`, blocked with its
- * reason on an inactive driver, and for an administrator the `Još` menu whose only item is the
- * status action: `Deaktiviraj` on an active driver, `Ponovo aktiviraj` on an inactive one. A role
- * with no item gets no `Još` button (docs/DESIGN.md, "Row actions in lists"). `idPrefix` keeps a
- * card's menu and bubble ids apart from the row's.
+ * reason on an inactive driver, and for an administrator the status action as a button (docs/DESIGN.md,
+ * "Single row action as a button"). `idPrefix` keeps a card's bubble ids apart from the row's.
  */
 function DriverActions({ driver, idPrefix, actions }: { driver: Driver; idPrefix: string; actions: DriverActionHandlers }) {
-  const items: MoreActionsMenuItem[] = [];
-  const { onDeactivate, onReactivate } = actions;
-  if (onDeactivate && driver.isActive) {
-    items.push({ label: "Deaktiviraj", icon: UserMinus, blockedReason: null, onSelect: () => onDeactivate(driver) });
-  }
-  if (onReactivate && !driver.isActive) {
-    items.push({ label: "Ponovo aktiviraj", icon: UserCheck, blockedReason: null, onSelect: () => onReactivate(driver) });
-  }
+  const onStatusAction = driver.isActive ? actions.onDeactivate : actions.onReactivate;
+  const StatusIcon = driver.isActive ? UserMinus : UserCheck;
   return (
     <>
       <RuleBlockedButton
@@ -154,7 +145,21 @@ function DriverActions({ driver, idPrefix, actions }: { driver: Driver; idPrefix
         <Pencil aria-hidden="true" />
         Izmeni
       </RuleBlockedButton>
-      {items.length > 0 && <MoreActionsMenu menuId={`${idPrefix}driver-more-actions-${driver.id}`} items={items} />}
+      {/* One button for both states, so it keeps focus when the dialog's success changes its label. */}
+      {onStatusAction && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={(event) => {
+            // Safari does not focus a pressed button; the dialog returns focus to what had it.
+            event.currentTarget.focus({ preventScroll: true });
+            onStatusAction(driver);
+          }}
+        >
+          <StatusIcon aria-hidden="true" />
+          {driver.isActive ? "Deaktiviraj" : "Ponovo aktiviraj"}
+        </button>
+      )}
     </>
   );
 }
@@ -241,7 +246,7 @@ export function DriversPage() {
   // A viewer can never change drivers, so the button is hidden; the API enforces the same rule.
   const role = useAuth().session?.role;
   const canChangeDrivers = role === "Operator" || role === "Administrator";
-  // Only an administrator deactivates and reactivates; for an operator the items are hidden, not blocked.
+  // Only an administrator deactivates and reactivates; for an operator the button is hidden, not blocked.
   const actions: DriverActionHandlers | undefined = canChangeDrivers
     ? {
         onEdit: setEditing,

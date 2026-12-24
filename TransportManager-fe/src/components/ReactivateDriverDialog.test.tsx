@@ -89,13 +89,12 @@ function record(selector: "tr" | ".record-card" = "tr") {
   return screen.getByRole("button", { name: editName }).closest<HTMLElement>(selector)!;
 }
 
-function moreButton(container: HTMLElement = record()) {
-  return within(container).getByRole("button", { name: "Još" });
+function statusButton(label: "Deaktiviraj" | "Ponovo aktiviraj", container: HTMLElement = record()) {
+  return within(container).getByRole("button", { name: label });
 }
 
 async function openDialog(container: HTMLElement = record()) {
-  await userEvent.click(moreButton(container));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Ponovo aktiviraj" }));
+  await userEvent.click(statusButton("Ponovo aktiviraj", container));
   return screen.getByRole("dialog", { name: dialogTitle });
 }
 
@@ -112,16 +111,10 @@ describe("reactivate driver dialog", { timeout: 20_000 }, () => {
     api.defaults.adapter = originalAdapter;
   });
 
-  it("opens as a centred dialog from the only Još item of an inactive row, with the confirmation text", async () => {
+  it("opens as a centred dialog from the Ponovo aktiviraj button of an inactive row, with the confirmation text", async () => {
     const { bodies } = await start([{ status: 200, data: reactivated }]);
 
-    await userEvent.click(moreButton());
-    const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Ponovo aktiviraj"]);
-    expect(items[0]).not.toHaveAttribute("aria-disabled");
-    expect(items[0].querySelector("svg.lucide-user-check")).toHaveAttribute("aria-hidden", "true");
-    await userEvent.click(items[0]);
-    const dialog = screen.getByRole("dialog", { name: dialogTitle });
+    const dialog = await openDialog();
 
     expect(dialog).not.toHaveClass("dialog--panel");
     expect(dialog.querySelector(".dialog__icon svg.lucide-user-check")).not.toBeNull();
@@ -135,15 +128,26 @@ describe("reactivate driver dialog", { timeout: 20_000 }, () => {
     expect(bodies).toEqual([]);
   });
 
-  it("closes on Otkaži with focus back on the row's Još, and sends nothing", async () => {
+  it.each([
+    ["wide", "Otkaži"],
+    ["wide", "Escape"],
+    ["narrow", "Otkaži"],
+    ["narrow", "Escape"],
+  ] as const)("on a %s screen closes on %s with focus back on the same driver's Ponovo aktiviraj, and sends nothing", async (layout, way) => {
+    setScreen(layout);
+    const selector = layout === "wide" ? "tr" : ".record-card";
     const { bodies } = await start([{ status: 200, data: reactivated }]);
-    const dialog = await openDialog();
+    const dialog = await openDialog(record(selector));
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "Otkaži" }));
+    if (way === "Escape") {
+      await userEvent.keyboard("{Escape}");
+    } else {
+      await userEvent.click(within(dialog).getByRole("button", { name: "Otkaži" }));
+    }
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(moreButton()).toHaveFocus();
-    expect(within(record()).getByRole("button", { name: "Neaktivan" })).toBeInTheDocument();
+    expect(statusButton("Ponovo aktiviraj", record(selector))).toHaveFocus();
+    expect(within(record(selector)).getByRole("button", { name: "Neaktivan" })).toBeInTheDocument();
     expect(bodies).toEqual([]);
     expectNoPopUp();
   });
@@ -178,7 +182,7 @@ describe("reactivate driver dialog", { timeout: 20_000 }, () => {
     expect(popUpTexts()).toEqual([successPopUp]);
   });
 
-  it("sends no body with the anti-forgery header, closes with focus on the row's Još, shows the row active in place, and shows the pop-up once", async () => {
+  it("sends no body with the anti-forgery header, closes with focus on the row's button, now Deaktiviraj, shows the row active in place, and shows the pop-up once", async () => {
     const { server, bodies, queryClient } = await start([{ status: 200, data: reactivated }]);
     const listReadsBefore = server.calls("get", "/drivers");
     const dialog = await openDialog();
@@ -186,7 +190,7 @@ describe("reactivate driver dialog", { timeout: 20_000 }, () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Aktiviraj" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(moreButton()).toHaveFocus();
+    expect(statusButton("Deaktiviraj")).toHaveFocus();
     expect(bodies).toEqual([undefined]);
     const post = server.adapter.mock.calls.find(
       ([config]) => config.method === "post" && config.url === "/drivers/1/reactivate",
@@ -210,9 +214,7 @@ describe("reactivate driver dialog", { timeout: 20_000 }, () => {
     // The other row is untouched.
     expect(screen.getByRole("button", { name: "Izmeni podatke vozača Bojić Jovan" })).toHaveAttribute("aria-disabled", "true");
 
-    await userEvent.click(moreButton());
-    const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Deaktiviraj"]);
+    expect(within(cells[4]).getAllByRole("button").map((button) => button.textContent)).toEqual(["Izmeni", "Deaktiviraj"]);
 
     // The pop-up appeared only once.
     expect(popUpTexts()).toEqual([successPopUp]);
@@ -268,7 +270,7 @@ describe("reactivate driver dialog", { timeout: 20_000 }, () => {
   });
 
   describe("on a narrow screen", () => {
-    it("opens from the Još menu at the bottom of the card, updates the card in place, and returns focus to its Još", async () => {
+    it("opens from the button at the bottom of the card, updates the card in place, and leaves focus on its Deaktiviraj", async () => {
       setScreen("narrow");
       await start([{ status: 200, data: reactivated }]);
       expect(record(".record-card")).toHaveClass("driver-card--inactive");
@@ -278,16 +280,14 @@ describe("reactivate driver dialog", { timeout: 20_000 }, () => {
 
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       const updated = record(".record-card");
-      expect(moreButton(updated)).toHaveFocus();
+      expect(statusButton("Deaktiviraj", updated)).toHaveFocus();
+      expect(within(updated).queryByRole("button", { name: "Ponovo aktiviraj" })).not.toBeInTheDocument();
       expect(updated).not.toHaveClass("driver-card--inactive");
       expect(within(updated.querySelector<HTMLElement>(".record-card__trailing")!).getByText("Aktivan")).toHaveClass(
         "status-pill--active",
       );
       expect(within(updated).getByText("Bez vozila")).toBeInTheDocument();
       expect(within(updated).getByRole("button", { name: editName })).not.toHaveAttribute("aria-disabled");
-      await userEvent.click(moreButton(updated));
-      const items = within(screen.getByRole("menu", { name: "Još" })).getAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual(["Deaktiviraj"]);
       expect(popUpTexts()).toEqual([successPopUp]);
     });
   });
