@@ -278,7 +278,14 @@ export function DriversPage() {
         <div className="page-head">
           <h1>Vozači</h1>
           {canChangeDrivers && (
-            <button type="button" onClick={() => setCreating(true)}>
+            <button
+              type="button"
+              onClick={(event) => {
+                // Safari does not focus a pressed button; the dialog returns focus to what had it.
+                event.currentTarget.focus({ preventScroll: true });
+                setCreating(true);
+              }}
+            >
               <UserPlus aria-hidden="true" />
               Novi vozač
             </button>

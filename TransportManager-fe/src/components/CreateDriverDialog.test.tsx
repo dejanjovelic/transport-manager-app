@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
@@ -139,6 +139,19 @@ describe("create driver panel", { timeout: 20_000 }, () => {
     panel = await openPanel();
     expect(within(panel).getByLabelText("Ime")).toHaveValue("");
     expect(server.calls("post", "/drivers")).toBe(0);
+  });
+
+  it("returns focus to Novi vozač also when the press itself did not focus it, as in Safari", async () => {
+    await start([]);
+    const button = screen.getByRole("button", { name: "Novi vozač" });
+    // A bare click event, without the focus a press gives in other browsers.
+    fireEvent.click(button);
+    const panel = screen.getByRole("dialog", { name: "Novi vozač" });
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Otkaži" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
   });
 
   it("sends the form with the anti-forgery header, closes, shows the pop-up once, and reads the list again", async () => {

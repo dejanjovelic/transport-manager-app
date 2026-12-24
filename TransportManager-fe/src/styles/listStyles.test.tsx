@@ -296,6 +296,35 @@ describe("list styles", () => {
     });
   });
 
+  it("lines up a table row's buttons by their top edges, with the same vertical margins", () => {
+    // jsdom has no layout, so this checks the rules that decide the position.
+    render(
+      <table className="data-table">
+        <tbody>
+          <tr>
+            <td className="data-table__actions">
+              <RuleBlockedButton className="secondary" blockedReason={null} reasonId="reason" onClick={() => undefined}>
+                Izmeni
+              </RuleBlockedButton>
+              <MoreActionsMenu menuId="row-menu" items={[{ label: "Promeni ulogu", blockedReason: null, onSelect: () => undefined }]} />
+              <button type="button" className="secondary">Deaktiviraj</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>,
+    );
+    const aligned = [
+      screen.getByRole("button", { name: "Izmeni" }).parentElement!,
+      screen.getByRole("button", { name: "Još" }).parentElement!,
+      screen.getByRole("button", { name: "Deaktiviraj" }),
+    ];
+    for (const element of aligned) {
+      expect(cascaded(element, "vertical-align", false), element.textContent ?? "").toBe("top");
+      expect(cascaded(element, "margin-top", false), element.textContent ?? "").toBe("3px");
+      expect(cascaded(element, "margin-bottom", false), element.textContent ?? "").toBe("3px");
+    }
+  });
+
   describe("card actions on touch screens and with a mouse", () => {
     async function openCardMenu() {
       render(

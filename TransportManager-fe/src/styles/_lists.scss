@@ -341,6 +341,19 @@
     button {
       margin: 3px 0 3px 6px;
     }
+
+    // The gap before `Još` is its button's own margin.
+    .more-actions {
+      margin: 3px 0;
+    }
+
+    // By their top edges: on the baseline, a button that starts with an icon sits higher than
+    // `Još`, which starts with text.
+    .blocked-action,
+    .more-actions,
+    button {
+      vertical-align: top;
+    }
   }
 
   // Inactive rows are muted.

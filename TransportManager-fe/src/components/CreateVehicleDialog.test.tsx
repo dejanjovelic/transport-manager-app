@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
@@ -210,6 +210,19 @@ describe("create vehicle panel", { timeout: 20_000 }, () => {
     panel = await openPanel();
     expect(field(panel, "Registarska oznaka")).toHaveValue("");
     expect(server.calls("post", "/vehicles")).toBe(0);
+  });
+
+  it("returns focus to Novo vozilo also when the press itself did not focus it, as in Safari", async () => {
+    await start([]);
+    const button = screen.getByRole("button", { name: "Novo vozilo" });
+    // A bare click event, without the focus a press gives in other browsers.
+    fireEvent.click(button);
+    const panel = screen.getByRole("dialog", { name: "Novo vozilo" });
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Otkaži" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
   });
 
   it("sends the converted values with the anti-forgery header, closes, shows the pop-up once with the stored plate, and reads the list again", async () => {

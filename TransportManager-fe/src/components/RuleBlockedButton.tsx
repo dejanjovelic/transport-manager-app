@@ -44,6 +44,8 @@ export function RuleBlockedButton({
           if (blocked) {
             bubble.toggle(event);
           } else {
+            // Safari does not focus a pressed button; a dialog returns focus to what had it.
+            event.currentTarget.focus({ preventScroll: true });
             onClick();
           }
         }}

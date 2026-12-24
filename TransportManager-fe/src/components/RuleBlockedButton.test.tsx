@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { Dialog } from "./Dialog";
 import { RuleBlockedButton } from "./RuleBlockedButton";
 
 const firstReason = "Prvi razlog.";
@@ -277,5 +279,60 @@ describe("RuleBlockedButton reason bubble", () => {
     expect(document.getElementById("first-reason")).toBeNull();
     await userEvent.hover(first);
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+});
+
+// Safari does not focus a pressed button: a bare click event, without the focus a press gives in
+// other browsers.
+describe("RuleBlockedButton focus on a click that does not focus it, as in Safari", () => {
+  function DialogOpener() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <RuleBlockedButton blockedReason={null} reasonId="reason" onClick={() => setOpen(true)}>
+          Izmeni
+        </RuleBlockedButton>
+        {open && (
+          <Dialog title="Izmena">
+            <button type="button" onClick={() => setOpen(false)}>Otkaži</button>
+          </Dialog>
+        )}
+      </>
+    );
+  }
+
+  it("has focus by the time an allowed action runs", () => {
+    let focused: Element | null = null;
+    render(
+      <RuleBlockedButton blockedReason={null} reasonId="reason" onClick={() => (focused = document.activeElement)}>
+        Izmeni
+      </RuleBlockedButton>,
+    );
+    const button = screen.getByRole("button", { name: "Izmeni" });
+
+    fireEvent.click(button);
+
+    expect(focused).toBe(button);
+  });
+
+  it("gets focus back when the dialog it opened closes", async () => {
+    render(<DialogOpener />);
+    const button = screen.getByRole("button", { name: "Izmeni" });
+
+    fireEvent.click(button);
+    await userEvent.click(screen.getByRole("button", { name: "Otkaži" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it("does not take focus or run the action while blocked", () => {
+    const { first, firstAction } = renderButtons();
+
+    fireEvent.click(first, { detail: 1 });
+
+    expect(bubbleOf(first)).toBeVisible();
+    expect(first).not.toHaveFocus();
+    expect(firstAction).not.toHaveBeenCalled();
   });
 });

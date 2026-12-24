@@ -385,7 +385,14 @@ export function VehiclesPage() {
         <div className="page-head">
           <h1>Vozila</h1>
           {canChangeVehicles && (
-            <button type="button" onClick={() => setCreating(true)}>
+            <button
+              type="button"
+              onClick={(event) => {
+                // Safari does not focus a pressed button; the dialog returns focus to what had it.
+                event.currentTarget.focus({ preventScroll: true });
+                setCreating(true);
+              }}
+            >
               <Plus aria-hidden="true" />
               Novo vozilo
             </button>
