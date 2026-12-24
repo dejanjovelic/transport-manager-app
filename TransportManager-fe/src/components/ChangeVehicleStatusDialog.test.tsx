@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { InternalAxiosRequestConfig } from "axios";
+import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { Vehicle, VehicleList } from "../api/vehicles";
@@ -51,7 +51,7 @@ const saved = (overrides: Partial<Vehicle>): Reply => ({ status: 200, data: { ..
  * Answers each status change with the next reply in order (the last one repeats) and each read of
  * the vehicle with `reloadReply`.
  */
-async function start(saveReplies: Reply[], options: { reloadReply?: Reply; listRow?: Vehicle } = {}) {
+async function start(saveReplies: (Reply | Promise<Reply>)[], options: { reloadReply?: Reply; listRow?: Vehicle } = {}) {
   const server = createSessionServer();
   server.on("get /auth/session", (config) =>
     reply(config, { status: 200, data: { ...testUser, role: "Operator", requiresPasswordChange: false, ...defaultLifetime } }),
@@ -59,10 +59,10 @@ async function start(saveReplies: Reply[], options: { reloadReply?: Reply; listR
   server.on("get /vehicles", (config) => reply(config, { status: 200, data: list([options.listRow ?? row]) }));
   const replies = [...saveReplies];
   const bodies: unknown[] = [];
-  server.on("put /vehicles/1/status", (config: InternalAxiosRequestConfig) => {
+  server.on("put /vehicles/1/status", async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
     bodies.push(JSON.parse(config.data as string));
     const next = replies.length > 1 ? replies.shift()! : replies[0];
-    return reply(config, next);
+    return reply(config, await next);
   });
   server.on("get /vehicles/1", (config) => reply(config, options.reloadReply ?? { status: 200, data: row }));
   api.defaults.adapter = server.adapter;
@@ -138,6 +138,34 @@ describe("change vehicle status dialog", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Još" })).toHaveFocus();
     expect(bodies).toEqual([]);
+  });
+
+  it("cannot be closed or confirmed again while the request is in flight", async () => {
+    let release: (value: Reply) => void = () => undefined;
+    const pending = new Promise<Reply>((resolve) => {
+      release = resolve;
+    });
+    const { bodies } = await start([pending]);
+    const dialog = await openDialog();
+    await choose(dialog, "Na turi");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sačuvaj" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const waiting = within(dialog).getByRole("button", { name: "Čuvanje…" });
+    expect(waiting).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Otkaži" })).toBeDisabled();
+    await userEvent.click(waiting);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: dialogTitle })).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    expectNoPopUp();
+
+    release(saved({ status: "ON_TRIP", version: 5 }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toHaveLength(1);
+    expect(popUpTexts()).toEqual(["Status vozila BG 253-KL je promenjen."]);
   });
 
   it("sends the chosen code with the row's version and the anti-forgery header, closes, updates the row in place, and shows the pop-up once", async () => {

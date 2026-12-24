@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { InternalAxiosRequestConfig } from "axios";
+import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { Vehicle, VehicleList } from "../api/vehicles";
@@ -64,7 +64,7 @@ const rejection = (status: number, code: string, message: string): Reply => ({ s
  * Answers each save with the next reply in order (the last one repeats) and each read of the
  * vehicle with `reloadReply`.
  */
-async function start(saveReplies: Reply[], options: { role?: string; reloadReply?: Reply } = {}) {
+async function start(saveReplies: (Reply | Promise<Reply>)[], options: { role?: string; reloadReply?: Reply } = {}) {
   const server = createSessionServer();
   const role = options.role ?? "Operator";
   server.on("get /auth/session", (config) =>
@@ -73,10 +73,10 @@ async function start(saveReplies: Reply[], options: { role?: string; reloadReply
   server.on("get /vehicles", (config) => reply(config, { status: 200, data: list([row]) }));
   const replies = [...saveReplies];
   const bodies: unknown[] = [];
-  server.on("put /vehicles/1", (config: InternalAxiosRequestConfig) => {
+  server.on("put /vehicles/1", async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
     bodies.push(JSON.parse(config.data as string));
     const next = replies.length > 1 ? replies.shift()! : replies[0];
-    return reply(config, next);
+    return reply(config, await next);
   });
   server.on("get /vehicles/1", (config) => reply(config, options.reloadReply ?? { status: 200, data: row }));
   api.defaults.adapter = server.adapter;
@@ -181,6 +181,34 @@ describe("edit vehicle panel", { timeout: 20_000 }, () => {
     panel = await openPanel();
     expect(within(panel).getByLabelText("Model")).toHaveValue("Daily");
     expect(server.calls("put", "/vehicles/1")).toBe(0);
+  });
+
+  it("cannot be closed or confirmed again while the request is in flight", async () => {
+    let release: (value: Reply) => void = () => undefined;
+    const pending = new Promise<Reply>((resolve) => {
+      release = resolve;
+    });
+    const { bodies } = await start([pending]);
+    const panel = await openPanel();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Sačuvaj" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const waiting = within(panel).getByRole("button", { name: "Čuvanje…" });
+    expect(waiting).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Otkaži" })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Zatvori" })).toBeDisabled();
+    await userEvent.click(waiting);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: panelTitle })).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    expectNoPopUp();
+
+    release(saved({}));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toHaveLength(1);
+    expect(popUpTexts()).toEqual(["Podaci vozila BG 253-KL su sačuvani."]);
   });
 
   it("sends the values with the row's version and the anti-forgery header, closes, updates the row in place, and shows the pop-up", async () => {

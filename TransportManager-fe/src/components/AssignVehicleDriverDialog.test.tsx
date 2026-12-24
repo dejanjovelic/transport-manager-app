@@ -72,7 +72,7 @@ interface StartOptions {
 }
 
 /** Answers each assignment with the next reply in order (the last one repeats). */
-async function start(saveReplies: Reply[], options: StartOptions = {}) {
+async function start(saveReplies: (Reply | Promise<Reply>)[], options: StartOptions = {}) {
   const vehicle = options.vehicle ?? row;
   const server = createSessionServer();
   server.on("get /auth/session", (config) =>
@@ -81,10 +81,10 @@ async function start(saveReplies: Reply[], options: StartOptions = {}) {
   server.on("get /vehicles", (config) => reply(config, { status: 200, data: list([vehicle]) }));
   const replies = [...saveReplies];
   const bodies: unknown[] = [];
-  server.on("put /vehicles/1/driver", (config: InternalAxiosRequestConfig) => {
+  server.on("put /vehicles/1/driver", async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
     bodies.push(JSON.parse(config.data as string));
     const next = replies.length > 1 ? replies.shift()! : replies[0];
-    return reply(config, next);
+    return reply(config, await next);
   });
   const pickerReplies = [...(options.pickerReplies ?? [{ status: 200, data: [ana, ownDriver] }])];
   const pickerParams: unknown[] = [];
@@ -425,6 +425,34 @@ describe("assign vehicle driver dialog", { timeout: 20_000 }, () => {
 
     expect(await within(dialog).findByText(pickerFailureMessage)).toHaveClass("alert");
     expect(within(dialog).getByLabelText("Vozač")).toBeDisabled();
+  });
+
+  it("cannot be closed or confirmed again while the request is in flight", async () => {
+    let release: (value: Reply) => void = () => undefined;
+    const pending = new Promise<Reply>((resolve) => {
+      release = resolve;
+    });
+    const { bodies } = await start([pending]);
+    const dialog = await openDialog();
+    await choose(dialog, "Ilić Ana");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sačuvaj" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const waiting = within(dialog).getByRole("button", { name: "Čuvanje…" });
+    expect(waiting).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Otkaži" })).toBeDisabled();
+    await userEvent.click(waiting);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: dialogTitle })).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    expectNoPopUp();
+
+    release(saved({ currentDriver: { id: 9, firstName: "Ana", lastName: "Ilić" }, version: 5 }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toHaveLength(1);
+    expect(popUpTexts()).toEqual(["Vozač vozila BG 253-KL je promenjen."]);
   });
 
   describe("on a narrow screen", () => {

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { InternalAxiosRequestConfig } from "axios";
+import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { Vehicle, VehicleList } from "../api/vehicles";
@@ -56,7 +56,7 @@ function list(items: Vehicle[]): VehicleList {
 const rejection = (status: number, code: string, message: string): Reply => ({ status, data: { code, message } });
 
 /** Answers each deactivation with the next reply in order (the last one repeats). */
-async function start(saveReplies: Reply[], options: { vehicle?: Vehicle } = {}) {
+async function start(saveReplies: (Reply | Promise<Reply>)[], options: { vehicle?: Vehicle } = {}) {
   const server = createSessionServer();
   server.on("get /auth/session", (config) =>
     reply(config, { status: 200, data: { ...testUser, role: "Administrator", requiresPasswordChange: false, ...defaultLifetime } }),
@@ -64,10 +64,10 @@ async function start(saveReplies: Reply[], options: { vehicle?: Vehicle } = {}) 
   server.on("get /vehicles", (config) => reply(config, { status: 200, data: list([options.vehicle ?? row]) }));
   const replies = [...saveReplies];
   const bodies: unknown[] = [];
-  server.on("post /vehicles/1/deactivate", (config: InternalAxiosRequestConfig) => {
+  server.on("post /vehicles/1/deactivate", async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
     bodies.push(JSON.parse(config.data as string));
     const next = replies.length > 1 ? replies.shift()! : replies[0];
-    return reply(config, next);
+    return reply(config, await next);
   });
   api.defaults.adapter = server.adapter;
   const rendered = renderApp("/vozila");
@@ -157,6 +157,34 @@ describe("deactivate vehicle dialog", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Još" })).toHaveFocus();
     expect(bodies).toEqual([]);
+  });
+
+  it("cannot be closed or confirmed again while the request is in flight", async () => {
+    let release: (value: Reply) => void = () => undefined;
+    const pending = new Promise<Reply>((resolve) => {
+      release = resolve;
+    });
+    const { bodies } = await start([pending]);
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByLabelText("Razlog deaktivacije"), "Prodato");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Deaktiviraj" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    const waiting = within(dialog).getByRole("button", { name: "Deaktivacija…" });
+    expect(waiting).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Otkaži" })).toBeDisabled();
+    await userEvent.click(waiting);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: dialogTitle })).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    expectNoPopUp();
+
+    release({ status: 200, data: deactivated });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toHaveLength(1);
+    expect(popUpTexts()).toEqual(["Vozilo BG 253-KL je deaktivirano."]);
   });
 
   it("refuses a blank reason and one longer than 500 characters after normalizing, without sending", async () => {
