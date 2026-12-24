@@ -4,6 +4,9 @@ import { api } from "./api";
 export type DriverList = components["schemas"]["DriverListDto"];
 export type Driver = components["schemas"]["DriverDto"];
 export type DriverListParams = NonNullable<paths["/api/drivers"]["get"]["parameters"]["query"]>;
+export type DriverStatusFilter = components["schemas"]["DriverStatusFilter"];
+export type DriverAssignmentFilter = components["schemas"]["DriverAssignmentFilter"];
+export type DriverSort = components["schemas"]["DriverSort"];
 export type CreateDriverRequest = components["schemas"]["CreateDriverRequestDto"];
 export type UpdateDriverRequest = components["schemas"]["UpdateDriverRequestDto"];
 export type DeactivateDriverRequest = components["schemas"]["DeactivateDriverRequestDto"];
@@ -21,7 +24,7 @@ export const driverQueryKeys = {
   unassigned: ["drivers", "assignable", "unassigned"] as const,
 };
 
-/** Reads one page (from 1) of the driver list. */
+/** Reads one page (from 1) of the driver list with the given filters, search, and sort. */
 export async function getDrivers(params: DriverListParams): Promise<DriverList> {
   const response = await api.get<DriverList>("/drivers", { params });
   return response.data;

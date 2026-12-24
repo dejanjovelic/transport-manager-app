@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { Pencil, UserMinus, UserPlus } from "lucide-react";
 import { CardList, type RecordCard } from "../components/CardList";
@@ -12,12 +13,105 @@ import { ListPager } from "../components/ListPager";
 import { MoreActionsMenu, type MoreActionsMenuItem } from "../components/MoreActionsMenu";
 import { RecordStateLabel } from "../components/RecordStateLabel";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
-import { driverQueryKeys, getDrivers, type Driver, type DriverListParams } from "../api/drivers";
+import { SearchField } from "../components/SearchField";
+import { StatusSwitch } from "../components/StatusSwitch";
+import {
+  driverQueryKeys,
+  getDrivers,
+  type Driver,
+  type DriverAssignmentFilter,
+  type DriverListParams,
+  type DriverSort,
+  type DriverStatusFilter,
+} from "../api/drivers";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
 import { useAuth } from "../context/AuthContextDefinition";
+import { useHeldHeight } from "../utils/useHeldHeight";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 
 const driverStateLabels = { active: "Aktivan", inactive: "Neaktivan" };
+
+const assignmentOptions: { value: DriverAssignmentFilter; label: string }[] = [
+  { value: "all", label: "Svi" },
+  { value: "assigned", label: "Sa vozilom" },
+  { value: "unassigned", label: "Bez vozila" },
+];
+
+const sortOptions: { value: DriverSort; label: string }[] = [
+  { value: "lastName", label: "Prezime" },
+  { value: "firstName", label: "Ime" },
+  { value: "vehiclePlate", label: "Registarska oznaka" },
+];
+
+type Filters = {
+  status: DriverStatusFilter;
+  assignment: DriverAssignmentFilter;
+  search: string;
+  sort: DriverSort;
+};
+
+const defaultFilters: Filters = { status: "active", assignment: "all", search: "", sort: "lastName" };
+
+/** Status and sort are always sent; the other filters only when they narrow the list, as on the other lists. */
+function toParams(filters: Filters, page: number): DriverListParams {
+  const params: DriverListParams = { page, status: filters.status, sort: filters.sort };
+  if (filters.assignment !== "all") {
+    params.assignment = filters.assignment;
+  }
+  if (filters.search !== "") {
+    params.search = filters.search;
+  }
+  return params;
+}
+
+/**
+ * The filter bar of the driver list. Choices apply as soon as they change; the search text applies
+ * on `Pretraži` or Enter and with every choice change (docs/DESIGN.md, "Vehicle and driver planning
+ * decisions").
+ */
+function DriverFilters({ filters, onChange }: { filters: Filters; onChange: (filters: Filters) => void }) {
+  const { register, handleSubmit, getValues } = useForm<{ search: string }>({ defaultValues: { search: filters.search } });
+
+  // Every change applies the text currently in the search field, so the list always matches
+  // what the controls show; typing alone still sends nothing.
+  function apply(change: Partial<Filters>) {
+    onChange({ ...filters, ...change, search: getValues("search").trim() });
+  }
+
+  return (
+    <form className="filter-bar" role="search" onSubmit={handleSubmit(() => apply({}))}>
+      <div className="filter-bar__field filter-bar__status">
+        <span className="filter-bar__label" id="driver-status-label">Status</span>
+        <StatusSwitch
+          value={filters.status}
+          labelId="driver-status-label"
+          onChange={(status: DriverStatusFilter) => apply({ status })}
+        />
+      </div>
+      <div className="filter-bar__field">
+        <label htmlFor="driver-assignment" className="filter-bar__label">Vozilo</label>
+        <select
+          id="driver-assignment"
+          value={filters.assignment}
+          onChange={(event) => apply({ assignment: event.target.value as DriverAssignmentFilter })}
+        >
+          {assignmentOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </div>
+      <div className="filter-bar__field">
+        <label htmlFor="driver-sort" className="filter-bar__label">Sortiranje</label>
+        <select id="driver-sort" value={filters.sort} onChange={(event) => apply({ sort: event.target.value as DriverSort })}>
+          {sortOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </div>
+      <SearchField id="driver-search" placeholder="Ime, prezime, telefon ili oznaka" registration={register("search")} />
+    </form>
+  );
+}
 
 /** Why `Izmeni` is blocked on an inactive driver (docs/DESIGN.md, "Vehicle and driver planning decisions"). */
 const inactiveDriverExplanation = "Neaktivan vozač se ne može menjati.";
@@ -132,6 +226,7 @@ function ListFailure({ error }: { error: unknown }) {
 
 export function DriversPage() {
   const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState(defaultFilters);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Driver | null>(null);
   const [deactivating, setDeactivating] = useState<Driver | null>(null);
@@ -143,13 +238,22 @@ export function DriversPage() {
   const actions: DriverActionHandlers | undefined = canChangeDrivers
     ? { onEdit: setEditing, onDeactivate: role === "Administrator" ? setDeactivating : undefined }
     : undefined;
-  const params: DriverListParams = { page };
+  const params = toParams(filters, page);
   const drivers = useQuery({
     queryKey: [...driverQueryKeys.list, params],
     queryFn: () => getDrivers(params),
     retry: false,
   });
+
+  function changeFilters(next: Filters) {
+    // Any change starts again from the first page of the new result.
+    setFilters(next);
+    setPage(1);
+  }
   const list = drivers.data;
+  // While a new read has no answer yet, the list area keeps its height, so the panel does not
+  // shrink and grow again; a failure or the new list releases it.
+  const listBody = useHeldHeight<HTMLDivElement>(drivers.isPending);
   const totalPages = list ? Number(list.totalPages) : 0;
 
   return (
@@ -172,7 +276,8 @@ export function DriversPage() {
           <DeactivateDriverDialog key={deactivating.id} driver={deactivating} onClose={() => setDeactivating(null)} />
         )}
         <div className="list-panel">
-          <div className="list-panel__body">
+          <DriverFilters filters={filters} onChange={changeFilters} />
+          <div className="list-panel__body" ref={listBody}>
             {drivers.isPending && <p className="list-panel__status">Učitavanje vozača...</p>}
             {drivers.isError && <ListFailure error={drivers.error} />}
             {list && (

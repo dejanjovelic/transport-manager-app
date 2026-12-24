@@ -1,9 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TransportManager.Api.Controllers.ModelBinding;
 using TransportManager.Api.Services.Dtos.Authentication;
 using TransportManager.Api.Services.Dtos.Drivers;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Startup;
 
 namespace TransportManager.Api.Controllers;
@@ -25,8 +27,14 @@ public sealed class DriversController(IDriverService driverService) : Controller
     public async Task<ActionResult<DriverListDto>> GetDrivers(
         [FromQuery, Range(1, int.MaxValue, ErrorMessage = "Broj stranice mora biti najmanje 1.")]
         int page = 1,
+        [ModelBinder(typeof(EnumNameModelBinder))] DriverStatusFilter status = DriverStatusFilter.Active,
+        [ModelBinder(typeof(EnumNameModelBinder))] DriverAssignmentFilter assignment = DriverAssignmentFilter.All,
+        [FromQuery] string? search = null,
+        [ModelBinder(typeof(EnumNameModelBinder))] DriverSort sort = DriverSort.LastName,
         CancellationToken cancellationToken = default) =>
-        await driverService.GetDriversAsync(page, cancellationToken);
+        await driverService.GetDriversAsync(
+            new DriverListQuery(page, status, assignment, search, sort),
+            cancellationToken);
 
     // A read: the fallback policy lets every role with a normal session load the picker.
     [HttpGet("assignable")]

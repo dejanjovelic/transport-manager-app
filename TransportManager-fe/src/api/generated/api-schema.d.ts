@@ -451,6 +451,10 @@ export interface paths {
             parameters: {
                 query?: {
                     page?: number | string;
+                    status?: components["schemas"]["DriverStatusFilter"];
+                    assignment?: components["schemas"]["DriverAssignmentFilter"];
+                    search?: string;
+                    sort?: components["schemas"]["DriverSort"];
                 };
                 header?: never;
                 path?: never;
@@ -2631,6 +2635,8 @@ export interface components {
             deactivatedAt: string;
             deactivatedByName: string;
         };
+        /** @enum {unknown} */
+        DriverAssignmentFilter: "all" | "assigned" | "unassigned";
         DriverCurrentVehicleDto: {
             /** Format: int32 */
             id: number | string;
@@ -2660,6 +2666,10 @@ export interface components {
             /** Format: int32 */
             totalPages: number | string;
         };
+        /** @enum {unknown} */
+        DriverSort: "lastName" | "firstName" | "vehiclePlate";
+        /** @enum {unknown} */
+        DriverStatusFilter: "active" | "inactive" | "all";
         /** @enum {unknown} */
         ExpiryWarning: "none" | "expiringSoon" | "expired";
         MandatoryPasswordChangeRequestDto: {

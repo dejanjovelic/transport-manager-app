@@ -49,7 +49,7 @@ public sealed class VehicleService(
         // judged against the same day.
         var today = Today();
         var operationalStatus = query.OperationalStatus is { } filter ? StatusCode(filter) : null;
-        var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim().ToUpper(SerbianCulture);
+        var search = ListSearch.Prepare(query.Search);
         var matching = Sort(
                 vehicles
                     .Where(vehicle => query.Status switch
@@ -111,17 +111,11 @@ public sealed class VehicleService(
         || ExpiryWarnings.For(vehicle.NextInspectionOn, today) != ExpiryWarning.None;
 
     private static bool MatchesSearch(Vehicle vehicle, string upperSearch) =>
-        ContainsSearch(vehicle.RegistrationPlate, upperSearch)
-        || ContainsSearch(vehicle.Make, upperSearch)
-        || ContainsSearch(vehicle.Model, upperSearch)
+        ListSearch.Contains(vehicle.RegistrationPlate, upperSearch)
+        || ListSearch.Contains(vehicle.Make, upperSearch)
+        || ListSearch.Contains(vehicle.Model, upperSearch)
         || (vehicle.CurrentDriver is { } driver
-            && (ContainsSearch(driver.FirstName, upperSearch) || ContainsSearch(driver.LastName, upperSearch)));
-
-    // Serbian casing (š finds Š) with an exact character match, so diacritics still count (s does
-    // not find š), as in the user list. Culture collation is not used here: it treats dž, lj and
-    // nj as indivisible, so "l" would not find "Ljubić".
-    private static bool ContainsSearch(string value, string upperSearch) =>
-        value.ToUpper(SerbianCulture).Contains(upperSearch, StringComparison.Ordinal);
+            && (ListSearch.Contains(driver.FirstName, upperSearch) || ListSearch.Contains(driver.LastName, upperSearch)));
 
     private static string StatusCode(VehicleOperationalStatusFilter filter) => filter switch
     {

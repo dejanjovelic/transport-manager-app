@@ -9,6 +9,7 @@ using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.Dtos.Drivers;
 using TransportManager.Api.Services.Exceptions;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Services.Validation;
 
 namespace TransportManager.Api.Services;
@@ -30,24 +31,73 @@ public sealed class DriverService(
     private static readonly StringComparer SerbianComparer =
         StringComparer.Create(CultureInfo.GetCultureInfo("sr-Latn-RS"), ignoreCase: false);
 
-    public async Task<DriverListDto> GetDriversAsync(int page, CancellationToken cancellationToken = default)
+    public async Task<DriverListDto> GetDriversAsync(DriverListQuery query, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(query);
+        var page = query.Page;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
 
         var drivers = await ExecuteWithBusyRetryAsync("DriverListRead", driverRepository.ListAllAsync, cancellationToken);
 
-        // The identifier is the final tie-breaker, so drivers with the same name keep their order across pages.
-        var matching = drivers
-            .Where(driver => driver.IsActive)
-            .OrderBy(driver => driver.LastName, SerbianComparer)
-            .ThenBy(driver => driver.FirstName, SerbianComparer)
-            .ThenBy(driver => driver.Id)
+        var search = ListSearch.Prepare(query.Search);
+        // The phone is compared without its separators; with nothing left, it is not compared at all.
+        var phoneSearch = search is null ? null : WithoutPhoneSeparators(search);
+        var matching = Sort(
+                drivers
+                    .Where(driver => query.Status switch
+                    {
+                        DriverStatusFilter.Active => driver.IsActive,
+                        DriverStatusFilter.Inactive => !driver.IsActive,
+                        _ => true
+                    })
+                    .Where(driver => query.Assignment switch
+                    {
+                        DriverAssignmentFilter.Assigned => driver.CurrentVehicle is not null,
+                        DriverAssignmentFilter.Unassigned => driver.CurrentVehicle is null,
+                        _ => true
+                    })
+                    .Where(driver => search is null || MatchesSearch(driver, search, phoneSearch)),
+                query.Sort)
             .ToList();
 
         var (pageDrivers, totalPages) = ListPaging.TakePage(matching, page);
         var items = mapper.Map<List<DriverDto>>(pageDrivers);
         return new DriverListDto(items, page, ListPaging.PageSize, matching.Count, totalPages);
     }
+
+    /// <summary>
+    /// Ascending in the chosen order, then by last name, first name, and identifier, so drivers
+    /// with the same name keep their order across pages.
+    /// </summary>
+    private static IOrderedEnumerable<Driver> Sort(IEnumerable<Driver> drivers, DriverSort sort)
+    {
+        var ordered = sort switch
+        {
+            DriverSort.FirstName => drivers.OrderBy(driver => driver.FirstName, SerbianComparer),
+            // Drivers without a vehicle come after every driver with one.
+            DriverSort.VehiclePlate => drivers
+                .OrderBy(driver => driver.CurrentVehicle is null)
+                .ThenBy(driver => driver.CurrentVehicle?.RegistrationPlate, SerbianComparer),
+            _ => drivers.OrderBy(driver => driver.LastName, SerbianComparer)
+        };
+        return ordered
+            .ThenBy(driver => driver.LastName, SerbianComparer)
+            .ThenBy(driver => driver.FirstName, SerbianComparer)
+            .ThenBy(driver => driver.Id);
+    }
+
+    private static bool MatchesSearch(Driver driver, string upperSearch, string? phoneSearch) =>
+        ListSearch.Contains(driver.FirstName, upperSearch)
+        || ListSearch.Contains(driver.LastName, upperSearch)
+        || (phoneSearch is { Length: > 0 }
+            && driver.PhoneNumber is { } phone
+            && ListSearch.Contains(WithoutPhoneSeparators(phone), phoneSearch))
+        || (driver.CurrentVehicle is { } vehicle && ListSearch.Contains(vehicle.RegistrationPlate, upperSearch));
+
+    // Spaces, slashes, and hyphens do not count in a phone number (docs/DESIGN.md, "Driver list"),
+    // so "064-1234" finds "064 123 4567". Every whitespace character counts as a space.
+    private static string WithoutPhoneSeparators(string value) =>
+        string.Concat(value.Where(character => !char.IsWhiteSpace(character) && character is not ('/' or '-')));
 
     public async Task<List<DriverDto>> GetAssignableDriversAsync(
         int? vehicleId,

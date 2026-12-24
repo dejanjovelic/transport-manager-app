@@ -1,15 +1,17 @@
 using System.Security.Claims;
 using TransportManager.Api.Services.Dtos.Drivers;
+using TransportManager.Api.Services.Models;
 
 namespace TransportManager.Api.Services.IServices;
 
 public interface IDriverService
 {
     /// <summary>
-    /// Reads one page (from 1) of the active drivers, sorted by last name, first name, and
-    /// identifier in the Serbian alphabet.
+    /// Reads one page (from 1) of the drivers matching the query's filters and search, in the
+    /// query's ascending sort in the Serbian alphabet, with last name, first name, and identifier
+    /// as tie-breakers.
     /// </summary>
-    Task<DriverListDto> GetDriversAsync(int page, CancellationToken cancellationToken = default);
+    Task<DriverListDto> GetDriversAsync(DriverListQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reads, without paging, the drivers the driver picker offers: every active driver without a vehicle

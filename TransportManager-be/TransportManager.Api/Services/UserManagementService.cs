@@ -46,7 +46,7 @@ public sealed class UserManagementService(
         var activeAccountCount = users.Count(user => user.IsActive);
         // An account without exactly one role has a null role, so no role filter matches it.
         var role = query.Role?.ToString();
-        var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim().ToUpper(SerbianCulture);
+        var search = ListSearch.Prepare(query.Search);
         var matching = users
             .Where(user => query.Status switch
             {
@@ -56,9 +56,9 @@ public sealed class UserManagementService(
             })
             .Where(user => role is null || user.Role == role)
             .Where(user => search is null
-                || ContainsSearch(user.Username, search)
-                || ContainsSearch(user.FirstName, search)
-                || ContainsSearch(user.LastName, search))
+                || ListSearch.Contains(user.Username, search)
+                || ListSearch.Contains(user.FirstName, search)
+                || ListSearch.Contains(user.LastName, search))
             .OrderBy(user => query.Sort switch
             {
                 UserSort.FirstName => user.FirstName,
@@ -1146,12 +1146,6 @@ public sealed class UserManagementService(
 
     private static InvalidOperationException IdentityFailure(string operation, IdentityResult result) =>
         new($"{operation} failed: {string.Join(", ", result.Errors.Select(error => error.Code))}");
-
-    // Serbian casing (š finds Š) with an exact character match, so diacritics still count (s does
-    // not find š). Culture collation is not used here: it treats dž, lj and nj as indivisible, so
-    // "Kol" would not find "Koljević".
-    private static bool ContainsSearch(string value, string upperSearch) =>
-        value.ToUpper(SerbianCulture).Contains(upperSearch, StringComparison.Ordinal);
 
     private async Task<UserDto?> ReadUserAsync(string id, CancellationToken cancellationToken)
     {

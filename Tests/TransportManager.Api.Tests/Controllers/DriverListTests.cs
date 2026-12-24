@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TransportManager.Api.Domain;
 using TransportManager.Api.Infrastructure;
@@ -248,6 +249,244 @@ public sealed class DriverListTests
         Assert.Equal(7, Assert.Single(Items(body)).GetProperty("version").GetInt32());
     }
 
+    [Fact]
+    public async Task Status_filter_lists_active_inactive_or_all_drivers_and_defaults_to_active()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedDriverAsync(factory, "Ana", "Aktivna");
+        await SeedDriverAsync(factory, "Nikola", "Neaktivni", isActive: false);
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var byDefault = await GetListAsync(client, string.Empty);
+        using var active = await GetListAsync(client, "?status=active");
+        using var inactive = await GetListAsync(client, "?status=inactive");
+        using var all = await GetListAsync(client, "?status=all");
+
+        Assert.Equal(["Aktivna"], LastNames(byDefault));
+        Assert.Equal(["Aktivna"], LastNames(active));
+        Assert.Equal(["Neaktivni"], LastNames(inactive));
+        Assert.False(Assert.Single(Items(inactive)).GetProperty("isActive").GetBoolean());
+        Assert.Equal(["Aktivna", "Neaktivni"], LastNames(all));
+    }
+
+    [Fact]
+    public async Task Assignment_filter_lists_drivers_with_or_without_a_vehicle_and_combines_with_the_status_filter()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedDriverAsync(factory, "Ana", "Avić", vehiclePlate: "BG 253-KL");
+        await SeedDriverAsync(factory, "Bora", "Bez");
+        await SeedDriverAsync(factory, "Ceca", "Cvetić", vehiclePlate: "NS 101-AB");
+        // A deactivated driver is taken off their vehicle, so an inactive driver never has one.
+        await SeedDriverAsync(factory, "Dejan", "Dimić", isActive: false);
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var all = await GetListAsync(client, "?assignment=all");
+        using var assigned = await GetListAsync(client, "?assignment=assigned");
+        using var unassigned = await GetListAsync(client, "?assignment=unassigned");
+        using var everyUnassigned = await GetListAsync(client, "?status=all&assignment=unassigned");
+        using var inactiveAssigned = await GetListAsync(client, "?status=inactive&assignment=assigned");
+        using var inactiveUnassigned = await GetListAsync(client, "?status=inactive&assignment=unassigned");
+
+        Assert.Equal(["Avić", "Bez", "Cvetić"], LastNames(all));
+        Assert.Equal(["Avić", "Cvetić"], LastNames(assigned));
+        Assert.Equal(["Bez"], LastNames(unassigned));
+        Assert.Equal(["Bez", "Dimić"], LastNames(everyUnassigned));
+        Assert.Empty(Items(inactiveAssigned));
+        Assert.Equal(["Dimić"], LastNames(inactiveUnassigned));
+    }
+
+    [Theory]
+    [InlineData("petrović", new[] { "Petrović" })]
+    [InlineData("  PETROVIĆ  ", new[] { "Petrović" })]
+    [InlineData("petrovic", new string[0])]
+    [InlineData("marko", new[] { "Petrović" })]
+    [InlineData("253", new[] { "Petrović" })]
+    [InlineData("bg 253-kl", new[] { "Petrović" })]
+    [InlineData("š", new[] { "Šarić" })]
+    [InlineData("Š", new[] { "Šarić" })]
+    [InlineData("s", new[] { "Stojanović-Radovanović" })]
+    [InlineData("ljubomir", new[] { "Šarić" })]
+    [InlineData("l", new[] { "Petrović", "Šarić" })]
+    [InlineData("0641234", new[] { "Petrović", "Šarić" })]
+    [InlineData("064-1234", new[] { "Petrović", "Šarić" })]
+    [InlineData("064 / 123 - 4", new[] { "Petrović", "Šarić" })]
+    [InlineData("4567", new[] { "Petrović", "Šarić" })]
+    [InlineData("011", new[] { "Stojanović-Radovanović" })]
+    [InlineData("11/22", new[] { "Stojanović-Radovanović" })]
+    [InlineData("0642", new string[0])]
+    [InlineData("neaktivni", new string[0])]
+    public async Task Search_matches_names_phone_without_separators_and_vehicle_plate_with_serbian_casing(
+        string search,
+        string[] expected)
+    {
+        await using var factory = await SeedSearchDriversAsync();
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var body = await GetListAsync(client, "?search=" + Uri.EscapeDataString(search));
+
+        Assert.Equal(expected, LastNames(body));
+    }
+
+    // Šarić has separators only in the phone number, Petrović also in the plate, and
+    // Stojanović-Radovanović in the last name, so a hyphen still finds those two through the plate
+    // and the name; "- /" occurs in no name or plate.
+    [Theory]
+    [InlineData("-", new[] { "Petrović", "Stojanović-Radovanović" })]
+    [InlineData("/", new string[0])]
+    [InlineData(" - / ", new string[0])]
+    public async Task Search_of_only_phone_separators_does_not_match_phone_numbers(string search, string[] expected)
+    {
+        await using var factory = await SeedSearchDriversAsync();
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var body = await GetListAsync(client, "?search=" + Uri.EscapeDataString(search));
+
+        Assert.Equal(expected, LastNames(body));
+    }
+
+    [Fact]
+    public async Task Found_phone_number_is_returned_as_entered()
+    {
+        await using var factory = await SeedSearchDriversAsync();
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var body = await GetListAsync(client, "?search=0641234");
+
+        Assert.Equal(
+            ["064 123 4567", "064/123-4567"],
+            Items(body).Select(item => item.GetProperty("phoneNumber").GetString()));
+    }
+
+    [Fact]
+    public async Task Blank_search_returns_the_unfiltered_view_and_search_combines_with_the_filters()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedDriverAsync(factory, "Marko", "Petrović", vehiclePlate: "BG 253-KL");
+        await SeedDriverAsync(factory, "Marko", "Marković");
+        await SeedDriverAsync(factory, "Marko", "Nikolić", isActive: false);
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var blank = await GetListAsync(client, "?search=%20%20");
+        using var activeMarko = await GetListAsync(client, "?search=marko");
+        using var everyMarko = await GetListAsync(client, "?search=marko&status=all");
+        using var assignedMarko = await GetListAsync(client, "?search=marko&assignment=assigned");
+
+        Assert.Equal(["Marković", "Petrović"], LastNames(blank));
+        Assert.Equal(["Marković", "Petrović"], LastNames(activeMarko));
+        Assert.Equal(["Marković", "Nikolić", "Petrović"], LastNames(everyMarko));
+        Assert.Equal(["Petrović"], LastNames(assignedMarko));
+    }
+
+    [Fact]
+    public async Task First_name_sort_follows_the_serbian_alphabet_and_breaks_ties_by_last_name()
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedDriverAsync(factory, "Ćamil", "Avić");
+        await SeedDriverAsync(factory, "Ljubomir", "Avić");
+        await SeedDriverAsync(factory, "Čedomir", "Avić");
+        await SeedDriverAsync(factory, "Luka", "Žarić");
+        await SeedDriverAsync(factory, "Luka", "Šarić");
+        await SeedDriverAsync(factory, "Luka", "Sarić");
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var body = await GetListAsync(client, "?sort=firstName");
+
+        Assert.Equal(
+            ["Čedomir Avić", "Ćamil Avić", "Luka Sarić", "Luka Šarić", "Luka Žarić", "Ljubomir Avić"],
+            FullNames(body));
+    }
+
+    [Fact]
+    public async Task Vehicle_plate_sort_follows_the_serbian_alphabet_and_puts_drivers_without_a_vehicle_last()
+    {
+        await using var factory = await CreateFactoryAsync();
+        // Seeded so that neither the identifier nor the last name gives the expected order.
+        await SeedDriverAsync(factory, "Ana", "Avić");
+        await SeedDriverAsync(factory, "Bora", "Bez", vehiclePlate: "ŠA 1-AA");
+        await SeedDriverAsync(factory, "Ceca", "Cvetić", vehiclePlate: "ZA 1-AA");
+        await SeedDriverAsync(factory, "Ana", "Aaković");
+        await SeedDriverAsync(factory, "Dejan", "Dimić", vehiclePlate: "SA 1-AA");
+        await SeedDriverAsync(factory, "Ema", "Erić", vehiclePlate: "LJ 1-AA");
+        await SeedDriverAsync(factory, "Filip", "Filić", vehiclePlate: "LZ 1-AA");
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var body = await GetListAsync(client, "?sort=vehiclePlate");
+
+        Assert.Equal(["Filić", "Erić", "Dimić", "Bez", "Cvetić", "Aaković", "Avić"], LastNames(body));
+        Assert.Equal(
+            ["LZ 1-AA", "LJ 1-AA", "SA 1-AA", "ŠA 1-AA", "ZA 1-AA", null, null],
+            Items(body).Select(item => item.GetProperty("currentVehicle") is { ValueKind: JsonValueKind.Object } vehicle
+                ? vehicle.GetProperty("plate").GetString()
+                : null));
+    }
+
+    [Theory]
+    [InlineData("status=1", "status")]
+    [InlineData("status=active,inactive", "status")]
+    [InlineData("status=aktivni", "status")]
+    [InlineData("status=active&status=all", "status")]
+    [InlineData("assignment=0", "assignment")]
+    [InlineData("assignment=sa_vozilom", "assignment")]
+    [InlineData("assignment=assigned,unassigned", "assignment")]
+    [InlineData("assignment=assigned&assignment=assigned", "assignment")]
+    [InlineData("sort=2", "sort")]
+    [InlineData("sort=last_name", "sort")]
+    [InlineData("sort=plate", "sort")]
+    [InlineData("sort=lastName,firstName", "sort")]
+    [InlineData("sort=lastName&sort=firstName", "sort")]
+    public async Task Unknown_numeric_combined_or_repeated_values_are_a_validation_problem_without_a_list(
+        string query,
+        string parameter)
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        var response = await client.GetAsync("/api/drivers?" + query);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        AssertNoStore(response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var body = await ReadJsonAsync(response);
+        Assert.False(body.RootElement.TryGetProperty("items", out _));
+        Assert.Equal([parameter], body.RootElement.GetProperty("errors").EnumerateObject().Select(property => property.Name));
+    }
+
+    [Theory]
+    [InlineData("?status=ALL", new[] { "Avić", "Bez", "Cvetić" })]
+    [InlineData("?status=Inactive", new[] { "Bez" })]
+    [InlineData("?assignment=ASSIGNED", new[] { "Cvetić" })]
+    [InlineData("?assignment=Unassigned", new[] { "Avić" })]
+    [InlineData("?sort=FIRSTNAME", new[] { "Cvetić", "Avić" })]
+    [InlineData("?sort=vehicleplate", new[] { "Cvetić", "Avić" })]
+    [InlineData("?sort=LastName", new[] { "Avić", "Cvetić" })]
+    [InlineData("?status=&assignment=&sort=&search=", new[] { "Avić", "Cvetić" })]
+    public async Task Listed_names_in_any_case_are_accepted_and_empty_values_count_as_absent(string query, string[] expected)
+    {
+        await using var factory = await CreateFactoryAsync();
+        await SeedDriverAsync(factory, "Zoran", "Avić");
+        await SeedDriverAsync(factory, "Bora", "Bez", isActive: false);
+        await SeedDriverAsync(factory, "Ana", "Cvetić", vehiclePlate: "BG 253-KL");
+        using var client = await SignInNewUserAsync(factory, UserRoles.Viewer);
+
+        using var body = await GetListAsync(client, query);
+
+        Assert.Equal(expected, LastNames(body));
+    }
+
+    /// <summary>
+    /// Two phone numbers that differ only in their separators, a driver whose only hyphen is in the
+    /// last name, and an inactive driver who would match several searches.
+    /// </summary>
+    private static async Task<AuthenticationWebApplicationFactory> SeedSearchDriversAsync()
+    {
+        var factory = await CreateFactoryAsync();
+        await SeedDriverAsync(factory, "Marko", "Petrović", phoneNumber: "064 123 4567", vehiclePlate: "BG 253-KL");
+        await SeedDriverAsync(factory, "Ljubomir", "Šarić", phoneNumber: "064/123-4567");
+        await SeedDriverAsync(factory, "Ana", "Stojanović-Radovanović", phoneNumber: "011 1122 33");
+        await SeedDriverAsync(factory, "Neaktivni", "Petrović", isActive: false, phoneNumber: "064 123 4567");
+        return factory;
+    }
+
     private static async Task<AuthenticationWebApplicationFactory> CreateFactoryAsync()
     {
         var factory = new AuthenticationWebApplicationFactory();
@@ -255,7 +494,7 @@ public sealed class DriverListTests
         return factory;
     }
 
-    // Written directly: this slice has no endpoint that creates or deactivates a driver.
+    // Written directly to the database, so a test can set any state without going through the API.
     private static async Task<Driver> SeedDriverAsync(
         AuthenticationWebApplicationFactory factory,
         string firstName,
@@ -263,7 +502,8 @@ public sealed class DriverListTests
         bool isActive = true,
         string? phoneNumber = null,
         string? note = null,
-        int version = 1)
+        int version = 1,
+        string? vehiclePlate = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -282,6 +522,19 @@ public sealed class DriverListTests
             driver.DeactivatedAtUtc = new DateTime(2026, 9, 30, 12, 0, 0, DateTimeKind.Utc);
             driver.DeactivatedByUserId = "admin-id";
             driver.DeactivatedByName = "Petar Jović";
+        }
+
+        if (vehiclePlate is not null)
+        {
+            driver.CurrentVehicle = new Vehicle
+            {
+                RegistrationPlate = vehiclePlate,
+                Make = "Marka",
+                Model = "Model",
+                StartingMileage = 1000,
+                Status = await dbContext.VehicleStatuses.SingleAsync(status => status.Code == VehicleStatusCodes.Available),
+                Version = 1
+            };
         }
 
         dbContext.Drivers.Add(driver);
@@ -356,6 +609,11 @@ public sealed class DriverListTests
 
     private static List<string> LastNames(JsonDocument body) =>
         Items(body).Select(item => item.GetProperty("lastName").GetString()!).ToList();
+
+    private static List<string> FullNames(JsonDocument body) =>
+        Items(body)
+            .Select(item => $"{item.GetProperty("firstName").GetString()} {item.GetProperty("lastName").GetString()}")
+            .ToList();
 
     private static List<int> Ids(JsonDocument body) =>
         Items(body).Select(item => item.GetProperty("id").GetInt32()).ToList();
