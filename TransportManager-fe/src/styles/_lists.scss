@@ -166,6 +166,11 @@
   padding: 14px 16px;
   border-bottom: 1px solid $c-border;
 
+  // The closed filter box: `display: flex` above would otherwise override the `hidden` attribute.
+  &[hidden] {
+    display: none;
+  }
+
   &__field {
     flex: 0 1 12rem;
     min-width: 0;
@@ -215,6 +220,40 @@
     font-weight: 600;
     letter-spacing: 0.05em;
     text-transform: uppercase;
+  }
+}
+
+// The title and the line of the narrow-screen filter box, above the filter bar it opens
+// (docs/DESIGN.md, "Narrow-screen filter box"). Its colours are in the narrow part at the end.
+.filter-box {
+  padding: 8px 4px 12px;
+
+  &__summary {
+    margin: 4px 8px 0;
+    font-size: 13px;
+    line-height: 1.5;
+    // Also one long word in the search text wraps, so the line is never cut off.
+    overflow-wrap: anywhere;
+  }
+}
+
+// Two classes, so it outranks the shared `button.ghost` colours.
+.filter-box .filter-box__title {
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 0;
+  padding: 0 8px;
+  font-weight: 600;
+
+  &[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+}
+
+// Touch screens: at least 44 px tall, as the card buttons.
+@media (any-pointer: coarse) {
+  .filter-box .filter-box__title {
+    min-height: 44px;
   }
 }
 
@@ -723,6 +762,87 @@
   .pager {
     justify-content: center;
     text-align: center;
+  }
+
+  // The filter box is pale blue, so it is told apart from the list below it (docs/DESIGN.md,
+  // "Narrow-screen filter box"). The title part and the opened form look like one box: only the
+  // last of them has the bottom border.
+  .filter-box,
+  .filter-bar {
+    border-bottom: 1px solid $c-primary-border;
+    background: $c-primary-soft;
+  }
+
+  .filter-box {
+    // Inside the panel's 1 px border, so the background does not cover its rounded corners.
+    border-radius: ($radius-lg - 1px) ($radius-lg - 1px) 0 0;
+
+    &--open {
+      border-bottom: 0;
+    }
+
+    &__summary {
+      color: $c-text-2;
+    }
+  }
+
+  .filter-bar__label {
+    color: $c-text-2;
+  }
+
+  .filter-bar .status-switch {
+    // 1 px less than on a wide screen, for the border, so the height stays the same.
+    padding: 2px;
+    border: 1px solid $c-primary-border;
+    background: $c-surface;
+  }
+
+  // The normal colours below also outrank the shared grey hover. A touch screen can keep the hover
+  // state after a tap, so there these controls never change colour.
+  .filter-box .filter-box__title {
+    color: $c-primary-hover;
+    background: transparent;
+  }
+
+  .filter-bar .status-switch__option {
+    color: $c-text-2;
+    background: transparent;
+
+    &[aria-pressed="true"] {
+      color: $c-surface;
+      background: $c-primary;
+      box-shadow: none;
+    }
+  }
+
+  .filter-bar .search-field > button {
+    background: $c-surface;
+  }
+
+  @media (hover: hover) {
+    .filter-box .filter-box__title:hover,
+    .filter-bar .status-switch__option:hover:not([aria-pressed="true"]),
+    .filter-bar .search-field > button:hover {
+      background: $c-primary-border;
+    }
+  }
+
+  // The shared pale focus halo is too weak on the blue background. The checkbox gets the ring of
+  // the buttons, because its own border cannot change colour.
+  .filter-bar input:focus,
+  .filter-bar select:focus {
+    box-shadow: 0 0 0 2px $c-primary;
+  }
+
+  .filter-bar .filter-bar__checkbox-label input {
+    &:focus {
+      box-shadow: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $c-primary;
+      outline-offset: 2px;
+    }
   }
 }
 

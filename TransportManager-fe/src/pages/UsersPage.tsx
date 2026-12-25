@@ -10,6 +10,7 @@ import { DeactivateUserDialog } from "../components/DeactivateUserDialog";
 import { EditUserProfileDialog } from "../components/EditUserProfileDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue } from "../components/ExpiryDate";
+import { FilterBox, type FilterSummaryPart } from "../components/FilterBox";
 import { ListPager } from "../components/ListPager";
 import { MoreActionsMenu } from "../components/MoreActionsMenu";
 import { ReactivateUserDialog } from "../components/ReactivateUserDialog";
@@ -31,6 +32,7 @@ import {
 import { isConnectivityFailure, isForbidden, isUnauthorized } from "../api/requestFailure";
 import { useAuth } from "../context/AuthContextDefinition";
 import { initials } from "../utils/initials";
+import { defaultStatusSwitchLabels } from "../utils/statusSwitchLabels";
 import { useHeldHeight } from "../utils/useHeldHeight";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 import { roleLabels } from "../utils/roleLabels";
@@ -76,12 +78,15 @@ function UserFilters({ filters, onChange }: { filters: Filters; onChange: (filte
     onChange({ ...filters, ...change, search: getValues("search").trim() });
   }
 
+  const summary: FilterSummaryPart[] = [
+    { text: defaultStatusSwitchLabels[filters.status], counted: filters.status !== defaultFilters.status },
+  ];
+  if (filters.role !== "") {
+    summary.push({ text: roleLabels[filters.role], counted: true });
+  }
+
   return (
-    <form
-      className="filter-bar"
-      role="search"
-      onSubmit={handleSubmit(() => apply({}))}
-    >
+    <FilterBox summary={summary} appliedSearch={filters.search} onSubmit={handleSubmit(() => apply({}))}>
       <div className="filter-bar__field filter-bar__status">
         <span className="filter-bar__label" id="user-status-label">Status</span>
         <StatusSwitch
@@ -120,7 +125,7 @@ function UserFilters({ filters, onChange }: { filters: Filters; onChange: (filte
         placeholder="Korisničko ime, ime ili prezime"
         registration={register("search")}
       />
-    </form>
+    </FilterBox>
   );
 }
 

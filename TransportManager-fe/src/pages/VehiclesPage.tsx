@@ -10,6 +10,7 @@ import { DeactivateVehicleDialog } from "../components/DeactivateVehicleDialog";
 import { EditVehicleDialog } from "../components/EditVehicleDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue, ExpiryDate } from "../components/ExpiryDate";
+import { FilterBox, type FilterSummaryPart } from "../components/FilterBox";
 import { ListPager } from "../components/ListPager";
 import { MoreActionsMenu, type MoreActionsMenuItem } from "../components/MoreActionsMenu";
 import { ReactivateVehicleDialog } from "../components/ReactivateVehicleDialog";
@@ -17,7 +18,7 @@ import { RecordStateLabel } from "../components/RecordStateLabel";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import { SearchField } from "../components/SearchField";
 import { StatusPill } from "../components/StatusPill";
-import { StatusSwitch, type StatusSwitchLabels } from "../components/StatusSwitch";
+import { StatusSwitch } from "../components/StatusSwitch";
 import {
   getVehicles,
   vehicleQueryKeys,
@@ -34,6 +35,7 @@ import {
   vehicleStatusDisplay,
   vehicleStatusLabels,
 } from "../utils/vehicleDisplay";
+import type { StatusSwitchLabels } from "../utils/statusSwitchLabels";
 import { useHeldHeight } from "../utils/useHeldHeight";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 import { useAuth } from "../context/AuthContextDefinition";
@@ -41,6 +43,8 @@ import { useAuth } from "../context/AuthContextDefinition";
 const vehicleStateLabels = { active: "Aktivno", inactive: "Neaktivno" };
 
 const statusSwitchLabels: StatusSwitchLabels = { active: "Aktivna", inactive: "Neaktivna", all: "Sva" };
+
+const warningsOnlyLabel = "Samo sa upozorenjem";
 
 const sortOptions: { value: VehicleSort; label: string }[] = [
   { value: "plate", label: "Registarska oznaka" },
@@ -89,8 +93,18 @@ function VehicleFilters({ filters, onChange }: { filters: Filters; onChange: (fi
     onChange({ ...filters, ...change, search: getValues("search").trim() });
   }
 
+  const summary: FilterSummaryPart[] = [
+    { text: statusSwitchLabels[filters.status], counted: filters.status !== defaultFilters.status },
+  ];
+  if (filters.operationalStatus !== "") {
+    summary.push({ text: vehicleStatusLabels[filters.operationalStatus], counted: true });
+  }
+  if (filters.warningsOnly) {
+    summary.push({ text: warningsOnlyLabel, counted: true });
+  }
+
   return (
-    <form className="filter-bar" role="search" onSubmit={handleSubmit(() => apply({}))}>
+    <FilterBox summary={summary} appliedSearch={filters.search} onSubmit={handleSubmit(() => apply({}))}>
       <div className="filter-bar__field filter-bar__status">
         <span className="filter-bar__label" id="vehicle-status-label">Status</span>
         <StatusSwitch
@@ -120,7 +134,7 @@ function VehicleFilters({ filters, onChange }: { filters: Filters; onChange: (fi
             checked={filters.warningsOnly}
             onChange={(event) => apply({ warningsOnly: event.target.checked })}
           />
-          Samo sa upozorenjem
+          {warningsOnlyLabel}
         </label>
       </div>
       <div className="filter-bar__field">
@@ -132,7 +146,7 @@ function VehicleFilters({ filters, onChange }: { filters: Filters; onChange: (fi
         </select>
       </div>
       <SearchField id="vehicle-search" placeholder="Oznaka, marka, model ili vozač" registration={register("search")} />
-    </form>
+    </FilterBox>
   );
 }
 

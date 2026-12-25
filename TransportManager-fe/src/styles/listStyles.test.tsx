@@ -3,8 +3,12 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CardList } from "../components/CardList";
+import { FilterBox } from "../components/FilterBox";
 import { MoreActionsMenu } from "../components/MoreActionsMenu";
 import { RuleBlockedButton } from "../components/RuleBlockedButton";
+import { SearchField } from "../components/SearchField";
+import { StatusSwitch } from "../components/StatusSwitch";
+import { setScreen } from "../test/screenWidth";
 import mainCss from "./main.scss?inline";
 
 // jsdom applies no styles, so the list styles are checked on the compiled CSS.
@@ -67,12 +71,42 @@ function contrast(foreground: string, background: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+type Device = {
+  /** Printing uses the base rules only, as a wide screen does. */
+  layout?: "narrow" | "wide";
+  /** Whether the main pointer really hovers (`hover: hover`). */
+  canHover?: boolean;
+  /** Whether the element is in the hover state, which a touch screen can keep after a tap. */
+  hovered?: boolean;
+};
+
+/** The selector without its `:where()` parts, which add no weight. They can contain brackets. */
+function withoutWhere(selector: string): string {
+  const start = selector.indexOf(":where(");
+  if (start === -1) {
+    return selector;
+  }
+  let depth = 0;
+  let end = start + ":where".length;
+  do {
+    depth += selector[end] === "(" ? 1 : selector[end] === ")" ? -1 : 0;
+    end += 1;
+  } while (depth > 0 && end < selector.length);
+  return withoutWhere(selector.slice(0, start) + selector.slice(end));
+}
+
 /**
- * The value of `property` that the cascade gives `element` on a narrow screen, with or without a
- * touch screen: among the base, narrow, and (for touch) `any-pointer: coarse` rules whose selector
- * matches, the most specific wins, and the later one on a tie.
+ * The value of `property` that the cascade gives `element`, on a narrow screen unless `device`
+ * says otherwise, with or without a touch screen: among the base rules and the rules of the
+ * matching media queries whose selector matches, the most specific wins, and the later one on a
+ * tie.
  */
-function cascaded(element: Element, property: string, touch: boolean): string {
+function cascaded(
+  element: Element,
+  property: string,
+  touch: boolean,
+  { layout = "narrow", canHover = false, hovered = false }: Device = {},
+): string {
   const sheet = Array.from(document.styleSheets).at(-1)!;
   const applies = (rule: CSSRule): CSSStyleRule[] => {
     if (rule instanceof CSSStyleRule) {
@@ -80,14 +114,16 @@ function cascaded(element: Element, property: string, touch: boolean): string {
     }
     if (rule instanceof CSSMediaRule) {
       const condition = rule.conditionText;
-      if (condition.includes("max-width: 860px") || (touch && condition.includes("any-pointer: coarse"))) {
+      const narrowApplies = layout === "narrow" && condition.includes("max-width: 860px")
+        && (canHover || !condition.includes("hover: hover"));
+      if (narrowApplies || (touch && condition.includes("any-pointer: coarse"))) {
         return styleRules(rule.cssRules);
       }
     }
     return [];
   };
   const specificity = (selector: string): number => {
-    const plain = selector.replace(/:where\([^)]*\)/g, "");
+    const plain = withoutWhere(selector);
     const ids = (plain.match(/#[\w-]+/g) ?? []).length;
     // `:not()` itself adds nothing; the selector inside it counts.
   const classes = (plain.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)(?!not\()[\w-]+/g) ?? []).length;
@@ -96,7 +132,10 @@ function cascaded(element: Element, property: string, touch: boolean): string {
   };
   const matches = (selector: string) => {
     try {
-      return element.matches(selector);
+      // jsdom never hovers, so the hover state is replaced by a condition that is always true.
+      // Nor does it report keyboard focus on a button, so every focus counts as keyboard focus.
+      const focusable = selector.replaceAll(":focus-visible", ":focus");
+      return element.matches(hovered ? focusable.replaceAll(":hover", ":not(.never)") : focusable);
     } catch {
       return false;
     }
@@ -323,6 +362,185 @@ describe("list styles", () => {
       expect(cascaded(element, "margin-top", false), element.textContent ?? "").toBe("3px");
       expect(cascaded(element, "margin-bottom", false), element.textContent ?? "").toBe("3px");
     }
+  });
+
+  describe("the narrow-screen filter box", () => {
+    function renderBox() {
+      setScreen("narrow");
+      render(
+        <FilterBox summary={[{ text: "Aktivni", counted: false }]} appliedSearch="petr" onSubmit={() => undefined}>
+          <button type="submit">Pretraži</button>
+        </FilterBox>,
+      );
+      return { title: screen.getByRole("button", { name: "Filteri (1)" }), form: document.querySelector("form")! };
+    }
+
+    it("really hides the closed form, although the filter bar sets its own display", async () => {
+      const { title, form } = renderBox();
+      expect(form).toHaveClass("filter-bar");
+      expect(cascaded(form, "display", false)).toBe("none");
+      expect(getComputedStyle(form).display).toBe("none");
+
+      await userEvent.click(title);
+      expect(cascaded(form, "display", false)).toBe("flex");
+    });
+
+    it("wraps a long line, also inside one long word, and never cuts it off", () => {
+      renderBox();
+      const line = document.querySelector(".filter-box__summary")!;
+      expect(cascaded(line, "overflow-wrap", false)).toBe("anywhere");
+      for (const element of [line, line.parentElement!]) {
+        for (const property of ["white-space", "overflow", "text-overflow", "max-height", "height"]) {
+          expect(cascaded(element, property, false), property).toBe("");
+        }
+      }
+    });
+
+    it("makes the title at least 44 px tall on touch screens and 34 px with a mouse only", () => {
+      const { title } = renderBox();
+      expect(minHeight(title, true)).toBe("44px");
+      expect(minHeight(title, false)).toBe("");
+      expect(cascaded(title, "height", false)).toBe("34px");
+    });
+
+    describe("colours", () => {
+      const white = "#ffffff";
+      const primary = "#2563eb";
+      const primaryHover = "#1d4ed8";
+      const primarySoft = "#eff6ff";
+      const primaryBorder = "#bfdbfe";
+      const text2 = "#334155";
+
+      /** A colour in one form, because jsdom may give it as `rgb()`. */
+      const hex = (colour: string) =>
+        `#${channels(colour.replace(/^(#fff|white)$/i, white)).map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+
+      function renderFilters() {
+        setScreen("narrow");
+        render(
+          <FilterBox summary={[{ text: "Aktivni", counted: false }]} appliedSearch="" onSubmit={() => undefined}>
+            <span className="filter-bar__label" id="status-label">Status</span>
+            <StatusSwitch value="active" labelId="status-label" onChange={() => undefined} />
+            <select aria-label="Vozilo" />
+            <label className="filter-bar__checkbox-label"><input type="checkbox" />Samo sa upozorenjem</label>
+            <SearchField id="search" placeholder="" registration={{ name: "search", onChange: async () => undefined, onBlur: async () => undefined, ref: () => undefined }} />
+          </FilterBox>,
+        );
+        const find = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+        return {
+          title: find(".filter-box__title"),
+          box: find(".filter-box"),
+          line: find(".filter-box__summary"),
+          form: find("form"),
+          label: find(".filter-bar__label"),
+          statusSwitch: find(".status-switch"),
+          selected: find('.status-switch__option[aria-pressed="true"]'),
+          unselected: find('.status-switch__option[aria-pressed="false"]'),
+          select: find("select"),
+          checkbox: find('input[type="checkbox"]'),
+          search: find("#search"),
+          submit: find('button[type="submit"]'),
+        };
+      }
+
+      it("gives the closed and the open box one pale blue background, with the border only at its bottom", async () => {
+        const { title, box, form } = renderFilters();
+        const bottomBorder = (element: Element) => cascaded(element, "border-bottom-width", false);
+        const borderColour = (element: Element) => hex(cascaded(element, "border-bottom-color", false));
+        expect(hex(cascaded(box, "background", false))).toBe(primarySoft);
+        expect(bottomBorder(box)).toBe("1px");
+        expect(borderColour(box)).toBe(primaryBorder);
+
+        await userEvent.click(title);
+        for (const part of [box, form]) {
+          expect(hex(cascaded(part, "background", false))).toBe(primarySoft);
+        }
+        expect(parseFloat(bottomBorder(box))).toBe(0);
+        expect(bottomBorder(form)).toBe("1px");
+        expect(borderColour(form)).toBe(primaryBorder);
+      });
+
+      it("uses the decided text and control colours, with at least 4.5:1 contrast", () => {
+        const { title, line, label, statusSwitch, selected, unselected, select, search } = renderFilters();
+        const texts: [Element, string, string][] = [
+          [title, primaryHover, primarySoft],
+          [line, text2, primarySoft],
+          [label, text2, primarySoft],
+          [unselected, text2, white],
+          [selected, white, primary],
+        ];
+        for (const [element, colour, background] of texts) {
+          expect(hex(cascaded(element, "color", false)), element.className).toBe(colour);
+          expect(contrast(colour, background), element.className).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(hex(cascaded(selected, "background", false))).toBe(primary);
+        for (const control of [statusSwitch, select, search]) {
+          expect(hex(cascaded(control, "background", false)), control.className).toBe(white);
+        }
+        expect(hex(cascaded(statusSwitch, "border-top-color", false))).toBe(primaryBorder);
+      });
+
+      it("shows the blue hover only where the device really has hover, and no hover colour after a tap", () => {
+        const { title, unselected, selected, submit } = renderFilters();
+        for (const element of [title, unselected, submit]) {
+          const name = element.textContent ?? "";
+          for (const property of ["background", "color"]) {
+            const normal = cascaded(element, property, true);
+            expect(normal, name).not.toBe("");
+            expect(cascaded(element, property, true, { hovered: true }), `${name} ${property}`).toBe(normal);
+          }
+          const hover = { canHover: true, hovered: true };
+          expect(hex(cascaded(element, "background", false, hover)), name).toBe(primaryBorder);
+          expect(contrast(hex(cascaded(element, "color", false, hover)), primaryBorder), name).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(hex(cascaded(selected, "background", false, { canHover: true, hovered: true }))).toBe(primary);
+      });
+
+      it("shows a solid blue focus ring on the fields, the checkbox, and the title", () => {
+        const { title, select, search, checkbox } = renderFilters();
+        for (const field of [select, search]) {
+          // The form is closed, but jsdom still lets a script focus its fields.
+          field.focus();
+          expect(cascaded(field, "box-shadow", false), field.id).toMatch(/^0 0 0 2px (#2563eb|rgb\(37, 99, 235\))$/);
+        }
+        for (const element of [title, checkbox]) {
+          element.focus();
+          expect(cascaded(element, "outline", false), element.className).toMatch(/2px solid (#2563eb|rgb\(37, 99, 235\))/);
+          expect(cascaded(element, "outline-offset", false), element.className).toBe("2px");
+        }
+        expect(contrast(primary, primarySoft)).toBeGreaterThanOrEqual(3);
+      });
+
+      it("keeps the current colours of the filter bar on a wide screen and in print", () => {
+        const { form, label, statusSwitch, selected, unselected, submit, search } = renderFilters();
+        const wide = (element: Element, property: string, hovered = false) =>
+          cascaded(element, property, false, { layout: "wide", canHover: true, hovered });
+        expect(wide(form, "background")).toBe("");
+        expect(hex(wide(form, "border-bottom-color"))).toBe("#e2e8f0");
+        expect(hex(wide(label, "color"))).toBe("#64748b");
+        expect(hex(wide(statusSwitch, "background"))).toBe("#f1f5f9");
+        expect(wide(statusSwitch, "padding")).toBe("3px");
+        expect(wide(statusSwitch, "border")).toBe("");
+        expect(hex(wide(unselected, "color"))).toBe("#64748b");
+        expect(hex(wide(unselected, "color", true))).toBe("#0f172a");
+        expect(wide(unselected, "background", true)).toBe("transparent");
+        expect(hex(wide(selected, "color"))).toBe("#0f172a");
+        expect(hex(wide(selected, "background"))).toBe(white);
+        expect(hex(wide(submit, "background", true))).toBe("#f1f5f9");
+        search.focus();
+        expect(wide(search, "box-shadow")).toMatch(/0 0 0 3px/);
+
+        // Every new colour is under a `screen` query, so printing, also from a narrow window, has none.
+        const media = Array.from(Array.from(document.styleSheets).at(-1)!.cssRules)
+          .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule)
+          .filter((rule) => styleRules(rule.cssRules).some((inner) =>
+            inner.selectorText.includes(".filter-b") && inner.style.getPropertyValue("background") !== ""));
+        expect(media.length).toBeGreaterThan(0);
+        for (const rule of media) {
+          expect(rule.conditionText).toMatch(/^screen and \(max-width: 860px\)/);
+        }
+      });
+    });
   });
 
   describe("card actions on touch screens and with a mouse", () => {

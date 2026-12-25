@@ -1,10 +1,8 @@
-/** The `active` / `inactive` / `all` status filter shared by the lists. */
-export type StatusFilterValue = "active" | "inactive" | "all";
-
-/** The button texts of each value; the default is the masculine form of the user and driver lists. */
-export type StatusSwitchLabels = Record<StatusFilterValue, string>;
-
-const defaultLabels: StatusSwitchLabels = { active: "Aktivni", inactive: "Neaktivni", all: "Svi" };
+import {
+  defaultStatusSwitchLabels,
+  type StatusFilterValue,
+  type StatusSwitchLabels,
+} from "../utils/statusSwitchLabels";
 
 const statusValues: StatusFilterValue[] = ["active", "inactive", "all"];
 
@@ -16,7 +14,7 @@ const statusValues: StatusFilterValue[] = ["active", "inactive", "all"];
 export function StatusSwitch({
   value,
   labelId,
-  labels = defaultLabels,
+  labels = defaultStatusSwitchLabels,
   onChange,
 }: {
   value: StatusFilterValue;

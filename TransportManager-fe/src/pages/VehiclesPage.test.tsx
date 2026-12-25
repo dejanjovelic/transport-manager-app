@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { Vehicle, VehicleList } from "../api/vehicles";
+import { filterBoxLine, filterBoxTitle, openFilterBox } from "../test/filterBox";
 import { renderApp } from "../test/renderApp";
 import { setScreen, type ScreenLayout } from "../test/screenWidth";
 import { defaultLifetime } from "../test/sessionFixtures";
@@ -592,6 +593,9 @@ describe("vehicle list filters", () => {
       };
 
       expect(await screen.findByText("BG 1-AA")).toBeInTheDocument();
+      if (layout === "narrow") {
+        await openFilterBox(user);
+      }
       await nextPage();
 
       await user.click(statusButton("Sva"));
@@ -775,5 +779,153 @@ describe("vehicle list filters", () => {
     await tap(state);
     expect(screen.getByRole("tooltip")).toHaveTextContent(deactivationTooltip);
     expect(requests.at(-1)).toEqual({ page: 1, status: "inactive", sort: "plate" });
+  });
+});
+
+describe("vehicle list filter box on a narrow screen", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    // Ends any printing a failed print test left open, while the page is still mounted.
+    act(() => {
+      window.dispatchEvent(new Event("afterprint"));
+    });
+    api.defaults.adapter = originalAdapter;
+    vi.restoreAllMocks();
+  });
+
+  /** Starts the list with every read recorded and waits for its first answer. */
+  async function startRecording(layout: ScreenLayout = "narrow") {
+    setScreen(layout);
+    const requests: Record<string, unknown>[] = [];
+    start("/vozila", {
+      vehicles: (config) => {
+        requests.push({ ...(config.params as Record<string, unknown>) });
+        return { status: 200, data: list([vehicle({ id: 1, plate: "BG 1-AA" })]) };
+      },
+    });
+    await waitFor(() => expect(document.querySelector("table, .card-list")).toBeInTheDocument());
+    return { requests, user: userEvent.setup() };
+  }
+
+  function expectBox(title: string, line: string) {
+    expect(filterBoxTitle()).toHaveTextContent(title);
+    expect(filterBoxTitle().textContent).toBe(title);
+    expect(filterBoxLine().textContent).toBe(line);
+  }
+
+  it("starts closed, with the title and the status, and no filter control within reach", async () => {
+    await startRecording();
+
+    expectBox("Filteri", "Aktivna");
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "false");
+    expect(filterBoxLine()).toBeVisible();
+    expect(screen.queryByRole("search")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Status" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Pretraga")).not.toBeVisible();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("shows the changed filters in the title and the line, stays open, and ignores the sort", async () => {
+    const { requests, user } = await startRecording();
+    await openFilterBox(user);
+
+    await user.click(statusButton("Sva"));
+    expectBox("Filteri (1)", "Sva");
+    await user.click(screen.getByRole("checkbox", { name: "Samo sa upozorenjem" }));
+    expectBox("Filteri (2)", "Sva · Samo sa upozorenjem");
+    await user.selectOptions(screen.getByLabelText("Operativni status"), "Na servisu");
+    expectBox("Filteri (3)", "Sva · Na servisu · Samo sa upozorenjem");
+    await user.selectOptions(screen.getByLabelText("Operativni status"), "Svi statusi");
+    expectBox("Filteri (2)", "Sva · Samo sa upozorenjem");
+
+    const before = [filterBoxTitle().textContent!, filterBoxLine().textContent!] as const;
+    await user.selectOptions(screen.getByLabelText("Sortiranje"), "Marka i model");
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ sort: "makeModel" }));
+    expectBox(...before);
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("search")).toBeVisible();
+  });
+
+  it("shows only an applied search, trimmed, whichever way it is applied", async () => {
+    const { requests, user } = await startRecording();
+    await openFilterBox(user);
+    const search = screen.getByLabelText("Pretraga");
+
+    await user.type(search, " petr ");
+    expectBox("Filteri", "Aktivna");
+    await user.click(screen.getByRole("button", { name: "Pretraži" }));
+    expectBox("Filteri (1)", "Aktivna · „petr“");
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "true");
+
+    // Until the emptied search is applied, the list is still limited by the old one.
+    await user.clear(search);
+    expectBox("Filteri (1)", "Aktivna · „petr“");
+    await user.type(search, "{Enter}");
+    expectBox("Filteri", "Aktivna");
+
+    await user.type(search, "ana{Enter}");
+    expectBox("Filteri (1)", "Aktivna · „ana“");
+
+    await user.clear(search);
+    await user.type(search, "iva");
+    await user.selectOptions(screen.getByLabelText("Sortiranje"), "Marka i model");
+    expectBox("Filteri (1)", "Aktivna · „iva“");
+
+    await user.clear(search);
+    await user.type(search, "eva");
+    await user.selectOptions(screen.getByLabelText("Operativni status"), "Na servisu");
+    expectBox("Filteri (2)", "Aktivna · Na servisu · „eva“");
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ search: "eva" }));
+  });
+
+  it("sends no request and keeps the filters and the typed text when it closes or the width crosses the breakpoint", async () => {
+    const { requests, user } = await startRecording();
+    await openFilterBox(user);
+    await user.selectOptions(screen.getByLabelText("Operativni status"), "Na servisu");
+    await waitFor(() => expect(requests).toHaveLength(2));
+    await user.type(screen.getByLabelText("Pretraga"), "petr");
+    const expectKept = () => {
+      expect(screen.getByLabelText("Operativni status")).toHaveDisplayValue("Na servisu");
+      expect(screen.getByLabelText("Pretraga")).toHaveValue("petr");
+      expect(requests).toHaveLength(2);
+    };
+
+    await user.click(filterBoxTitle());
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "false");
+    expectBox("Filteri (1)", "Aktivna · Na servisu");
+    expectKept();
+
+    setScreen("wide");
+    expect(document.querySelector(".filter-box")).toBeNull();
+    expect(screen.getByRole("search")).toBeVisible();
+    expectKept();
+
+    setScreen("narrow");
+    expect(screen.queryByRole("search")).not.toBeInTheDocument();
+    expectKept();
+    await openFilterBox(user);
+    expect(screen.getByRole("search")).toBeVisible();
+    expectKept();
+
+    // The kept text is still only typed; the next search applies it.
+    await user.click(screen.getByRole("button", { name: "Pretraži" }));
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests.at(-1)).toMatchObject({ search: "petr" });
+  });
+
+  it("does not exist on a wide screen or in print, where the filters are always visible", async () => {
+    await startRecording("wide");
+    expect(document.querySelector(".filter-box")).toBeNull();
+    expect(screen.getByRole("search")).toBeVisible();
+
+    setScreen("narrow");
+    expect(filterBoxTitle()).toBeVisible();
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(document.querySelector(".filter-box")).toBeNull();
+    expect(screen.getByRole("search")).toBeVisible();
+    expect(screen.getByRole("table")).toBeInTheDocument();
   });
 });

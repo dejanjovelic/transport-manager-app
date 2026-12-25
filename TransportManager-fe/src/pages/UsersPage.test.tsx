@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import type { UserList, UserListItem } from "../api/users";
 import { loginNotices } from "../routes/loginNotices";
+import { filterBoxLine, filterBoxTitle, openFilterBox } from "../test/filterBox";
 import { renderApp } from "../test/renderApp";
 import { chooseRowMenuItem, findUserCard, findUserRow, getUserCard, getUserRow, openRowMenuItem } from "../test/userRows";
 import { setScreen, type ScreenLayout } from "../test/screenWidth";
@@ -525,6 +526,9 @@ describe("user list page", () => {
     const last = () => requests.at(-1);
 
     expect(await screen.findByText("korisnik-1")).toBeInTheDocument();
+    if (layout === "narrow") {
+      await openFilterBox(user);
+    }
     await user.click(screen.getByRole("button", { name: "Sledeća" }));
     await waitFor(() => expect(last()).toEqual({ page: 2, status: "active", sort: "lastName" }));
 
@@ -1612,6 +1616,7 @@ describe("user list on a narrow screen", () => {
     expect(screen.getAllByRole("listitem").filter((item) => item.classList.contains("record-card"))).toHaveLength(3);
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryAllByRole("row")).toHaveLength(0);
+    await openFilterBox();
     // The active-accounts card, the filter bar, and the pager stay around the cards.
     expect(activeAccountsCard()).toBeInTheDocument();
     expect(screen.getByRole("search")).toBeInTheDocument();
@@ -1873,5 +1878,155 @@ describe("user list on a narrow screen", () => {
       expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
       expect(document.activeElement).toBe(focused);
     });
+  });
+});
+
+describe("user list filter box on a narrow screen", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    // Ends any printing a failed print test left open, while the page is still mounted.
+    act(() => {
+      window.dispatchEvent(new Event("afterprint"));
+    });
+    api.defaults.adapter = originalAdapter;
+    vi.restoreAllMocks();
+  });
+
+  /** Starts the list with every read recorded and waits for its first answer. */
+  async function startRecording(layout: ScreenLayout = "narrow") {
+    setScreen(layout);
+    const requests: Record<string, unknown>[] = [];
+    start("/korisnici", {
+      users: (config) => {
+        requests.push({ ...(config.params as Record<string, unknown>) });
+        return { status: 200, data: list([row({ username: "marko" })]) };
+      },
+    });
+    await waitFor(() => expect(document.querySelector("table, .card-list")).toBeInTheDocument());
+    return { requests, user: userEvent.setup() };
+  }
+
+  function expectBox(title: string, line: string) {
+    expect(filterBoxTitle()).toHaveTextContent(title);
+    expect(filterBoxTitle().textContent).toBe(title);
+    expect(filterBoxLine().textContent).toBe(line);
+  }
+
+  it("starts closed, with the title and the status, and no filter control within reach", async () => {
+    await startRecording();
+
+    expectBox("Filteri", "Aktivni");
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "false");
+    expect(filterBoxLine()).toBeVisible();
+    expect(screen.queryByRole("search")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Status" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Pretraga")).not.toBeVisible();
+    // The active-accounts card stays outside the box, above the panel.
+    expect(activeAccountsCard()).toBeVisible();
+    expect(activeAccountsCard()!.closest(".list-panel")).toBeNull();
+  });
+
+  it("shows the changed filters in the title and the line, stays open, and ignores the sort", async () => {
+    const { requests, user } = await startRecording();
+    await openFilterBox(user);
+
+    await user.click(statusButton("Svi"));
+    expectBox("Filteri (1)", "Svi");
+    await user.selectOptions(screen.getByLabelText("Uloga"), "Operater");
+    expectBox("Filteri (2)", "Svi · Operater");
+    await user.selectOptions(screen.getByLabelText("Uloga"), "Sve uloge");
+    expectBox("Filteri (1)", "Svi");
+    await user.click(statusButton("Aktivni"));
+    expectBox("Filteri", "Aktivni");
+
+    const before = [filterBoxTitle().textContent!, filterBoxLine().textContent!] as const;
+    await user.selectOptions(screen.getByLabelText("Sortiranje"), "Ime");
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ sort: "firstName" }));
+    expectBox(...before);
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("search")).toBeVisible();
+  });
+
+  it("shows only an applied search, trimmed, whichever way it is applied", async () => {
+    const { requests, user } = await startRecording();
+    await openFilterBox(user);
+    const search = screen.getByLabelText("Pretraga");
+
+    await user.type(search, " petr ");
+    expectBox("Filteri", "Aktivni");
+    await user.click(screen.getByRole("button", { name: "Pretraži" }));
+    expectBox("Filteri (1)", "Aktivni · „petr“");
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "true");
+
+    // Until the emptied search is applied, the list is still limited by the old one.
+    await user.clear(search);
+    expectBox("Filteri (1)", "Aktivni · „petr“");
+    await user.type(search, "{Enter}");
+    expectBox("Filteri", "Aktivni");
+
+    await user.type(search, "ana{Enter}");
+    expectBox("Filteri (1)", "Aktivni · „ana“");
+
+    await user.clear(search);
+    await user.type(search, "iva");
+    await user.selectOptions(screen.getByLabelText("Sortiranje"), "Ime");
+    expectBox("Filteri (1)", "Aktivni · „iva“");
+
+    await user.clear(search);
+    await user.type(search, "eva");
+    await user.selectOptions(screen.getByLabelText("Uloga"), "Operater");
+    expectBox("Filteri (2)", "Aktivni · Operater · „eva“");
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ search: "eva" }));
+  });
+
+  it("sends no request and keeps the filters and the typed text when it closes or the width crosses the breakpoint", async () => {
+    const { requests, user } = await startRecording();
+    await openFilterBox(user);
+    await user.selectOptions(screen.getByLabelText("Uloga"), "Operater");
+    await waitFor(() => expect(requests).toHaveLength(2));
+    await user.type(screen.getByLabelText("Pretraga"), "petr");
+    const expectKept = () => {
+      expect(screen.getByLabelText("Uloga")).toHaveDisplayValue("Operater");
+      expect(screen.getByLabelText("Pretraga")).toHaveValue("petr");
+      expect(requests).toHaveLength(2);
+    };
+
+    await user.click(filterBoxTitle());
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "false");
+    expectBox("Filteri (1)", "Aktivni · Operater");
+    expectKept();
+
+    setScreen("wide");
+    expect(document.querySelector(".filter-box")).toBeNull();
+    expect(screen.getByRole("search")).toBeVisible();
+    expectKept();
+
+    setScreen("narrow");
+    expect(screen.queryByRole("search")).not.toBeInTheDocument();
+    expectKept();
+    await openFilterBox(user);
+    expect(screen.getByRole("search")).toBeVisible();
+    expectKept();
+
+    // The kept text is still only typed; the next search applies it.
+    await user.click(screen.getByRole("button", { name: "Pretraži" }));
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests.at(-1)).toMatchObject({ search: "petr" });
+  });
+
+  it("does not exist on a wide screen or in print, where the filters are always visible", async () => {
+    await startRecording("wide");
+    expect(document.querySelector(".filter-box")).toBeNull();
+    expect(screen.getByRole("search")).toBeVisible();
+
+    setScreen("narrow");
+    expect(filterBoxTitle()).toBeVisible();
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(document.querySelector(".filter-box")).toBeNull();
+    expect(screen.getByRole("search")).toBeVisible();
+    expect(screen.getByRole("table")).toBeInTheDocument();
   });
 });

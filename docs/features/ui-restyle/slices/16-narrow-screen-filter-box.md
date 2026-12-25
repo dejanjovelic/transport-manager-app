@@ -35,7 +35,9 @@ Examples:
 - Opening or closing the box sends no request and keeps the chosen filters and the typed text. The same holds when the width crosses 860 px in either direction.
 - A line that is too long for the screen wraps to more lines and is never cut off, also when the search text is one long word. The page does not scroll horizontally because of it.
 - On touch screens the title is at least 44 px tall; with a mouse only it has the normal control height, 34 px.
-- On a wide screen the three filter bars look and behave as today.
+- On a narrow screen the whole box (title, line, and opened form) is pale blue with a blue bottom border, closed and open, and has no line between the title part and the opened form. Its text, fields, and status switch use the colours in `docs/DESIGN.md`, and all text on the pale blue background has a contrast of at least 4.5:1. (Added by the user on 2026-12-25.)
+- In the box, hover and keyboard focus are clearly visible. The hover colour appears only on devices that really have hover; on a touch-only device the title, the unselected status buttons, and `Pretraži` keep their normal colours after a tap. (Added by the user on 2026-12-25.)
+- On a wide screen the three filter bars look and behave as today, including their colours.
 - Printing from a narrow window still prints the wide layout with the table.
 - On the user list, the `Aktivni nalozi` card stays outside the box.
 

@@ -9,6 +9,7 @@ import { DriverNote } from "../components/DriverNote";
 import { EditDriverDialog } from "../components/EditDriverDialog";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyValue } from "../components/ExpiryDate";
+import { FilterBox, type FilterSummaryPart } from "../components/FilterBox";
 import { ListPager } from "../components/ListPager";
 import { ReactivateDriverDialog } from "../components/ReactivateDriverDialog";
 import { RecordStateLabel } from "../components/RecordStateLabel";
@@ -26,6 +27,7 @@ import {
 } from "../api/drivers";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
 import { useAuth } from "../context/AuthContextDefinition";
+import { defaultStatusSwitchLabels } from "../utils/statusSwitchLabels";
 import { useHeldHeight } from "../utils/useHeldHeight";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 
@@ -78,8 +80,16 @@ function DriverFilters({ filters, onChange }: { filters: Filters; onChange: (fil
     onChange({ ...filters, ...change, search: getValues("search").trim() });
   }
 
+  const summary: FilterSummaryPart[] = [
+    { text: defaultStatusSwitchLabels[filters.status], counted: filters.status !== defaultFilters.status },
+  ];
+  const assignment = assignmentOptions.find((option) => option.value === filters.assignment);
+  if (assignment && filters.assignment !== defaultFilters.assignment) {
+    summary.push({ text: assignment.label, counted: true });
+  }
+
   return (
-    <form className="filter-bar" role="search" onSubmit={handleSubmit(() => apply({}))}>
+    <FilterBox summary={summary} appliedSearch={filters.search} onSubmit={handleSubmit(() => apply({}))}>
       <div className="filter-bar__field filter-bar__status">
         <span className="filter-bar__label" id="driver-status-label">Status</span>
         <StatusSwitch
@@ -109,7 +119,7 @@ function DriverFilters({ filters, onChange }: { filters: Filters; onChange: (fil
         </select>
       </div>
       <SearchField id="driver-search" placeholder="Ime, prezime, telefon ili oznaka" registration={register("search")} />
-    </form>
+    </FilterBox>
   );
 }
 
