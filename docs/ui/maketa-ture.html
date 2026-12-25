@@ -1,0 +1,1493 @@
+<!doctype html>
+<html lang="sr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#123b5d" />
+    <title>TransportManager — Evidencija Tura</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter & JetBrains Mono fontovi -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+    <style>
+      :root {
+        --tm-navy: #123b5d;
+        --tm-navy-dark: #0d2a42;
+        --tm-blue: #2563eb;
+        --tm-blue-hover: #1d4ed8;
+        --tm-bg: #f1f5f9;
+        --tm-surface: #ffffff;
+        --tm-border: #e2e8f0;
+        --tm-text: #0f172a;
+        --tm-muted: #64748b;
+        --tm-sidebar-w: 248px;
+        --tm-sidebar-collapsed-w: 72px;
+        --tm-topbar-h: 60px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background-color: var(--tm-bg);
+        color: var(--tm-text);
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      .font-mono-custom {
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Topbar pune širine */
+      .tm-topbar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: var(--tm-topbar-h);
+        background: linear-gradient(90deg, var(--tm-navy-dark) 0%, var(--tm-navy) 100%);
+        color: #ffffff;
+        z-index: 50;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      /* Sidebar na desktopu */
+      .tm-sidebar {
+        position: fixed;
+        top: var(--tm-topbar-h);
+        left: 0;
+        bottom: 0;
+        width: var(--tm-sidebar-w);
+        background: var(--tm-surface);
+        border-right: 1px solid var(--tm-border);
+        z-index: 40;
+        transition: width 0.2s ease, transform 0.22s ease;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .tm-sidebar.collapsed {
+        width: var(--tm-sidebar-collapsed-w);
+      }
+
+      .tm-sidebar.collapsed .tm-nav-label,
+      .tm-sidebar.collapsed .tm-nav-section-title,
+      .tm-sidebar.collapsed .tm-user-details,
+      .tm-sidebar.collapsed .tm-badge-soon {
+        display: none;
+      }
+
+      .tm-sidebar.collapsed .tm-nav-item {
+        justify-content: center;
+        padding-left: 0;
+        padding-right: 0;
+      }
+
+      /* Glavni radni prostor */
+      .tm-main {
+        margin-top: var(--tm-topbar-h);
+        margin-left: var(--tm-sidebar-w);
+        min-height: calc(100vh - var(--tm-topbar-h));
+        transition: margin-left 0.2s ease;
+      }
+
+      .tm-main.collapsed {
+        margin-left: var(--tm-sidebar-collapsed-w);
+      }
+
+      @media (max-width: 1023px) {
+        .tm-sidebar {
+          transform: translateX(-100%);
+          width: var(--tm-sidebar-w) !important;
+        }
+        .tm-sidebar.mobile-open {
+          transform: translateX(0);
+          box-shadow: 0 20px 45px rgba(15, 23, 42, 0.24);
+        }
+        .tm-main,
+        .tm-main.collapsed {
+          margin-left: 0;
+        }
+      }
+
+      .drawer-backdrop {
+        background: rgba(15, 23, 42, 0.48);
+        backdrop-filter: blur(2px);
+      }
+    </style>
+  </head>
+  <body>
+    <!-- 1. Gornja traka (topbar) - bez duplog dugmeta Nova tura -->
+    <header class="tm-topbar flex items-center justify-between px-4 lg:px-5">
+      <div class="flex items-center gap-3">
+        <button
+          id="mobileMenuBtn"
+          type="button"
+          class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-white/90 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white/40"
+          aria-label="Otvori ili zatvori meni"
+        >
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+
+        <a
+          href="#ture"
+          class="flex items-center gap-2.5 text-white no-underline focus:outline-none"
+        >
+          <span
+            class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-white/10 border border-white/15"
+          >
+            <i data-lucide="truck" class="w-5 h-5 text-sky-300"></i>
+          </span>
+          <div class="flex items-baseline gap-2">
+            <span class="font-semibold text-[15px] tracking-tight">TransportManager</span>
+          </div>
+        </a>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <div
+          class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 text-xs text-sky-100"
+        >
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span>Kurs EUR: <strong class="font-mono-custom">117 RSD</strong></span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Backdrop za mobilni sidebar -->
+    <div
+      id="mobileBackdrop"
+      class="fixed inset-0 top-[60px] bg-slate-900/45 z-30 hidden lg:hidden"
+    ></div>
+
+    <!-- 2. Levi bočni meni (sidebar) -->
+    <aside id="sidebar" class="tm-sidebar" aria-label="Glavna navigacija">
+      <div class="flex-1 overflow-y-auto py-4 px-3 space-y-6">
+        <div>
+          <div
+            class="tm-nav-section-title px-2.5 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+          >
+            Glavni meni
+          </div>
+          <nav class="space-y-1">
+            <button
+              type="button"
+              data-soon="Glavni Panel"
+              class="tm-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+            >
+              <i data-lucide="layout-dashboard" class="w-[18px] h-[18px] shrink-0 text-slate-500"></i>
+              <span class="tm-nav-label truncate">Glavni Panel</span>
+            </button>
+
+            <button
+              type="button"
+              data-soon="Kamioni"
+              class="tm-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+            >
+              <i data-lucide="truck" class="w-[18px] h-[18px] shrink-0 text-slate-500"></i>
+              <span class="tm-nav-label truncate">Kamioni</span>
+            </button>
+
+            <button
+              type="button"
+              class="tm-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-[#123b5d]/10 text-[#123b5d] border-l-[3px] border-[#2563eb] rounded-l-none transition"
+              aria-current="page"
+            >
+              <i data-lucide="compass" class="w-[18px] h-[18px] shrink-0 text-[#2563eb]"></i>
+              <span class="tm-nav-label truncate">Evidencija Tura</span>
+            </button>
+
+            <button
+              type="button"
+              data-soon="Troškovi"
+              class="tm-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+            >
+              <i data-lucide="credit-card" class="w-[18px] h-[18px] shrink-0 text-slate-500"></i>
+              <span class="tm-nav-label truncate">Troškovi</span>
+            </button>
+
+            <button
+              type="button"
+              data-soon="Analiza Vozila"
+              class="tm-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+            >
+              <i data-lucide="bar-chart-3" class="w-[18px] h-[18px] shrink-0 text-slate-500"></i>
+              <span class="tm-nav-label truncate">Analiza Vozila</span>
+            </button>
+
+            <button
+              type="button"
+              data-soon="Izveštaji"
+              class="tm-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+            >
+              <i data-lucide="file-spreadsheet" class="w-[18px] h-[18px] shrink-0 text-slate-500"></i>
+              <span class="tm-nav-label truncate">Izveštaji</span>
+            </button>
+
+            <button
+              type="button"
+              data-soon="Obračun Plata"
+              class="tm-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+            >
+              <i data-lucide="file-text" class="w-[18px] h-[18px] shrink-0 text-slate-500"></i>
+              <span class="tm-nav-label truncate">Obračun Plata</span>
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      <!-- Skupljanje/širenje + korisnički blok -->
+      <div class="border-t border-slate-200 p-3 space-y-2.5 bg-slate-50/70">
+        <button
+          id="collapseBtn"
+          type="button"
+          class="hidden lg:flex w-full items-center justify-center gap-2 py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-medium text-slate-600 transition"
+          title="Skupi ili proširi bočni meni"
+        >
+          <i id="collapseIcon" data-lucide="panel-left-close" class="w-4 h-4"></i>
+          <span class="tm-nav-label">Skupi meni</span>
+        </button>
+
+        <div class="flex items-center gap-2.5 px-1.5 py-1">
+          <div
+            class="w-9 h-9 rounded-full bg-[#123b5d] text-white flex items-center justify-center text-xs font-bold font-mono-custom shrink-0"
+          >
+            LO
+          </div>
+          <div class="tm-user-details min-w-0">
+            <div class="text-xs font-semibold text-slate-800 truncate">Administrator</div>
+            <div class="text-[11px] text-slate-500 truncate">TransportManager</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Glavni sadržaj -->
+    <main id="mainContent" class="tm-main">
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-7 py-5 space-y-5">
+        <!-- Breadcrumb -->
+        <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs text-slate-500">
+          <span>Glavni meni</span>
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+          <span class="font-medium text-[#123b5d]">Evidencija Tura</span>
+        </nav>
+
+        <!-- Zaglavlje stranice sa JEDNIM dugmetom '+ Nova tura' -->
+        <div
+          class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white border border-slate-200 rounded-xl px-5 py-4 shadow-sm"
+        >
+          <div>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900">Evidencija Tura</h1>
+            <p class="text-sm text-slate-500 mt-0.5">
+              Unosite, pretražujte i upravljajte obavljenim relacijama. Svi proračuni se trenutno ažuriraju.
+            </p>
+          </div>
+          <button
+            id="openCreateDrawerBtn"
+            type="button"
+            class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-sm font-semibold shadow-sm transition shrink-0 cursor-pointer"
+          >
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>+ Nova tura</span>
+          </button>
+        </div>
+
+        <!-- KPI kartice -->
+        <section
+          aria-label="Zbirni pokazatelji"
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
+        >
+          <div class="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 shadow-sm">
+            <div
+              class="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0"
+            >
+              <i data-lucide="trending-up" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-slate-500">Ukupan prihod</div>
+              <div id="kpiRevenueRsd" class="text-lg font-bold text-emerald-700 font-mono-custom leading-tight">
+                0 RSD
+              </div>
+              <div id="kpiRevenueEur" class="text-[11px] text-slate-400 font-mono-custom">0 €</div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 shadow-sm">
+            <div
+              class="w-10 h-10 rounded-lg bg-blue-50 text-[#2563eb] flex items-center justify-center shrink-0"
+            >
+              <i data-lucide="compass" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-slate-500">Broj tura</div>
+              <div id="kpiCount" class="text-lg font-bold text-slate-900 font-mono-custom leading-tight">
+                0
+              </div>
+              <div class="text-[11px] text-slate-400">prikazanih zapisa</div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 shadow-sm">
+            <div
+              class="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0"
+            >
+              <i data-lucide="route" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-slate-500">Ukupna kilometraža</div>
+              <div id="kpiKm" class="text-lg font-bold text-slate-900 font-mono-custom leading-tight">
+                0 km
+              </div>
+              <div class="text-[11px] text-slate-400">pređenih kilometara</div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 shadow-sm">
+            <div
+              class="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0"
+            >
+              <i data-lucide="wallet" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-slate-500">Dnevnice i noćenja</div>
+              <div id="kpiAllowances" class="text-lg font-bold text-slate-900 font-mono-custom leading-tight">
+                0 RSD
+              </div>
+              <div id="kpiAllowancesMeta" class="text-[11px] text-slate-400 truncate">
+                Dnevnice: 0 • Noćenja: 0
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Toolbar za pretragu (Tura + Vozač + Datum od + Datum do + Pretraži + Poništi filtere) -->
+        <section
+          aria-label="Filteri i pretraga"
+          class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm"
+        >
+          <form
+            id="searchForm"
+            class="flex flex-col xl:flex-row xl:items-end justify-between gap-3"
+          >
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
+              <div>
+                <label
+                  for="searchTourInput"
+                  class="block text-xs font-semibold text-slate-600 mb-1"
+                  >Tura</label
+                >
+                <div class="relative">
+                  <i
+                    data-lucide="route"
+                    class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  ></i>
+                  <input
+                    id="searchTourInput"
+                    type="text"
+                    placeholder="Pretraži po relaciji ili šifri..."
+                    class="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  for="searchDriverInput"
+                  class="block text-xs font-semibold text-slate-600 mb-1"
+                  >Vozač</label
+                >
+                <div class="relative">
+                  <i
+                    data-lucide="user-search"
+                    class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  ></i>
+                  <input
+                    id="searchDriverInput"
+                    type="text"
+                    placeholder="Ime i prezime vozača..."
+                    class="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  for="searchDateFromInput"
+                  class="block text-xs font-semibold text-slate-600 mb-1"
+                  >Datum od</label
+                >
+                <div class="relative">
+                  <i
+                    data-lucide="calendar"
+                    class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  ></i>
+                  <input
+                    id="searchDateFromInput"
+                    type="date"
+                    class="w-full pl-9 pr-3 py-2 text-sm font-mono-custom rounded-lg border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  for="searchDateToInput"
+                  class="block text-xs font-semibold text-slate-600 mb-1"
+                  >Datum do</label
+                >
+                <div class="relative">
+                  <i
+                    data-lucide="calendar"
+                    class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  ></i>
+                  <input
+                    id="searchDateToInput"
+                    type="date"
+                    class="w-full pl-9 pr-3 py-2 text-sm font-mono-custom rounded-lg border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                id="searchSubmitBtn"
+                type="submit"
+                class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+              >
+                <i data-lucide="search" class="w-4 h-4"></i>
+                <span>Pretraži</span>
+              </button>
+
+              <button
+                id="resetFiltersBtn"
+                type="button"
+                class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-slate-600 transition cursor-pointer"
+              >
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>Poništi filtere</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Bulk actions bar za brisanje čekiranih tura -->
+        <div
+          id="bulkActionsBar"
+          class="hidden p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div class="flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 bg-rose-500 rounded-full animate-ping"></span>
+            <span class="text-xs font-bold text-rose-800">
+              Čekirano: <span id="bulkCount" class="font-mono-custom text-sm">0</span> tura za brisanje
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              id="clearSelectionBtn"
+              type="button"
+              class="px-3 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-100/60 text-rose-700 text-xs font-semibold transition cursor-pointer"
+            >
+              Poništi izbor
+            </button>
+            <button
+              id="bulkDeleteBtn"
+              type="button"
+              class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+            >
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <span>Obriši čekirane ture</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Desktop tabela -->
+        <section
+          aria-label="Tabela evidencije tura"
+          class="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden"
+        >
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr
+                  class="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500"
+                >
+                  <th class="py-3.5 px-4 w-12 text-center">
+                    <input
+                      id="selectAllCheckbox"
+                      type="checkbox"
+                      aria-label="Izaberi sve prikazane ture"
+                      class="w-4 h-4 rounded border-slate-300 text-[#2563eb] focus:ring-[#2563eb] cursor-pointer"
+                    />
+                  </th>
+                  <th class="py-3.5 px-4 whitespace-nowrap">Datum</th>
+                  <th class="py-3.5 px-4">Vozilo / Kamion</th>
+                  <th class="py-3.5 px-4">Vozač</th>
+                  <th class="py-3.5 px-4">Relacija</th>
+                  <th class="py-3.5 px-4 text-right whitespace-nowrap">Cena Prevoza (EUR / RSD)</th>
+                  <th class="py-3.5 px-4 text-right whitespace-nowrap">Kilometraža (km)</th>
+                  <th class="py-3.5 px-4 text-center w-32">Akcije</th>
+                </tr>
+              </thead>
+              <tbody id="routesTableBody" class="divide-y divide-slate-100 text-slate-700"></tbody>
+            </table>
+          </div>
+
+          <div
+            id="emptyDesktop"
+            class="hidden py-12 px-4 text-center text-slate-500 text-sm"
+          >
+            Nema tura koje odgovaraju unetoj pretrazi.
+          </div>
+        </section>
+
+        <!-- Mobilni prikaz (kartice) -->
+        <section id="routesCardsList" class="md:hidden space-y-3"></section>
+      </div>
+    </main>
+
+    <!-- Slide-over drawer za + Nova tura i Izmeni detalje ture -->
+    <div
+      id="routeDrawer"
+      class="fixed inset-0 z-50 hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="drawerTitle"
+    >
+      <div id="drawerBackdrop" class="fixed inset-0 drawer-backdrop"></div>
+      <div class="fixed inset-y-0 right-0 max-w-full flex pl-8">
+        <div class="w-screen max-w-lg bg-white shadow-2xl border-l border-slate-200 flex flex-col">
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+            <div class="flex items-center gap-2.5">
+              <span
+                class="w-9 h-9 rounded-lg bg-[#123b5d]/10 text-[#123b5d] flex items-center justify-center"
+              >
+                <i id="drawerHeaderIcon" data-lucide="plus" class="w-5 h-5 text-[#2563eb]"></i>
+              </span>
+              <div>
+                <h2 id="drawerTitle" class="text-base font-bold text-slate-900">+ Nova tura</h2>
+                <p class="text-xs text-slate-500">Unesite podatke o ruti, ceni prevoza i dnevnici.</p>
+              </div>
+            </div>
+            <button
+              id="closeDrawerBtn"
+              type="button"
+              class="p-2 rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 cursor-pointer"
+              aria-label="Zatvori panel"
+            >
+              <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+          </div>
+
+          <form id="routeForm" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+            <input type="hidden" id="formRouteId" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1" for="formDatum"
+                  >Datum Ture *</label
+                >
+                <input
+                  id="formDatum"
+                  type="date"
+                  required
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-mono-custom focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                />
+              </div>
+
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1" for="formCode"
+                  >Šifra ture</label
+                >
+                <input
+                  id="formCode"
+                  type="text"
+                  placeholder="TR-2026-004"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-mono-custom focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1" for="formVoziloId"
+                >Kamion / Vozilo *</label
+              >
+              <select
+                id="formVoziloId"
+                required
+                class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+              ></select>
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1" for="formVozac"
+                >Službeni Vozač *</label
+              >
+              <input
+                id="formVozac"
+                type="text"
+                required
+                placeholder="Ime i prezime vozača"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+              />
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1" for="formRelacija"
+                >Relacija deonice *</label
+              >
+              <input
+                id="formRelacija"
+                type="text"
+                required
+                placeholder="Npr. Sremska Mitrovica - Ruma, Bor, Beograd..."
+                class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+              />
+              <p class="text-[11px] text-slate-400 mt-1">
+                Automatski predlog dnevnice: Ruma/Šabac/Morović = <strong>5.000 RSD</strong>, Bor =
+                <strong>9.000 RSD</strong>, ostalo = <strong>6.000 RSD</strong>.
+              </p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="font-semibold text-slate-700" for="formPrihod"
+                    >Cena Prevoza / Osnovica (EUR) *</label
+                  >
+                  <label
+                    class="inline-flex items-center gap-1 text-[11px] font-bold text-[#2563eb] cursor-pointer select-none"
+                  >
+                    <input
+                      id="formPdvCheckbox"
+                      type="checkbox"
+                      class="w-3.5 h-3.5 rounded border-slate-300 text-[#2563eb] focus:ring-[#2563eb] cursor-pointer"
+                    />
+                    <span>Dodaj PDV (20%)</span>
+                  </label>
+                </div>
+                <input
+                  id="formPrihod"
+                  type="number"
+                  min="1"
+                  required
+                  value="800"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-mono-custom font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                />
+                <div
+                  id="formPdvPreview"
+                  class="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-mono-custom"
+                ></div>
+              </div>
+
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1" for="formKilometraza"
+                  >Dužina (km) *</label
+                >
+                <input
+                  id="formKilometraza"
+                  type="number"
+                  min="1"
+                  required
+                  value="350"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-mono-custom font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1" for="formDnevnica"
+                  >Dnevnica (RSD) *</label
+                >
+                <input
+                  id="formDnevnica"
+                  type="number"
+                  min="0"
+                  required
+                  value="6000"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono-custom font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                />
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="font-semibold text-slate-700" for="formNocenje"
+                    >Noćenje (RSD) *</label
+                  >
+                  <label
+                    class="inline-flex items-center gap-1 text-[11px] font-bold text-[#2563eb] cursor-pointer select-none"
+                  >
+                    <input
+                      id="formNocenjeCheckbox"
+                      type="checkbox"
+                      class="w-3.5 h-3.5 rounded border-slate-300 text-[#2563eb] focus:ring-[#2563eb] cursor-pointer"
+                    />
+                    <span>3000 RSD</span>
+                  </label>
+                </div>
+                <input
+                  id="formNocenje"
+                  type="number"
+                  min="0"
+                  required
+                  value="0"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono-custom font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563eb]/30 focus:border-[#2563eb]"
+                />
+              </div>
+            </div>
+          </form>
+
+          <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5">
+            <button
+              id="cancelDrawerBtn"
+              type="button"
+              class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-sm font-medium text-slate-700 cursor-pointer"
+            >
+              Poništi
+            </button>
+            <button
+              id="drawerSubmitBtn"
+              type="submit"
+              form="routeForm"
+              class="px-4 py-2 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-sm font-semibold shadow-sm cursor-pointer"
+            >
+              Sačuvaj turu
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal za potvrdu brisanja -->
+    <div
+      id="confirmModal"
+      class="fixed inset-0 z-50 hidden items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div id="confirmBackdrop" class="fixed inset-0 drawer-backdrop"></div>
+      <div class="relative bg-white border border-slate-200 rounded-2xl shadow-xl max-w-md w-full p-5 z-10 space-y-4">
+        <div class="flex items-start gap-3">
+          <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+            <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 id="confirmTitle" class="text-base font-bold text-slate-900">Potvrda brisanja</h3>
+            <p id="confirmMessage" class="text-sm text-slate-600 mt-1">
+              Da li ste sigurni da želite da obrišete izabranu turu?
+            </p>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            id="cancelConfirmBtn"
+            type="button"
+            class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-sm font-medium text-slate-700 cursor-pointer"
+          >
+            Odustani
+          </button>
+          <button
+            id="acceptConfirmBtn"
+            type="button"
+            class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold cursor-pointer"
+          >
+            Obriši
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast obaveštenja -->
+    <div
+      id="toastContainer"
+      class="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+    ></div>
+
+    <script>
+      (function () {
+        const EUR_RATE = 117;
+
+        // Realni demo podaci usklađeni sa TransportManager_Instalacija_v1.1_Najnovija (1).html
+        const vehicles = [
+          {
+            id: "v-1784275299422",
+            naziv: "DAF",
+            tablica: "SM057LA",
+            vozac: "Nenad Ribarac",
+            kilometraza: 650100,
+          },
+          {
+            id: "v-2",
+            naziv: "Scania R450",
+            tablica: "BG-412-TM",
+            vozac: "Dejan Petrović",
+            kilometraza: 412500,
+          },
+          {
+            id: "v-3",
+            naziv: "Volvo FH 460",
+            tablica: "NS-889-TR",
+            vozac: "Milan Jovanović",
+            kilometraza: 289300,
+          },
+        ];
+
+        let routes = [
+          {
+            id: "route-1",
+            code: "TR-2026-001",
+            datum: "2026-12-24",
+            voziloId: "v-1784275299422",
+            vozac: "Nenad Ribarac",
+            relacija: "Sremska Mitrovica - Ruma",
+            prihodBezPdv: 450,
+            imaPdv: true,
+            pdvIznos: 90,
+            prihod: 540,
+            kilometraza: 110,
+            dnevnica: 5000,
+            nocenje: 0,
+          },
+          {
+            id: "route-2",
+            code: "TR-2026-002",
+            datum: "2026-12-22",
+            voziloId: "v-1784275299422",
+            vozac: "Nenad Ribarac",
+            relacija: "Sremska Mitrovica - Bor",
+            prihodBezPdv: 850,
+            imaPdv: true,
+            pdvIznos: 170,
+            prihod: 1020,
+            kilometraza: 520,
+            dnevnica: 9000,
+            nocenje: 3000,
+          },
+          {
+            id: "route-3",
+            code: "TR-2026-003",
+            datum: "2026-12-20",
+            voziloId: "v-2",
+            vozac: "Dejan Petrović",
+            relacija: "Beograd - Niš",
+            prihodBezPdv: 600,
+            imaPdv: false,
+            pdvIznos: 0,
+            prihod: 600,
+            kilometraza: 480,
+            dnevnica: 6000,
+            nocenje: 0,
+          },
+          {
+            id: "route-4",
+            code: "TR-2026-004",
+            datum: "2026-12-18",
+            voziloId: "v-3",
+            vozac: "Milan Jovanović",
+            relacija: "Novi Sad - Šabac",
+            prihodBezPdv: 380,
+            imaPdv: true,
+            pdvIznos: 76,
+            prihod: 456,
+            kilometraza: 165,
+            dnevnica: 5000,
+            nocenje: 0,
+          },
+        ];
+
+        let state = {
+          searchTour: "",
+          searchDriver: "",
+          searchDateFrom: "",
+          searchDateTo: "",
+          selectedIds: [],
+          sidebarCollapsed: false,
+          pendingConfirm: null,
+        };
+
+        const el = {
+          sidebar: document.getElementById("sidebar"),
+          mainContent: document.getElementById("mainContent"),
+          mobileBackdrop: document.getElementById("mobileBackdrop"),
+          collapseIcon: document.getElementById("collapseIcon"),
+          searchForm: document.getElementById("searchForm"),
+          searchTourInput: document.getElementById("searchTourInput"),
+          searchDriverInput: document.getElementById("searchDriverInput"),
+          searchDateFromInput: document.getElementById("searchDateFromInput"),
+          searchDateToInput: document.getElementById("searchDateToInput"),
+          selectAllCheckbox: document.getElementById("selectAllCheckbox"),
+          bulkActionsBar: document.getElementById("bulkActionsBar"),
+          bulkCount: document.getElementById("bulkCount"),
+          routesTableBody: document.getElementById("routesTableBody"),
+          routesCardsList: document.getElementById("routesCardsList"),
+          emptyDesktop: document.getElementById("emptyDesktop"),
+          routeDrawer: document.getElementById("routeDrawer"),
+          routeForm: document.getElementById("routeForm"),
+          drawerTitle: document.getElementById("drawerTitle"),
+          drawerSubmitBtn: document.getElementById("drawerSubmitBtn"),
+          drawerHeaderIcon: document.getElementById("drawerHeaderIcon"),
+          formVoziloId: document.getElementById("formVoziloId"),
+          formVozac: document.getElementById("formVozac"),
+          formRelacija: document.getElementById("formRelacija"),
+          formPrihod: document.getElementById("formPrihod"),
+          formPdvCheckbox: document.getElementById("formPdvCheckbox"),
+          formPdvPreview: document.getElementById("formPdvPreview"),
+          formDnevnica: document.getElementById("formDnevnica"),
+          formNocenje: document.getElementById("formNocenje"),
+          formNocenjeCheckbox: document.getElementById("formNocenjeCheckbox"),
+          confirmModal: document.getElementById("confirmModal"),
+          toastContainer: document.getElementById("toastContainer"),
+        };
+
+        function escapeHtml(str) {
+          return String(str || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        }
+
+        function formatRSD(val) {
+          return new Intl.NumberFormat("sr-RS").format(Math.round(val || 0)) + " RSD";
+        }
+
+        function formatEUR(val) {
+          return new Intl.NumberFormat("de-DE", {
+            style: "currency",
+            currency: "EUR",
+            maximumFractionDigits: 0,
+          }).format(val || 0);
+        }
+
+        function formatDateSr(dateStr) {
+          if (!dateStr) return "—";
+          const parts = dateStr.split("-");
+          if (parts.length !== 3) return dateStr;
+          return `${parts[2]}.${parts[1]}.${parts[0]}.`;
+        }
+
+        function getSuggestedRate(relation) {
+          const rel = (relation || "").toLowerCase().trim();
+          if (!rel) return 6000;
+          if (
+            rel.includes("ruma") ||
+            rel.includes("šabac") ||
+            rel.includes("sabac") ||
+            rel.includes("morović") ||
+            rel.includes("morovic")
+          ) {
+            return 5000;
+          }
+          if (rel.includes("bor")) return 9000;
+          return 6000;
+        }
+
+        function showToast(message, type = "info") {
+          const styles = {
+            success: "bg-emerald-900 text-white border-emerald-700",
+            delete: "bg-rose-900 text-white border-rose-700",
+            info: "bg-[#123b5d] text-white border-sky-800",
+          };
+          const node = document.createElement("div");
+          node.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs font-medium ${styles[type] || styles.info}`;
+          node.innerHTML = `<i data-lucide="${type === "delete" ? "trash-2" : type === "success" ? "check-circle" : "info"}" class="w-4 h-4 shrink-0 text-sky-300"></i><span>${escapeHtml(message)}</span>`;
+          el.toastContainer.appendChild(node);
+          lucide.createIcons({ nodes: [node] });
+          setTimeout(() => {
+            node.style.opacity = "0";
+            node.style.transition = "opacity 0.25s ease";
+            setTimeout(() => node.remove(), 260);
+          }, 3000);
+        }
+
+        function populateVehicleSelect() {
+          el.formVoziloId.innerHTML = vehicles
+            .map(
+              (v) =>
+                `<option value="${v.id}">${escapeHtml(v.naziv)} (${escapeHtml(v.tablica)})</option>`
+            )
+            .join("");
+        }
+
+        function updatePdvPreview() {
+          const base = Number(el.formPrihod.value) || 0;
+          const hasPdv = el.formPdvCheckbox.checked;
+          if (hasPdv) {
+            const pdv = Math.round(base * 0.2);
+            const total = base + pdv;
+            el.formPdvPreview.innerHTML = `
+              <div class="space-y-0.5">
+                <div class="flex justify-between text-slate-500"><span>Osnovica:</span><span>${formatEUR(base)} (~ ${formatRSD(base * EUR_RATE)})</span></div>
+                <div class="flex justify-between text-emerald-700 font-semibold"><span>PDV (20%):</span><span>+ ${formatEUR(pdv)} (~ ${formatRSD(pdv * EUR_RATE)})</span></div>
+                <div class="flex justify-between text-slate-900 font-bold border-t border-slate-200 pt-1"><span>Ukupno sa PDV:</span><span>${formatEUR(total)} (~ ${formatRSD(total * EUR_RATE)})</span></div>
+              </div>
+            `;
+          } else {
+            el.formPdvPreview.innerHTML = `
+              <div class="flex justify-between text-slate-600 font-medium">
+                <span>Ukupno (bez PDV-a):</span>
+                <span class="font-bold text-slate-900">${formatEUR(base)} (~ ${formatRSD(base * EUR_RATE)})</span>
+              </div>
+            `;
+          }
+        }
+
+        function getFilteredRoutes() {
+          const qTour = state.searchTour.trim().toLowerCase();
+          const qDriver = state.searchDriver.trim().toLowerCase();
+          const dateFrom = state.searchDateFrom;
+          const dateTo = state.searchDateTo;
+          return routes.filter((r) => {
+            const v = vehicles.find((item) => item.id === r.voziloId);
+            const vehicleText = v ? `${v.naziv} ${v.tablica}`.toLowerCase() : "";
+            const matchesTour =
+              !qTour ||
+              (r.relacija || "").toLowerCase().includes(qTour) ||
+              (r.code || "").toLowerCase().includes(qTour) ||
+              vehicleText.includes(qTour);
+            const matchesDriver =
+              !qDriver || (r.vozac || "").toLowerCase().includes(qDriver);
+            const matchesDateFrom = !dateFrom || (r.datum && r.datum >= dateFrom);
+            const matchesDateTo = !dateTo || (r.datum && r.datum <= dateTo);
+            return matchesTour && matchesDriver && matchesDateFrom && matchesDateTo;
+          });
+        }
+
+        function updateKpis(list) {
+          const totalEur = list.reduce((sum, r) => sum + Number(r.prihod || 0), 0);
+          const totalRsd = totalEur * EUR_RATE;
+          const totalKm = list.reduce((sum, r) => sum + Number(r.kilometraza || 0), 0);
+          const totalDnevnice = list.reduce((sum, r) => sum + Number(r.dnevnica || 0), 0);
+          const totalNocenja = list.reduce((sum, r) => sum + Number(r.nocenje || 0), 0);
+
+          document.getElementById("kpiRevenueRsd").textContent = formatRSD(totalRsd);
+          document.getElementById("kpiRevenueEur").textContent = formatEUR(totalEur);
+          document.getElementById("kpiCount").textContent = String(list.length);
+          document.getElementById("kpiKm").textContent =
+            new Intl.NumberFormat("sr-RS").format(totalKm) + " km";
+          document.getElementById("kpiAllowances").textContent = formatRSD(
+            totalDnevnice + totalNocenja
+          );
+          document.getElementById("kpiAllowancesMeta").textContent =
+            `Dnevnice: ${new Intl.NumberFormat("sr-RS").format(totalDnevnice)} • Noćenja: ${new Intl.NumberFormat("sr-RS").format(totalNocenja)}`;
+        }
+
+        function updateBulkBar(filtered) {
+          state.selectedIds = state.selectedIds.filter((id) =>
+            routes.some((r) => r.id === id)
+          );
+          const count = state.selectedIds.length;
+          if (count > 0) {
+            el.bulkActionsBar.classList.remove("hidden");
+            el.bulkActionsBar.classList.add("flex");
+            el.bulkCount.textContent = String(count);
+          } else {
+            el.bulkActionsBar.classList.add("hidden");
+            el.bulkActionsBar.classList.remove("flex");
+          }
+
+          el.selectAllCheckbox.checked =
+            filtered.length > 0 &&
+            filtered.every((r) => state.selectedIds.includes(r.id));
+        }
+
+        function render() {
+          const filtered = getFilteredRoutes();
+          updateKpis(filtered);
+          updateBulkBar(filtered);
+
+          if (filtered.length === 0) {
+            el.routesTableBody.innerHTML = "";
+            el.emptyDesktop.classList.remove("hidden");
+            el.routesCardsList.innerHTML = `
+              <div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+                Nema tura koje odgovaraju unetoj pretrazi.
+              </div>
+            `;
+          } else {
+            el.emptyDesktop.classList.add("hidden");
+
+            el.routesTableBody.innerHTML = filtered
+              .map((r) => {
+                const v = vehicles.find((item) => item.id === r.voziloId);
+                const vehicleLabel = v
+                  ? `<div class="font-semibold text-slate-800">${escapeHtml(v.naziv)}</div><div class="text-[11px] font-mono-custom text-slate-500">${escapeHtml(v.tablica)}</div>`
+                  : `<span class="text-slate-400">Nepoznato</span>`;
+                const isChecked = state.selectedIds.includes(r.id);
+                const baseVal = r.prihodBezPdv ?? (r.imaPdv ? Math.round(r.prihod / 1.2) : r.prihod);
+                const pdvHtml = r.imaPdv
+                  ? `<div class="flex items-center justify-end gap-1 mt-0.5"><span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">PDV 20%</span><span class="text-[10px] text-slate-400 font-mono-custom">(Osnovica: ${formatEUR(baseVal)})</span></div>`
+                  : `<div class="text-[10px] text-slate-400 italic mt-0.5">Bez PDV-a</div>`;
+
+                return `
+                  <tr class="${isChecked ? "bg-sky-50/90 hover:bg-sky-100/70" : "hover:bg-slate-50/80"} transition">
+                    <td class="py-3.5 px-4 text-center">
+                      <input
+                        type="checkbox"
+                        data-select-id="${r.id}"
+                        ${isChecked ? "checked" : ""}
+                        class="w-4 h-4 rounded border-slate-300 text-[#2563eb] focus:ring-[#2563eb] cursor-pointer"
+                      />
+                    </td>
+                    <td class="py-3.5 px-4 font-mono-custom text-slate-600 whitespace-nowrap">${formatDateSr(r.datum)}</td>
+                    <td class="py-3.5 px-4">${vehicleLabel}</td>
+                    <td class="py-3.5 px-4 font-medium text-slate-800">${escapeHtml(r.vozac)}</td>
+                    <td class="py-3.5 px-4">
+                      <div class="font-semibold text-slate-900">${escapeHtml(r.relacija)}</div>
+                      <div class="text-[10px] font-mono-custom text-slate-400 mt-0.5">${escapeHtml(r.code || "")}</div>
+                    </td>
+                    <td class="py-3.5 px-4 text-right font-mono-custom">
+                      <div class="font-bold text-emerald-700 text-[13px]">${formatEUR(r.prihod)}</div>
+                      <div class="text-[10px] text-slate-400">~ ${formatRSD(r.prihod * EUR_RATE)}</div>
+                      ${pdvHtml}
+                    </td>
+                    <td class="py-3.5 px-4 text-right font-mono-custom font-semibold text-slate-800 whitespace-nowrap">
+                      ${new Intl.NumberFormat("sr-RS").format(r.kilometraza || 0)} km
+                    </td>
+                    <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                      <div class="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-action="edit"
+                          data-id="${r.id}"
+                          class="px-2.5 py-1 rounded-md text-[11px] font-bold text-[#2563eb] hover:bg-blue-50 transition cursor-pointer"
+                        >
+                          Izmeni
+                        </button>
+                        <button
+                          type="button"
+                          data-action="delete"
+                          data-id="${r.id}"
+                          class="px-2.5 py-1 rounded-md text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                        >
+                          Obriši
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              })
+              .join("");
+
+            el.routesCardsList.innerHTML = filtered
+              .map((r) => {
+                const v = vehicles.find((item) => item.id === r.voziloId);
+                const isChecked = state.selectedIds.includes(r.id);
+                return `
+                  <article class="bg-white border ${isChecked ? "border-[#2563eb] ring-1 ring-[#2563eb]/20" : "border-slate-200"} rounded-xl p-4 space-y-3 shadow-sm">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          data-select-id="${r.id}"
+                          ${isChecked ? "checked" : ""}
+                          class="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#2563eb] focus:ring-[#2563eb]"
+                        />
+                        <div>
+                          <div class="text-[11px] font-mono-custom text-slate-400">${formatDateSr(r.datum)} • ${escapeHtml(r.code || "")}</div>
+                          <div class="text-sm font-bold text-slate-900 mt-0.5">${escapeHtml(r.relacija)}</div>
+                        </div>
+                      </div>
+                      <span class="font-mono-custom font-bold text-emerald-700 text-sm">${formatEUR(r.prihod)}</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-xs text-slate-600 border-t border-slate-100 pt-2.5">
+                      <div><span class="text-slate-400">Vozilo:</span> <span class="font-semibold text-slate-800">${v ? `${escapeHtml(v.naziv)} (${escapeHtml(v.tablica)})` : "—"}</span></div>
+                      <div class="text-right font-mono-custom"><span class="text-slate-400">Km:</span> <strong class="text-slate-900">${r.kilometraza} km</strong></div>
+                      <div><span class="text-slate-400">Vozač:</span> ${escapeHtml(r.vozac)}</div>
+                      <div class="text-right text-[11px] text-slate-400 font-mono-custom">~ ${formatRSD(r.prihod * EUR_RATE)}</div>
+                    </div>
+                    <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-2">
+                      <button type="button" data-action="edit" data-id="${r.id}" class="px-3 py-1 rounded-md text-xs font-bold text-[#2563eb] hover:bg-blue-50">Izmeni</button>
+                      <button type="button" data-action="delete" data-id="${r.id}" class="px-3 py-1 rounded-md text-xs font-bold text-rose-600 hover:bg-rose-50">Obriši</button>
+                    </div>
+                  </article>
+                `;
+              })
+              .join("");
+          }
+
+          lucide.createIcons();
+        }
+
+        function openDrawer(route = null) {
+          populateVehicleSelect();
+          el.routeForm.reset();
+
+          if (route) {
+            el.drawerTitle.textContent = "Izmeni detalje ture";
+            el.drawerSubmitBtn.textContent = "Sačuvaj izmene";
+            el.drawerHeaderIcon.setAttribute("data-lucide", "pencil");
+            document.getElementById("formRouteId").value = route.id;
+            document.getElementById("formDatum").value = route.datum;
+            document.getElementById("formCode").value = route.code || "";
+            el.formVoziloId.value = route.voziloId;
+            el.formVozac.value = route.vozac;
+            el.formRelacija.value = route.relacija;
+            el.formPrihod.value = route.prihodBezPdv ?? (route.imaPdv ? Math.round(route.prihod / 1.2) : route.prihod);
+            el.formPdvCheckbox.checked = !!route.imaPdv;
+            document.getElementById("formKilometraza").value = route.kilometraza;
+            el.formDnevnica.value = route.dnevnica;
+            el.formNocenje.value = route.nocenje || 0;
+            el.formNocenjeCheckbox.checked = Number(route.nocenje) === 3000;
+          } else {
+            el.drawerTitle.textContent = "+ Nova tura";
+            el.drawerSubmitBtn.textContent = "Dodaj turu";
+            el.drawerHeaderIcon.setAttribute("data-lucide", "plus");
+            document.getElementById("formRouteId").value = "";
+            document.getElementById("formDatum").value = "2026-12-24";
+            document.getElementById("formCode").value = `TR-2026-${String(routes.length + 1).padStart(3, "0")}`;
+            const firstV = vehicles[0];
+            if (firstV) {
+              el.formVoziloId.value = firstV.id;
+              el.formVozac.value = firstV.vozac;
+            }
+            el.formPrihod.value = "800";
+            el.formPdvCheckbox.checked = false;
+            document.getElementById("formKilometraza").value = "350";
+            el.formDnevnica.value = "6000";
+            el.formNocenje.value = "0";
+            el.formNocenjeCheckbox.checked = false;
+          }
+
+          updatePdvPreview();
+          el.routeDrawer.classList.remove("hidden");
+          lucide.createIcons();
+        }
+
+        function closeDrawer() {
+          el.routeDrawer.classList.add("hidden");
+        }
+
+        function openConfirm({ title, message, onConfirm }) {
+          document.getElementById("confirmTitle").textContent = title;
+          document.getElementById("confirmMessage").textContent = message;
+          state.pendingConfirm = onConfirm;
+          el.confirmModal.classList.remove("hidden");
+          el.confirmModal.classList.add("flex");
+          lucide.createIcons();
+        }
+
+        function closeConfirm() {
+          state.pendingConfirm = null;
+          el.confirmModal.classList.add("hidden");
+          el.confirmModal.classList.remove("flex");
+        }
+
+        // Sidebar
+        document.getElementById("collapseBtn").addEventListener("click", () => {
+          state.sidebarCollapsed = !state.sidebarCollapsed;
+          el.sidebar.classList.toggle("collapsed", state.sidebarCollapsed);
+          el.mainContent.classList.toggle("collapsed", state.sidebarCollapsed);
+          el.collapseIcon.setAttribute(
+            "data-lucide",
+            state.sidebarCollapsed ? "panel-left-open" : "panel-left-close"
+          );
+          lucide.createIcons();
+        });
+
+        function toggleMobileSidebar(force) {
+          const isOpen =
+            typeof force === "boolean" ? force : !el.sidebar.classList.contains("mobile-open");
+          el.sidebar.classList.toggle("mobile-open", isOpen);
+          el.mobileBackdrop.classList.toggle("hidden", !isOpen);
+        }
+
+        document.getElementById("mobileMenuBtn").addEventListener("click", () => toggleMobileSidebar());
+        el.mobileBackdrop.addEventListener("click", () => toggleMobileSidebar(false));
+
+        document.querySelectorAll("[data-soon]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            showToast(`Modul „${btn.dataset.soon}“ je deo pune aplikacije TransportManager.`, "info");
+            toggleMobileSidebar(false);
+          });
+        });
+
+        // Jedno dugme '+ Nova tura'
+        document.getElementById("openCreateDrawerBtn").addEventListener("click", () => openDrawer());
+        document.getElementById("closeDrawerBtn").addEventListener("click", closeDrawer);
+        document.getElementById("cancelDrawerBtn").addEventListener("click", closeDrawer);
+        document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
+
+        // Automatsko popunjavanje vozača pri promeni vozila
+        el.formVoziloId.addEventListener("change", () => {
+          const v = vehicles.find((item) => item.id === el.formVoziloId.value);
+          el.formVozac.value = v ? v.vozac : "";
+        });
+
+        // Automatski predlog dnevnice na unos relacije
+        el.formRelacija.addEventListener("input", () => {
+          el.formDnevnica.value = String(getSuggestedRate(el.formRelacija.value));
+        });
+
+        // Live PDV kalkulacija
+        el.formPrihod.addEventListener("input", updatePdvPreview);
+        el.formPdvCheckbox.addEventListener("change", updatePdvPreview);
+
+        // Brzi checkbox za noćenje 3000 RSD
+        el.formNocenjeCheckbox.addEventListener("change", () => {
+          el.formNocenje.value = el.formNocenjeCheckbox.checked ? "3000" : "0";
+        });
+        el.formNocenje.addEventListener("input", () => {
+          el.formNocenjeCheckbox.checked = Number(el.formNocenje.value) === 3000;
+        });
+
+        // Čuvanje forme (dodavanje / izmena)
+        el.routeForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const id = document.getElementById("formRouteId").value;
+          const basePrihod = Number(el.formPrihod.value) || 0;
+          const imaPdv = el.formPdvCheckbox.checked;
+          const pdvIznos = imaPdv ? Math.round(basePrihod * 0.2) : 0;
+          const payload = {
+            id: id || `route-${Date.now()}`,
+            code:
+              document.getElementById("formCode").value.trim() ||
+              `TR-2026-${String(routes.length + 1).padStart(3, "0")}`,
+            datum: document.getElementById("formDatum").value,
+            voziloId: el.formVoziloId.value,
+            vozac: el.formVozac.value.trim(),
+            relacija: el.formRelacija.value.trim(),
+            prihodBezPdv: basePrihod,
+            imaPdv,
+            pdvIznos,
+            prihod: basePrihod + pdvIznos,
+            kilometraza: Number(document.getElementById("formKilometraza").value) || 0,
+            dnevnica: Number(el.formDnevnica.value) || 0,
+            nocenje: Number(el.formNocenje.value) || 0,
+          };
+
+          if (id) {
+            routes = routes.map((r) => (r.id === id ? payload : r));
+            showToast(`Tura ${payload.relacija} je uspešno ažurirana.`, "success");
+          } else {
+            routes.unshift(payload);
+            showToast(`Nova tura ${payload.relacija} je dodata.`, "success");
+          }
+          closeDrawer();
+          render();
+        });
+
+        // Pretraga na submit (dugme Pretraži ili Enter)
+        el.searchForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          state.searchTour = el.searchTourInput.value;
+          state.searchDriver = el.searchDriverInput.value;
+          state.searchDateFrom = el.searchDateFromInput.value;
+          state.searchDateTo = el.searchDateToInput.value;
+          render();
+        });
+
+        // Poništi filtere
+        document.getElementById("resetFiltersBtn").addEventListener("click", () => {
+          state.searchTour = "";
+          state.searchDriver = "";
+          state.searchDateFrom = "";
+          state.searchDateTo = "";
+          el.searchTourInput.value = "";
+          el.searchDriverInput.value = "";
+          el.searchDateFromInput.value = "";
+          el.searchDateToInput.value = "";
+          render();
+          showToast("Filteri su poništeni.", "info");
+        });
+
+        // Select All checkbox
+        el.selectAllCheckbox.addEventListener("change", () => {
+          const filtered = getFilteredRoutes();
+          if (el.selectAllCheckbox.checked) {
+            state.selectedIds = filtered.map((r) => r.id);
+          } else {
+            state.selectedIds = [];
+          }
+          render();
+        });
+
+        document.getElementById("clearSelectionBtn").addEventListener("click", () => {
+          state.selectedIds = [];
+          render();
+        });
+
+        document.getElementById("bulkDeleteBtn").addEventListener("click", () => {
+          if (state.selectedIds.length === 0) return;
+          openConfirm({
+            title: "Brisanje čekiranih tura",
+            message: `Da li ste sigurni da želite da obrišete ${state.selectedIds.length} čekiranih tura?`,
+            onConfirm: () => {
+              routes = routes.filter((r) => !state.selectedIds.includes(r.id));
+              const removed = state.selectedIds.length;
+              state.selectedIds = [];
+              render();
+              showToast(`Obrisano je ${removed} čekiranih tura.`, "delete");
+            },
+          });
+        });
+
+        // Delegirani događaji za checkbox i akcije u tabeli/karticama
+        document.addEventListener("change", (e) => {
+          const cb = e.target.closest("[data-select-id]");
+          if (!cb) return;
+          const id = cb.dataset.selectId;
+          if (cb.checked) {
+            if (!state.selectedIds.includes(id)) state.selectedIds.push(id);
+          } else {
+            state.selectedIds = state.selectedIds.filter((x) => x !== id);
+          }
+          render();
+        });
+
+        document.addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-action]");
+          if (!btn) return;
+          const action = btn.dataset.action;
+          const id = btn.dataset.id;
+          const route = routes.find((r) => r.id === id);
+          if (!route) return;
+
+          if (action === "edit") {
+            openDrawer(route);
+          } else if (action === "delete") {
+            openConfirm({
+              title: "Brisanje ture",
+              message: `Da li ste sigurni da želite da obrišete turu „${route.relacija}“ (${formatDateSr(route.datum)})?`,
+              onConfirm: () => {
+                routes = routes.filter((r) => r.id !== id);
+                state.selectedIds = state.selectedIds.filter((x) => x !== id);
+                render();
+                showToast("Transportna tura je uspešno obrisana.", "delete");
+              },
+            });
+          }
+        });
+
+        // Zatvaranje modala za potvrdu
+        document.getElementById("cancelConfirmBtn").addEventListener("click", closeConfirm);
+        document.getElementById("confirmBackdrop").addEventListener("click", closeConfirm);
+        document.getElementById("acceptConfirmBtn").addEventListener("click", () => {
+          if (typeof state.pendingConfirm === "function") state.pendingConfirm();
+          closeConfirm();
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>

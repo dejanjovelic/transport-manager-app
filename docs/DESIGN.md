@@ -1,6 +1,6 @@
 # TransportManager Design
 
-Status: the design interview for user management was completed on 2026-11-02 (record in `docs/conversations/2026-11-02-user-management-design-interview.md`); the confirmed decisions, including the `/api` no-store middleware, the production seed, and migration on start-up with a pre-migration backup, are ready for planning. The design interview for vehicles-and-drivers management was completed on 2026-11-19; its decisions are under "Vehicles, drivers, and mileage" and "Lifecycle, audit, and concurrent changes" and are ready for planning. The design interview for the application-wide UI restyle started on 2026-11-20 and was completed on 2026-11-21; its decisions are under "Application look and navigation" and are ready for planning. This document is not an implementation plan and does not contain tickets or vertical slices.
+Status: the design interview for user management was completed on 2026-11-02 (record in `docs/conversations/2026-11-02-user-management-design-interview.md`); the confirmed decisions, including the `/api` no-store middleware, the production seed, and migration on start-up with a pre-migration backup, are ready for planning. The design interview for vehicles-and-drivers management was completed on 2026-11-19; its decisions are under "Vehicles, drivers, and mileage" and "Lifecycle, audit, and concurrent changes" and are ready for planning. The design interview for the application-wide UI restyle started on 2026-11-20 and was completed on 2026-11-21; its decisions are under "Application look and navigation" and are ready for planning. The design interview for trips and their reference data (countries, cities, clients, and VAT rates) was completed on 2026-12-25; its decisions are under "Trips", "VAT and currencies", "Countries and cities", "Clients", "Client and city pages", "Lists, filtering, and export", and "Application look and navigation" and are ready for planning. This document is not an implementation plan and does not contain tickets or vertical slices.
 
 ## Goal and scope of the first version
 
@@ -8,7 +8,7 @@ Status: the design interview for user management was completed on 2026-11-02 (re
 - The first version is available only within the same company LAN. Public internet access is not part of the first version.
 - The existing HTML prototype is used only as a functional and visual reference. Data from its `localStorage` storage will not be migrated.
 - The new database starts without prototype business data; a repeatable demonstration data seed will be provided.
-- The production seed automatically adds only required system and reference data: roles, VAT rates, vehicle statuses, expense categories, and the initial country. It does not add users, vehicles, drivers, trips, or expenses.
+- The production seed automatically adds only required system and reference data: roles, VAT rates, vehicle statuses, expense categories, and countries. It does not add users, vehicles, drivers, trips, or expenses.
   - Production seed mechanism (confirmed by the user on 2026-11-02): one dedicated, idempotent production seed class. It runs on every normal server start after pending migrations are applied and before the server takes requests, and in `--bootstrap-admin` and `--recover-admin` right after they apply migrations. A seed failure is logged at Error and stops the start-up or the command with a non-zero exit, before any account is read or written (confirmed for both local commands by the user on 2026-11-03). A database is complete after bootstrap even if the server has never started.
   - Roles: the seed creates `Administrator`, `Operator`, and `Viewer` when missing, looked up by name through `RoleManager`. It never changes or removes an existing role, so an `Administrator` role created earlier with a random Id is kept. `AdministratorBootstrapService` no longer creates the `Administrator` role itself.
   - "Never changes existing" applies to roles only and is not a general rule for the production seed. How the seed treats existing rows of later reference data, such as VAT rates, is decided per data type when that data is added.
@@ -399,7 +399,7 @@ The decision on cookie authentication and same-origin hosting is described in [A
   - The app shows them on an inactive row: the `Neaktivno` label of a vehicle and the `Neaktivan` label of a driver have a tooltip such as `Deaktivirao: Petar Jović, 15.11.2026. Razlog: Prodato 15.11.2026.`
   - Reactivation clears the stored reason, time, and actor; earlier deactivations remain in the audit trail.
 - Deactivating and reactivating a vehicle or driver do not use the optimistic-concurrency version, like user accounts. They check the current state inside the transaction on freshly read data and are rejected with a stable error code only when that state no longer allows the action, for example deactivating an already inactive vehicle (`Vozilo je već neaktivno.`) or reactivating an already active driver. A status change, driver change, or edit made by someone else in the meantime does not block them. (Confirmed by the user on 2026-11-18.)
-- A deactivated vehicle or driver cannot be selected for a new trip, expense, or new assignment but remains visible in historical records and reports.
+- A deactivated vehicle or driver cannot be selected for a new expense or new assignment but remains visible in historical records and reports. For a trip, new or edited, it can be selected only when the trip's completion date is on or before the date of deactivation; see "Trips". (The trip rule was changed by the user on 2026-12-25; before, a deactivated vehicle or driver could not be selected for a new trip.)
 - A deactivated vehicle or driver is read-only except for reactivation, for every role including the administrator. (Confirmed by the user on 2026-11-18.)
   - Its data, its operational status, and its driver assignment cannot be changed. The server rejects such a change with a stable error code and changes nothing.
   - Like a deactivated user account, it stays visible in its list. The UI shows the blocked actions disabled, not hidden, with a short Serbian explanation (for example `Neaktivan vozač se ne može menjati.`), following the existing rule for buttons blocked by a rule.
@@ -408,7 +408,7 @@ The decision on cookie authentication and same-origin hosting is described in [A
 - Deactivating a driver removes their current vehicle assignment but does not change historical trips.
 - Only an administrator can restore a soft-deleted trip/expense or reactivate a vehicle/driver.
 - A reactivated vehicle receives the operational status `AVAILABLE` (`Slobodno`) and remains without a currently assigned driver; the previous status and assignment are not restored automatically.
-- An operator cannot deactivate or manage the lifecycle of countries, cities, VAT rates, or other reference data; an administrator has that right.
+- An operator cannot deactivate or manage the lifecycle of cities, clients, or other reference data; an administrator has that right. Countries have no lifecycle (see "Countries and cities"), and VAT rates change only with a new version of the application (see "VAT and currencies").
 - A viewer has no right to soft-delete, deactivate, restore, or reactivate.
 - The first version has no function for physically deleting business or audit data; data is retained without a time limit.
 - Used reference data and users are deactivated instead of deleted.
@@ -443,6 +443,7 @@ The context of the data-retention decision is described in [ADR-0003](adr/0003-a
 - Selecting a vehicle can preselect its currently assigned driver, but the operator can select a different driver for the specific trip.
 - Changing the vehicle's current driver does not change historical trips.
 - A vehicle's estimated mileage equals its starting mileage when the vehicle was entered plus the sum of the distances of all its trips that are not soft-deleted.
+  - The exact distances, with their decimal place, are added, and only the final result is rounded to whole kilometers with `MidpointRounding.AwayFromZero` (`125.470,5` becomes `125.471`). The vehicle list keeps showing whole kilometers. (Confirmed by the user on 2026-12-25.)
 - Starting mileage is a required nonnegative value in whole kilometers; the value `0` is permitted.
 - Starting mileage stays editable after the vehicle is created, through `Izmeni`, by an operator or an administrator, so that an entry error can be corrected. The change immediately changes the derived estimated mileage, and the audit entry records the old and new values. (Confirmed by the user on 2026-11-18.)
 - Creating, editing, moving, soft-deleting, and restoring a trip changes the derived estimated mileage of the affected vehicles.
@@ -595,19 +596,117 @@ The context of the data-retention decision is described in [ADR-0003](adr/0003-a
 
 ## Trips
 
+- Scope of the trips feature (confirmed by the user on 2026-12-25): completed trips and the reference data they need, which are countries, cities, clients, and VAT rates. Expenses, fuel, service tracking (including the mileage-based service reminders deferred under "Vehicles, drivers, and mileage"), and reports are out of scope.
+- `docs/ui/maketa-ture.html` is a visual reference only. Where it differs from this document, this document wins. (Confirmed by the user on 2026-12-25.)
+- A trip has no code. The mockup's `Šifra ture` is not built. (Confirmed by the user on 2026-12-25.)
+- A trip has exactly one client, chosen from the client list, and one price for the whole trip. The client is the company that is invoiced for the transport. The company has many clients. (Confirmed by the user on 2026-12-25.)
+  - An unloading stop can be at another company that receives the goods. That company is not a client of the trip.
+  - A trip is never split between clients.
+- The trip page shows summary cards, and they show revenue without VAT. (Confirmed by the user on 2026-12-25.)
+  - The revenue card shows the total in EUR and, under it, the total in RSD, the same order as in the list. Each total is the sum of the trips' own amounts in that currency; no single rate is applied to a total. (Confirmed by the user on 2026-12-25.)
+  - The trip list also shows both amounts of a trip: EUR always on the first line and RSD always on the second, in the same text size and without bold text, so that prices are easy to compare down the column. The list does not show which currency was agreed; `Detalji` says it in words, for example `Dogovoreno u: RSD`.
+  - The list amounts are without VAT, under the column title `Cena bez PDV-a`, with the VAT rate as a small label, for example `PDV 20%`. So the prices in the list add up to the total on the card. The trip form shows the VAT amount and the total with VAT.
+  - The cards are revenue, the number of trips, `Kilometri`, and the per diems with the overnight stays in RSD. The `Kilometri` card shows one decimal place. (Confirmed by the user on 2026-12-25.)
+  - The cards cover every trip that matches the active filters, on all pages of the list, not only the trips on the screen.
+- The trip page opens with the current month: `Datum od` and `Datum do` are filled in with its first and last day, for example 01.03. and 31.03. The user can change or clear the dates; with empty dates, all trips are shown. (Confirmed by the user on 2026-12-25.)
+  - When a saved trip does not match the dates that are currently shown, the success message says that the trip is saved but is outside the shown period, and includes the trip's date, so that the user does not think it was lost and enter it again.
+- Trip list columns and sorting (confirmed by the user on 2026-12-25):
+  - Columns: `Datum`, `Relacija`, `Klijent`, `Vozilo` (the plate), `Vozač`, `Cena bez PDV-a` (the two amounts and the small VAT label), `Kilometri`, and `Akcije`.
+  - `Relacija` shows the cities of all stops in order, on more lines if needed, for example `Šabac → Valjevo → Bor`. Two stops in the same city show the city twice, for example `Šabac → Novi Sad → Novi Sad`.
+  - The companies at the stops, the route note, the per diem, and the overnight stay are not in the list; they are in `Detalji`.
+  - The distance of a trip is labelled `Kilometri` in the list, the form, and `Detalji`, not `Kilometraža`, which on the vehicle list means the total mileage of a vehicle.
+  - Sorting: `Najnovije` (the starting value), `Najstarije`, `Najveća cena` (compared in EUR), and `Najviše kilometara`. For trips with the same date, the last entered trip comes first.
+  - On a narrow screen each trip is a card with the route as its heading and the same data under it.
+- Trip list filters (confirmed by the user on 2026-12-25): `Datum od` and `Datum do`, a choice of client, a choice of vehicle, a choice of driver, and a text search for the route.
+  - The text search looks only at the stops (city and company name) and the route note. It does not look at the client, so that the totals on the cards stay exact for a chosen client.
+  - The client, vehicle, and driver filters also offer inactive records, marked as inactive. In the client filter the user can type to find a client.
+  - The choices apply immediately. The route text applies on Enter or `Pretraži`, and together with a change of another filter, as on the other lists.
+  - A date applies as soon as it is complete and valid, or when it is chosen in the calendar. While the user is still typing a date, the list does not change. An empty date is valid and means no limit on that side.
+  - One button clears all filters and returns to the current month. It exists only on the trip page.
+  - On a narrow screen the filters are in the shared filter box; see "Narrow-screen filter box". The summary cards exist only on the trip page.
+- Deleted trips (confirmed by the user on 2026-12-25): only an administrator sees a filter `Postojeće` / `Obrisane` on the trip page, with `Postojeće` as the starting value. The server also gives deleted trips only to an administrator.
+  - With `Obrisane`, the list shows the soft-deleted trips with the deletion reason, who deleted them, and when. The only change action on a row is `Vrati` (restore). The other filters still work, and the summary cards are hidden.
+  - In the narrow-screen filter box, `Obrisane` counts as an active filter and is shown in the line under the title. `Postojeće` is not shown there; this is an exception to the rule that the status is always in the line.
+  - `Vrati` asks for confirmation, like reactivating a driver. The confirmation shows the trip's date, client, and vehicle.
+  - A trip can be restored also when its vehicle, driver, client, or a city is now inactive. It keeps those values.
+- Trip details (confirmed by the user on 2026-12-25): `Detalji` opens a read-only side panel with all the data of one trip, for every role: the stops with their companies, the route note, the price, the VAT amount, the total with VAT, the exchange rate, the per diem, the overnight stay, and the rest of the trip's data. For a deleted trip, which only an administrator can see, the panel also shows the deletion reason, who deleted it, and when.
+- Trip row and card actions: see "Trip rows" under "Row actions in lists".
+- Similar-trip warning (confirmed by the user on 2026-12-25): when the user saves a new trip and a trip with the same date, vehicle, and client already exists, the application does not save yet and shows a warning.
+  - The warning shows every similar trip, each with its route, driver, and price. The buttons are `Sačuvaj ipak`, which saves the trip, and `Nazad na unos`, which returns to the form with everything entered still there.
+  - The stops are not compared. Soft-deleted trips do not count. Editing an existing trip shows no such warning.
+  - The confirmation for `Vrati` shows the same warning when a similar trip that is not deleted already exists; the administrator can still restore the trip.
+- Trip field limits and messages (confirmed by the user on 2026-12-25). The API enforces the limits and the form repeats them. Texts that are not listed follow the existing pages.
+  - `Datum`: required, not in the future. `Datum ture je obavezan i ne može biti u budućnosti.`
+  - Vehicle, driver, client, currency, VAT rate, and the city of a stop: required. `Izaberite vozilo.`, and the same form for the others.
+  - Stops: 2 to 20. `Tura mora imati od 2 do 20 mesta.` Order: `Prvo mesto mora biti utovar, a poslednje istovar.`
+  - Company name at a stop: optional, at most 100 characters. `Naziv firme može imati najviše 100 karaktera.`
+  - Route note (`Napomena`): optional, at most 1000 characters. `Napomena može imati najviše 1000 karaktera.`
+  - `Kilometri`: greater than 0, at most 10.000, at most one decimal place. `Kilometri moraju biti veći od 0 i najviše 10.000, sa najviše jednom decimalom.`
+  - Price: greater than 0, at most 20.000 for EUR or 2.500.000 for RSD, at most two decimal places. The message shows the limit of the chosen currency: `Cena mora biti veća od 0 i najviše 20.000 EUR, sa najviše dve decimale.` or `Cena mora biti veća od 0 i najviše 2.500.000 RSD, sa najviše dve decimale.`
+  - Exchange rate: greater than 0, at most 1.000, at most four decimal places. `Kurs mora biti veći od 0 i najviše 1.000, sa najviše četiri decimale.`
+  - `Dnevnica`: required, 0 to 200.000 RSD, at most two decimal places. `Dnevnica je obavezna i mora biti od 0 do 200.000, sa najviše dve decimale.`
+  - `Noćenje`: optional, 0 to 200.000 RSD, at most two decimal places. `Noćenje mora biti od 0 do 200.000, sa najviše dve decimale.`
+  - Deletion reason: required, at most 500 characters. `Razlog brisanja je obavezan i može imati najviše 500 karaktera.`
+- Trip refusals (confirmed by the user on 2026-12-25):
+  - Driver or vehicle inactive on the trip date: `Vozač Petrović Marko je deaktiviran 24.12.2026. i ne može se izabrati za turu posle tog datuma.`, and the same form for a vehicle.
+  - Client or city that was deactivated while the user was entering the trip: `Klijent Metalac je neaktivan i ne može se izabrati.`, and the same form for a city. This does not apply to a value that an edited trip already has.
+  - Stale version: `Tura je u međuvremenu izmenjena. Učitajte ponovo i ponovite izmenu.`
+  - Edit of a deleted trip: `Obrisana tura se ne može menjati.`
+- Trip messages that do not stop saving (confirmed by the user on 2026-12-25):
+  - Rate filled in from another trip: `Kurs je preuzet iz druge ture sa istim datumom.`
+  - Rate that differs by more than 5%: `Kurs se razlikuje više od 5% od poslednjeg sačuvanog. Proverite da li je tačan.`
+  - Similar trip: `Već postoji slična tura za isti datum, vozilo i klijenta.`
+  - Saved outside the shown dates: `Tura od 27.02.2026. je sačuvana, ali je van prikazanog perioda.`
+- Follows from existing rules (confirmed by the user on 2026-12-25):
+  - Create, edit, and delete of a trip, and create and edit of a client or city, use the `OperatorOrAdministrator` policy. Restoring a trip and deactivating or reactivating a client or city use the `Administrator` policy. Reading uses the normal-session policy, except for deleted trips.
+  - Trips, clients, and cities have an integer `Version` like vehicles and drivers, checked on edit. Deleting and restoring a trip, and deactivating and reactivating a client or city, do not send a version; like deactivating a vehicle or driver, they check the current state inside the transaction.
+  - Every successful change of a trip, client, or city writes an audit entry in the same transaction, in the shape used for vehicles and drivers.
+  - The API follows the vehicle and driver API pattern: stable error codes with the Serbian messages, page shape, list query rules, and the anti-forgery header.
+- There is no bulk delete of trips; the mockup's checkboxes and `Obriši čekirane ture` are not built. (Confirmed by the user on 2026-12-25.)
 - The first version records only completed trips; it does not support planned or canceled trips, and a trip has no `Aktivna/Pasivna` status.
 - The trip completion date is a required calendar date without a time component and must not be in the future relative to the server's local date. Today and earlier dates are permitted.
-- A trip references an origin and destination city and can have an optional route note.
-- The origin and destination city may be the same; even then, a route note is not required.
+- A trip has an ordered list of stops. Each stop has a city and a type, loading or unloading, and a trip has at least one stop of each type. This replaces the single origin and destination city. (Changed by the user on 2026-12-25.)
+  - A stop also has an optional company name as free text, for both loading and unloading stops. It is not connected to the client list and is not used for grouping, counting, or reports. When it is empty, the application shows only the city. (Confirmed by the user on 2026-12-25.)
+  - The first stop must be a loading and the last stop must be an unloading; between them, any order of types is allowed. A trip that breaks this rule is refused with a message that explains it. (Confirmed by the user on 2026-12-25.)
+  - The form for a new trip starts with two empty stops: first a loading, then an unloading. The user can add stops, remove them, and change their order. (Confirmed by the user on 2026-12-25.)
+  - Editing the stops in the trip form (confirmed by the user on 2026-12-25):
+    - Each stop has two ordinary arrow buttons, `↑` and `↓`, that swap it with the stop above or below. Its city, type, and company name move with it. `↑` is off on the first stop and `↓` is off on the last stop. There is no dragging and no new library.
+    - After a move, the focus stays on the used arrow of the moved stop. When the stop reaches the first or the last place and that arrow turns off, the focus moves to the other arrow of the same stop.
+    - `Dodaj mesto` adds an empty stop at the end, already set to unloading; the user can change the type.
+    - Each stop has a remove button, which is off when only two stops are left.
+    - The order rule is checked on save, not while the user is moving stops.
+- A trip can have an optional route note. Loading and unloading may be in the same city; even then, a route note is not required.
+- Inactive values on a trip (confirmed by the user on 2026-12-25):
+  - An edited trip can keep the inactive vehicle, driver, client, cities, and VAT rate that it already has. The edit form marks such a value as inactive.
+  - A client, city, or VAT rate that is newly chosen for a trip must be active.
+  - An inactive driver or vehicle can be chosen for a trip, new or edited, when the trip's completion date is on or before the date of deactivation. Example: a driver deactivated on 24.12.2026. can be chosen for a trip of 03.12.2026. but not for a trip of 25.12.2026. The list of choices marks such a driver or vehicle as inactive.
+  - The server checks the driver and vehicle rule on every save, also when only the trip date is changed. So moving a trip to a date after the deactivation of its driver or vehicle is refused, even though the trip already has that driver or vehicle.
+  - The date of deactivation is the server's local calendar date of the stored UTC moment, the same "today" rule that trip completion dates use.
+- Drivers with the same first and last name (confirmed by the user on 2026-12-25): each of them is always shown with the driver's number, for example `vozač br. 12`. The number is the driver's existing internal identifier, so it never changes and is never repeated. A driver whose name is unique is shown by name only.
+  - Trip form (driver choice): name, number, and the assigned vehicle's plate and the phone number if they exist.
+  - Trip list: name, with the number in small text under it; no phone number and no plate, because the row already shows the vehicle of that trip.
+  - Drivers page (`/vozaci`): name and number. This is a small change to the existing page.
+  - Driver filter on the trip page and `Detalji` of a trip: name and number.
+  - Driver choice in `Dodeli vozača` and `Novo vozilo`: name and number. This is a small change to the existing dialog and form.
+  - Inactive drivers also count when the application checks whether a name is repeated.
+- The user can add a new client and a new city directly from the trip form, in a small form, without losing what is already entered in the trip. (Confirmed by the user on 2026-12-25.)
 - Trip distance is required, strictly greater than zero, and expressed in kilometers with no more than one decimal place.
 - The trip price can be expressed only in EUR or RSD. The currency is required, has no default value, and the operator must explicitly select it before saving.
 - The trip-price net amount is required, strictly greater than zero, and has no more than two decimal places.
 - A VAT rate is required for every trip. The operator must explicitly select one active `PdvStopa` value; the field has no default value, and the trip cannot be saved without a selection.
-- Per diem and overnight stay are optional amounts in RSD, must be nonnegative, and may have no more than two decimal places. An empty value is treated as `0` when saved.
-- For an EUR trip, the EUR/RSD exchange rate is a required field that the operator can freely enter or change; for an RSD trip, the rate is neither displayed nor stored as an applied value.
+- The per diem is a required amount in RSD that the user types in freely for each trip. It must be nonnegative, so `0` is allowed, and may have no more than two decimal places. An empty value is rejected, and the application suggests no amount. (Changed by the user on 2026-12-25; it was optional before.)
+- The overnight stay is an optional amount in RSD, must be nonnegative, and may have no more than two decimal places. An empty value is treated as `0` when saved.
+- Every trip stores an EUR/RSD exchange rate, also when its price is in RSD, so every trip has an amount in both currencies; the reasons are in [ADR-0008](adr/0008-store-exchange-rate-on-every-trip.md). The rate is required and the user types it in. (Changed by the user on 2026-12-25; before, an RSD trip had no rate.)
+  - The rate is the middle rate of the National Bank of Serbia for the trip's completion date. On a day without a new rate, such as a weekend, the user types in the last published rate. The application does not check the rate against the bank and does not download it; downloading may be added later.
+  - The agreed amount is kept as entered. The other amount is calculated with the trip's own rate: an EUR price is multiplied by it, and an RSD price is divided by it.
 - The exchange rate must be strictly greater than zero and may have no more than four decimal places. Final monetary amounts from conversion and calculation are rounded to two decimal places using `MidpointRounding.AwayFromZero` (`10,125` becomes `10,13`).
-- A new EUR trip is prefilled with the rate from the previously recorded trip, but the operator must clearly see and explicitly confirm the rate before saving; prefilling alone is not confirmation.
-- Every EUR trip stores its own exchange rate so future changes do not alter historical amounts.
+- Filling in the exchange rate (changed by the user on 2026-12-25; this replaces the prefill from the previously recorded trip and its explicit confirmation):
+  - When another trip with the same completion date exists, the application fills in that trip's rate. When those trips have different rates, it uses the most recently saved one. Soft-deleted trips do not count.
+  - A short text under the field says that the rate comes from another trip with that date. The user can change the rate, and no separate confirmation is needed.
+  - When there is no rate for that date, the field is empty and required. The application never suggests a rate from another date and has no default rate.
+  - When the user changes the trip date, the application fills in the rate for the new date, or empties the field when there is none.
+- Exchange-rate warning (confirmed by the user on 2026-12-25): when the user types a rate that differs by more than 5% from the most recently saved rate, the form shows a warning and asks the user to check it. The user can still save. When there is no earlier rate, there is no warning. Example: with a last saved rate of 117, typing 171 shows the warning.
+- Each trip stores its own exchange rate, so changing the rate on one trip never changes another trip.
 - The first version does not display profitability per trip.
 - A trip displays revenue and known direct items, but fuel is neither estimated nor allocated to the trip.
 
@@ -656,23 +755,63 @@ The context of the data-retention decision is described in [ADR-0003](adr/0003-a
 - A separate `PdvSePrimenjuje` boolean is not stored; treatment is derived from the selected VAT rate.
 - A trip and expense store a reference to the rate, a snapshot of the numeric rate, the net amount, VAT amount, total amount, and currency.
 - VAT amounts, currency conversions, and final monetary amounts are consistently rounded to two decimal places using `MidpointRounding.AwayFromZero`.
-- A used VAT rate is not deleted; it may be deactivated for future entries.
+- There is no page for VAT rates: nobody adds, edits, or deactivates them in the application. The three rates come with the production seed. (Changed by the user on 2026-12-25; before, an administrator could deactivate a rate.)
+  - When the law changes a rate, a new version adds the new rate and keeps the old one active for a while, because users may still enter trips completed before the change. A later version deactivates the old rate.
+  - The application does not check the rate against the trip date.
+- A used VAT rate is not deleted; a new version may deactivate it for future entries.
 - Changing a reference rate must not retroactively alter historical records.
 
 ## Countries and cities
 
-- `Drzava` is a reference entity with a name, ISO code, and active status.
-- `Grad` belongs to a country and has a name, postal code, abbreviation, and active status.
-- A trip's origin and destination reference cities.
-- Administrators and operators can enter cities.
-- The combination of country and postal code must be unique; the same postal code cannot belong to two cities within the same country, while an identical number in different countries is not considered a duplicate.
-- A normalized city name can be repeated within the same country only when the postal code differs. Because the combination of country and postal code is unique, the same name and same postal code in the same country cannot produce a duplicate.
+- `Drzava` is a reference entity with a name and an ISO code. The application comes with a ready list of the European countries, including Turkey, added by the production seed. There is no page for countries: nobody adds, edits, or deactivates them in the application, and a country outside the list comes with a new version. (Changed by the user on 2026-12-25; before, a country had an active status and an administrator could deactivate it.)
+  - The approved list has 47 entries (confirmed by the user on 2026-12-25): Albanija `AL`, Andora `AD`, Austrija `AT`, Belgija `BE`, Belorusija `BY`, Bosna i Hercegovina `BA`, Bugarska `BG`, Crna Gora `ME`, Češka `CZ`, Danska `DK`, Estonija `EE`, Finska `FI`, Francuska `FR`, Grčka `GR`, Holandija `NL`, Hrvatska `HR`, Irska `IE`, Island `IS`, Italija `IT`, Kipar `CY`, Kosovo `XK`, Letonija `LV`, Lihtenštajn `LI`, Litvanija `LT`, Luksemburg `LU`, Mađarska `HU`, Malta `MT`, Moldavija `MD`, Monako `MC`, Nemačka `DE`, Norveška `NO`, Poljska `PL`, Portugal `PT`, Rumunija `RO`, Rusija `RU`, San Marino `SM`, Severna Makedonija `MK`, Slovačka `SK`, Slovenija `SI`, Srbija `RS`, Španija `ES`, Švajcarska `CH`, Švedska `SE`, Turska `TR`, Ujedinjeno Kraljevstvo `GB`, Ukrajina `UA`, Vatikan `VA`.
+  - `Kosovo` is a separate entry because goods sent there have their own customs and VAT procedure, and these trips must be told apart from domestic ones. Its code `XK` is not an official ISO code; the other 46 codes are.
+  - The country never decides the VAT rate; the user chooses the rate on each trip.
+- `Grad` belongs to a country and has a name, postal code, and active status. It has no abbreviation. (The abbreviation was removed by the user on 2026-12-25.)
+- Each city is entered once, with one main postal code, even if it has several. (Confirmed by the user on 2026-12-25.)
+- In the form for a new city, Serbia is selected in advance and the user can change it. (Confirmed by the user on 2026-12-25.)
+- Each stop of a trip references a city.
+- Administrators and operators can enter and edit cities. An edit can also change the country and the postal code. A trip refers to its cities and keeps no copy of their data, so all trips that use the city then show the new data. (Editing confirmed by the user on 2026-12-25.)
+- The user enters the postal code that the company uses in its documents. The application does not check which postal system a code belongs to, for example for a city in Kosovo. (Confirmed by the user on 2026-12-25.)
+- The combination of country, postal code, and name must be unique; the application refuses only a city that repeats all three. The name comparison ignores letter case and extra spaces. (Changed by the user on 2026-12-25; before, a postal code could belong to only one city in a country, but small places often share the code of a bigger place nearby.)
+  - Two places in one country can share a postal code when their names differ, and can share a name when their postal codes differ.
+  - When a mistyped city and the correct one both exist, the mistyped one cannot be renamed to the correct name, because that would be a full repeat. The user chooses the correct city on the affected trips, and an administrator deactivates the wrong one. There is no function for joining two cities.
+- The city choice on the trip form shows the name, the postal code, and the country, so that the user can see that a place already exists and can tell apart places with the same name. (Confirmed by the user on 2026-12-25.)
 - A city that has been used is not deleted but deactivated.
-- The seed contains at least Serbia; other countries and cities can be added when the need arises.
+- The seed adds no cities; users add them when the need arises.
+
+## Clients
+
+- A client has three required fields: name, tax number, and city. The tax number is required because every client is a company that is invoiced and its tax number is known. The first version keeps no street address, contact person, phone, or email for a client. (Confirmed by the user on 2026-12-25.)
+  - The tax number also accepts foreign tax numbers, so it is not limited to the Serbian 9-digit format (`PIB`).
+  - The client's city is free text and is not connected to the city list. It helps users recognize the client, because they do not know tax numbers by heart.
+  - The client choice on the trip form shows the name and the city, and its search works by name, city, and tax number. The trip list shows only the client's name.
+- Two clients cannot have the same tax number, and two clients cannot have the same name. The name check also catches a repeated client whose tax number was mistyped. (Confirmed by the user on 2026-12-25.)
+  - The name comparison ignores letter case and extra spaces, so `Metalac` and `metalac` are the same name, while `Metalac` and `Metalac doo` are different names. Two different companies with the same name must be entered with different names, for example `Metalac (Austrija)`.
+  - The tax number comparison ignores letter case, spaces, hyphens, dots, and slashes.
+  - Both checks include inactive clients. When the existing client is inactive, the message says so, so that the user knows to ask an administrator to reactivate it.
+- Administrators and operators can add and edit clients. Only an administrator can deactivate or reactivate a client, as for all reference data. A viewer can only view clients. (Confirmed by the user on 2026-12-25.)
+- A trip refers to its client and keeps no copy of the client's name, so after a name change every trip of that client, including old ones, shows the current name. The old name stays in the audit trail. (Confirmed by the user on 2026-12-25.)
+- Editing a client's tax number is only for correcting a typing mistake. A company with a new tax number is added as a new client and the old client is not edited, so the old trips stay with the old company. This is a rule for users; the application cannot tell a correction from a new number and does not enforce it. (Confirmed by the user on 2026-12-25.)
+
+## Client and city pages
+
+- Clients (`Klijenti`) and cities (`Gradovi`) each have their own page that works like the driver page. Every role with a normal session can open them. (Confirmed by the user on 2026-12-25.)
+  - Their menu entries are in their own side-menu group `Šifarnici`, below the pages that people use every day.
+  - Client list: columns `Naziv`, `Grad`, `PIB`, status, and actions; search by name, city, and tax number; status filter; sorting by name (the starting value) or city.
+  - City list: columns `Naziv`, `Poštanski broj`, `Država`, status, and actions; search by name and postal code; status and country filters; sorting by name (the starting value) or country.
+  - The tax number is labelled `PIB` in the list, the form, and the messages, also for foreign tax numbers.
+  - Row actions: an operator and an administrator see `Izmeni`; an administrator also sees `Deaktiviraj` or `Ponovo aktiviraj`, as a button in the row when it fits ("Single row action as a button"; measured when the list is planned). A viewer sees no buttons.
+  - Both lists start with active records. An inactive client or city cannot be edited until an administrator reactivates it.
+  - Deactivating a client or city asks for confirmation but not for a reason, unlike a driver or vehicle. The audit trail stores who did it and when.
+  - Field limits (confirmed by the user on 2026-12-25), all fields required: client name at most 200 characters; client's city at most 100; tax number 2 to 30 characters, only letters, digits, spaces, `-`, `.`, and `/`, with at least one digit; city name at most 100; postal code at most 12 characters, only letters, digits, spaces, and `-`.
+  - Refusals (confirmed by the user on 2026-12-25): `Klijent Metalac već postoji.`; `Klijent sa PIB-om 100123456 već postoji: Metalac.`; `Grad Bor (19210, Srbija) već postoji.` When the existing record is inactive, the message continues with `Neaktivan je. Obratite se administratoru da ga ponovo aktivira.`
+  - Editing a client or city checks its version, as for a driver: `Klijent je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.`, and the same form for a city.
+  - The rest follows the shared list rules: create and edit open in the side panel, and on a narrow screen the filters are in the shared filter box.
 
 ## Lists, filtering, and export
 
-- Vehicle, trip, expense, driver, city, and user lists use server-side pagination, filtering, and sorting.
+- Vehicle, trip, expense, driver, client, city, and user lists use server-side pagination, filtering, and sorting.
 - On-screen lists have a fixed maximum of 25 rows per page; the user does not select the page size.
 - A paginated response contains the page number, `pageSize = 25`, total result count, and total page count.
 - Excel `.xlsx` export includes all results matching the active filters, independently of on-screen pagination.
@@ -680,6 +819,7 @@ The context of the data-retention decision is described in [ADR-0003](adr/0003-a
 - In the first version, PDF is produced through browser `Print to PDF`; a separate server-side PDF generator has not been confirmed.
 - The backend reapplies authorization and filters during export.
 - Export is recorded in the audit trail.
+- Excel export and print views are not part of the trips feature. They are designed later, once for all business lists, right after the expenses feature and before the application is used in the company. (Confirmed by the user on 2026-12-25.)
 
 ## Application look and navigation
 
@@ -735,6 +875,10 @@ The mockup is a visual reference only: wherever it differs from this document, t
       - Table: it needs at least 649 px (572 px with `Još ▾`). The room is 1165 px at 1280 px with the side menu hidden and 1166 px at 1521 px with it open, so it fits.
       - Card at 360 px: `Izmeni` and `Ponovo aktiviraj` need 234 px together. The room is 272 px on a phone and 257 px where a scrollbar takes 15 px, so they stay on one line. At 320 px (232 px of room) `Ponovo aktiviraj` wraps below `Izmeni`; that is narrower than the 360 px the rule covers.
   - Vehicle and driver rows (confirmed by the user on 2026-11-21; changed by the user on 2026-12-15 with the rule above, and for drivers on 2026-12-24 with "Single row action as a button"): a vehicle row shows `Izmeni` and `Još ▾`. The menu holds `Promeni status` first, then `Dodeli vozača`, and, for an administrator, the status action last. A driver row shows `Izmeni` and, for an administrator, the status action as a button: `Deaktiviraj` on an active driver, `Ponovo aktiviraj` on an inactive one. It has no `Još ▾` button. On any list, a role with no item in a menu gets no `Još ▾` button. (Until 2026-12-15 the administrator's status action was a row button, and a driver row had no `Još` menu.) (From 2026-12-15 to 2026-12-24 a driver row showed an administrator `Još ▾` holding only the status action.)
+  - Trip rows (confirmed by the user on 2026-12-25), an exception to the rule of at most `Izmeni` and one more button, and to "Single row action as a button": `Detalji` is always a visible button, for every role. For an operator and an administrator, `Izmeni` is next to it, followed by `Još ▾`, which holds `Obriši`. A viewer sees only `Detalji`. A deleted trip shows `Detalji` and `Vrati`.
+    - Measured on 2026-12-25 in headless Edge with the application's styles and the Inter font, before the page exists, with eight assumed columns (date, route, client, vehicle, driver, price, distance, actions) and long values:
+      - Table: it needs at least 1017 px, and the room is 1165 px at 1280 px with the side menu hidden, so it fits. Measure again when the columns are final.
+      - Card at 360 px: `Detalji`, `Izmeni`, and `Još ▾` need 246 px together. The room is 272 px on a phone and 257 px where a scrollbar takes 15 px, so they stay on one line. At 320 px (232 px of room) `Još ▾` wraps to a second line.
   - The deactivation tooltip of the `Neaktivno` (vehicle) and `Neaktivan` (driver) label opens on a tap as well, with the same bubble and the same rules as a blocked button's reason bubble (one open at a time; a second tap, a tap elsewhere, Escape, or focus leaving closes it; never clipped). (Confirmed by the user on 2026-11-21.)
   - The confirmed "disabled, not hidden" rule applies inside the menu: a blocked action stays in the menu, greyed out, with its explanation shown as visible small text on a second line of the item (for example `Otključaj` with the not-locked explanation). Activating a blocked item does nothing. The mockup's hiding of `Otključaj nalog` on an account that is not locked is not adopted.
   - A blocked menu item uses `aria-disabled="true"`, not the `disabled` attribute, so arrow keys still move to it and screen readers read it; its explanation text is linked to it with `aria-describedby`.
@@ -826,6 +970,11 @@ The mockup is a visual reference only: wherever it differs from this document, t
   - On a failed list request, the switch behaves exactly like today's dropdown, so the highlighted button never disagrees with the list shown. Today's behavior (from `UsersPage.tsx`; it was not written down before): the control shows the new value at once, and the list of the previous value is not kept (the query has no `placeholderData`). `Učitavanje korisnika...` is shown while loading. On failure no list is shown: a connectivity failure shows the shared connection notice with its retry, `403` shows `Nemate pravo pristupa ovoj stranici.`, any other failure shows `Lista korisnika trenutno nije dostupna.`, and `401` is handled centrally as a session loss. This applies to a value whose list is not yet cached. If the newly selected value's own list is already cached from an earlier read in the same tab (an unused list stays cached for 5 minutes), that list shows at once; if its reload then fails, the cached list stays on screen with the failure handling above (for example the connection notice). The button and the list still agree, because the list belongs to the selected value. (Clarified by the user on 2026-11-23, after Slice 03 Review 2.) `DATABASE_BUSY` does not occur on list reads, because it is returned only by writes. The restyle keeps this: the list of a previous filter is never shown under a newly selected button.
 - Filter labels (confirmed by the user on 2026-11-21): every filter keeps its visible label above it (`Status`, `Uloga`, `Sortiranje`, `Pretraga` on the user list), restyled small and compact to fit the mockup's typography; the mockup's unlabelled toolbar is not adopted. Option texts stay plain values as today (for example `Prezime`, `Ime`, `Korisničko ime`; `Sve uloge` for no role filter), with no prefixes such as `Sortiraj:` and no extra wording. Future filter bars (drivers, vehicles, and later lists) follow the same rule.
   - Exception for a checkbox filter (decided by the user on 2026-12-22, vehicles-and-drivers Slice 11): a checkbox such as `Samo sa upozorenjem` on `/vozila` carries its visible label to the right of the box, not above it, and a click on the label also toggles the box. The box lines up with the bottom of the other controls.
+- Narrow-screen filter box (confirmed by the user on 2026-12-25): a shared rule for the user, driver, and vehicle lists, the trip list, and every later list. At a screen width of 860 px or less, all filters, including dates and the sort, are in one box that opens and closes on click and is closed at the start. On a wide screen the filters stay always visible.
+  - The box title shows the number of active filters, for example `Filteri (1)`. A filter counts as active only when the user changed it from its starting value. Dates and the sort are not counted.
+  - Under the title, also when the box is closed, one line of plain text shows what limits the list: the status, the dates, and the active filters, for example `01.03.2026. – 31.03.2026. · Metalac`. It does not show the sort.
+  - The status is always in the line, also at its starting value, because that value hides records too. Example: the driver list shows `Aktivni` at the start, and `Aktivni · Sa vozilom` after the user chooses drivers with a vehicle. At its starting value the status is still not counted in the title.
+  - The three existing lists get the box in a separate small slice before the trip list is built.
 - Active-accounts card (confirmed by the user on 2026-11-21): on the user list, the line `Aktivnih naloga: N` is replaced by the mockup's card labelled `Aktivni nalozi`, showing `N / 6` and a progress bar. As today, the card appears only once the list has loaded, and its count is the same whatever filter is selected (`activeAccountCount`).
   - Note below the count: with fewer than six active accounts, `Slobodnih mesta: {6 − N}.` (for example `Slobodnih mesta: 2.`; the form is correct for every number 1–5, so no plural handling is needed). With exactly six, `Dostignut je najveći dozvoljeni broj aktivnih naloga.` With more than six, the existing over-limit warning word for word, `Aktivno je {N} naloga, a dozvoljeno je najviše 6. Broj aktivnih naloga može se smanjiti samo deaktivacijom.`, still announced as an alert (`role="alert"`). It replaces the separate warning paragraph; the mockup's texts `Može još …`, `Dostignut limit — …`, and `Upozorenje: više od 6 aktivnih naloga.` are not used.
   - At six the card uses the mockup's amber state and above six its red state. The bar fills to at most 100 %. The bar is decorative (hidden from screen readers); only the text is read.

@@ -44,6 +44,10 @@ This document contains the project's stable terminology. Material decisions and 
 - **Vehicle operational status** — the manually selected current state of the vehicle, represented internally by the stable codes `AVAILABLE`, `IN_SERVICE`, or `ON_TRIP` and displayed in the Serbian UI as `Slobodno`, `Na servisu`, or `Na turi`; it is separate from the `Active`/`Inactive` lifecycle, displayed in the Serbian UI as `Aktivan`/`Neaktivan`.
 - **Driver** — a separate business entity; a driver may currently be assigned to at most one vehicle, while each trip retains the driver who completed it.
 - **Trip** — exclusively a completed transport trip; it has no active/inactive operational status, and planning and cancellation are not part of the first version.
+- **Trip Stop** — one place on a trip where goods are loaded or unloaded; the stops of a trip are ordered, and a stop can also carry the name of the company at that place. Example: loading in Šabac, then unloading in Bor at `Metalac`.
+- **Client** — the company that is invoiced for a trip; each trip has exactly one. A company that only receives goods at an unloading stop is not the client of that trip.
+- **Tax Number** — the official number that identifies a client company for tax purposes, displayed in the Serbian UI as `PIB`; in Serbia it is the 9-digit `PIB`, and foreign companies have other formats, for example `ATU12345678`.
+- **Per Diem** — the daily allowance amount recorded on a trip in RSD, displayed in the Serbian UI as `Dnevnica`.
 - **Trip Expense** — an expense directly associated with one completed trip.
 - **Vehicle Expense** — an expense associated with a vehicle, but not with one specific trip.
 - **General Expense** — a company expense that is not associated with a specific vehicle or trip; the model supports it even though regular use is not initially expected.
@@ -54,13 +58,13 @@ This document contains the project's stable terminology. Material decisions and 
 - **Reporting Period** — an inclusive calendar range from `DateFrom` to `DateTo`, displayed in the Serbian UI as `Datum od` and `Datum do`; trips use the completion date, while expenses use the business date of the expense or invoice.
 - **VAT Rate** — a reference entity representing the tax treatment `Bez PDV-a`, `10%`, or `20%`.
 - **Expense Category** — an administrator-managed reference entity that classifies an expense and remains associated with historical records even when deactivated.
-- **City** — a reference entity with a country, name, postal code, and abbreviation.
-- **Country** — a reference entity with a name and ISO code.
+- **City** — a reference entity with a country, name, and one main postal code, chosen for the stops of a trip.
+- **Country** — a reference entity with a name and a two-letter code; the code is the official ISO code, except for Kosovo, which uses `XK`.
 
 ## Data Integrity
 
 - **Soft Delete** — a business record is marked as deleted and removed from regular views and calculations, but physically remains in the database and can be restored by an administrator.
-- **Deactivation** — a vehicle, driver, or reference datum remains visible in history but can no longer be used for new business records until an administrator reactivates it; a deactivated user account remains stored but cannot sign in until an administrator reactivates it.
+- **Deactivation** — a vehicle, driver, or reference datum remains visible in history but can no longer be used for new business records until an administrator reactivates it, except that a driver or vehicle can still be chosen for a trip completed on or before the date of its deactivation; a deactivated user account remains stored but cannot sign in until an administrator reactivates it.
 - **Audit Trail** — an immutable record of who created, modified, deleted, or restored a business record or changed a user account, when, and how; it is separate from technical Serilog logs.
 - **Optimistic Concurrency** — protection against silently overwriting another user's changes by checking the record version and returning a conflict when the record is stale.
 
