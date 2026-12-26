@@ -17,4 +17,14 @@ public sealed class ClientTests
         Assert.Equal("ŽITKO", client.NameKey);
         Assert.Equal("99", client.TaxNumberKey);
     }
+
+    [Theory]
+    [InlineData("S\u030Cabac Trans")]
+    [InlineData("s\u030Cabac  trans")]
+    public void Name_with_a_separate_accent_has_the_comparison_value_of_the_one_character_form(string name)
+    {
+        var client = new Client { Name = name, TaxNumber = "1", City = "Šabac" };
+
+        Assert.Equal("\u0160ABAC TRANS", client.NameKey);
+    }
 }

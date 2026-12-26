@@ -89,6 +89,42 @@ public sealed class ClientCreateTests
     }
 
     [Fact]
+    public async Task Separate_accents_in_the_name_and_city_are_saved_returned_and_audited_as_one_character()
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
+
+        var response = await PostCreateAsync(client, "S\u030Cabac Trans", "111", "C\u030Cac\u030Cak");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var created = await ReadJsonAsync(response);
+        Assert.Equal("\u0160abac Trans", created.RootElement.GetProperty("name").GetString());
+        Assert.Equal("\u010Ca\u010Dak", created.RootElement.GetProperty("city").GetString());
+        var stored = Assert.Single(await ClientsAsync(factory));
+        Assert.Equal("\u0160abac Trans", stored.Name);
+        Assert.Equal("\u010Ca\u010Dak", stored.City);
+        var entry = Assert.Single(await RecoveryTestData.AuditEntriesAsync(factory.Services));
+        Assert.Equal("\u0160abac Trans", entry.EntityKey);
+        using var changes = JsonDocument.Parse(entry.Changes);
+        Assert.Equal("\u0160abac Trans", changes.RootElement.GetProperty("Name").GetProperty("New").GetString());
+        Assert.Equal("\u010Ca\u010Dak", changes.RootElement.GetProperty("City").GetProperty("New").GetString());
+    }
+
+    [Fact]
+    public async Task Text_that_cannot_be_converted_to_one_character_letters_is_saved_as_typed()
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
+
+        var response = await PostCreateAsync(client, "Metalac\uFFFE", "111", "Bor\uFFFE");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var stored = Assert.Single(await ClientsAsync(factory));
+        Assert.Equal("Metalac\uFFFE", stored.Name);
+        Assert.Equal("Bor\uFFFE", stored.City);
+    }
+
+    [Fact]
     public async Task Viewer_restricted_and_anonymous_callers_are_refused_with_an_empty_reply_and_nothing_is_written()
     {
         await using var factory = await CreateFactoryAsync();
@@ -205,6 +241,8 @@ public sealed class ClientCreateTests
     [Theory]
     [InlineData("šabac  trans")]
     [InlineData(" ŠABAC TRANS ")]
+    [InlineData("S\u030Cabac Trans")] // the accent as a separate character
+    [InlineData("s\u030Cabac  trans")]
     public async Task Same_name_in_another_letter_case_or_spacing_is_refused_with_the_stored_name(string name)
     {
         await using var factory = await CreateFactoryAsync();
@@ -287,6 +325,7 @@ public sealed class ClientCreateTests
 
     [Theory]
     [InlineData("Šabac Trans", "111", "šabac  trans", "222", NameTaken)]
+    [InlineData("\u0160abac Trans", "111", "S\u030Cabac Trans", "222", NameTaken)]
     [InlineData("Prvi", "100-123.456", "Drugi", "100/123 456", TaxNumberTaken)]
     // SQLite reports only one of the two indexes; the loser still gets the tax number error.
     [InlineData("Šabac Trans", "100-123.456", "šabac trans", "100123456", TaxNumberTaken)]

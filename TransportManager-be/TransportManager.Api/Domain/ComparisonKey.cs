@@ -11,9 +11,12 @@ public static class ComparisonKey
 {
     private static readonly CultureInfo SerbianLatin = CultureInfo.GetCultureInfo("sr-Latn-RS");
 
-    /// <summary>A name without extra whitespace, in upper case: <c>šabac  trans</c> becomes <c>ŠABAC TRANS</c>.</summary>
+    /// <summary>
+    /// A name without extra whitespace, in upper case: <c>šabac  trans</c> becomes <c>ŠABAC TRANS</c>,
+    /// also when an accent was entered as a separate character.
+    /// </summary>
     public static string ForName(string name) =>
-        string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpper(SerbianLatin);
+        string.Join(' ', UnicodeText.Compose(name).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpper(SerbianLatin);
 
     /// <summary>
     /// A tax number without whitespace, hyphens, dots, and slashes, in upper case:

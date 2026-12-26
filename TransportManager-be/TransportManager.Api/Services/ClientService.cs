@@ -69,12 +69,12 @@ public sealed class ClientService(
 
         // The request attributes have already validated the format; the values are normalized
         // here so that what is stored never depends on how the client formatted them.
-        var name = UserFieldNormalization.NormalizeWhitespace(request.Name)
-            ?? throw new ArgumentException("The name was not validated before the service ran.", nameof(request));
+        var name = UnicodeText.Compose(UserFieldNormalization.NormalizeWhitespace(request.Name)
+            ?? throw new ArgumentException("The name was not validated before the service ran.", nameof(request)));
         var taxNumber = UserFieldNormalization.TrimToNull(request.TaxNumber)
             ?? throw new ArgumentException("The tax number was not validated before the service ran.", nameof(request));
-        var city = UserFieldNormalization.NormalizeWhitespace(request.City)
-            ?? throw new ArgumentException("The city was not validated before the service ran.", nameof(request));
+        var city = UnicodeText.Compose(UserFieldNormalization.NormalizeWhitespace(request.City)
+            ?? throw new ArgumentException("The city was not validated before the service ran.", nameof(request)));
 
         var created = await ExecuteWithBusyRetryAsync(
             "ClientCreateTransaction",
