@@ -43,7 +43,11 @@ public sealed class VehicleService(
         var page = query.Page;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
 
-        var vehicles = await ExecuteWithBusyRetryAsync("VehicleListRead", vehicleRepository.ListAllAsync, cancellationToken);
+        var vehicles = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
+            "VehicleListRead",
+            vehicleRepository.ListAllAsync,
+            cancellationToken);
 
         // One date for the whole response, so the warning filter and every row's badges are
         // judged against the same day.
@@ -127,7 +131,8 @@ public sealed class VehicleService(
 
     public async Task<VehicleDto> GetVehicleAsync(int id, CancellationToken cancellationToken = default)
     {
-        var vehicle = await ExecuteWithBusyRetryAsync(
+        var vehicle = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "VehicleRead",
             retryCancellationToken => vehicleRepository.FindAsync(id, retryCancellationToken),
             cancellationToken);
@@ -153,7 +158,8 @@ public sealed class VehicleService(
             request.NextInspectionOn,
             request.ConsumptionNorm);
 
-        var created = await ExecuteWithBusyRetryAsync(
+        var created = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "VehicleCreateTransaction",
             retryCancellationToken => CreateOnceAsync(actorUserId, actorName, values, request.DriverId, retryCancellationToken),
             cancellationToken);
@@ -336,7 +342,8 @@ public sealed class VehicleService(
         var sentVersion = request.Version
             ?? throw new ArgumentException("The version was not validated before the service ran.", nameof(request));
 
-        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+        var (updated, changed) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "VehicleUpdateTransaction",
             retryCancellationToken => UpdateOnceAsync(actorUserId, actorName, id, sentVersion, values, retryCancellationToken),
             cancellationToken);
@@ -475,7 +482,8 @@ public sealed class VehicleService(
         var sentVersion = request.Version
             ?? throw new ArgumentException("The version was not validated before the service ran.", nameof(request));
 
-        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+        var (updated, changed) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "VehicleStatusChangeTransaction",
             retryCancellationToken => ChangeStatusOnceAsync(actorUserId, actorName, id, sentVersion, newCode, retryCancellationToken),
             cancellationToken);
@@ -579,7 +587,8 @@ public sealed class VehicleService(
         var sentVersion = request.Version
             ?? throw new ArgumentException("The version was not validated before the service ran.", nameof(request));
 
-        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+        var (updated, changed) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "VehicleDriverAssignmentTransaction",
             retryCancellationToken => AssignDriverOnceAsync(
                 actorUserId,
@@ -723,7 +732,8 @@ public sealed class VehicleService(
         var reason = UserFieldNormalization.NormalizeWhitespace(request.Reason)
             ?? throw new ArgumentException("The reason was not validated before the service ran.", nameof(request));
 
-        var (deactivated, removedDriverId) = await ExecuteWithBusyRetryAsync(
+        var (deactivated, removedDriverId) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "VehicleDeactivationTransaction",
             retryCancellationToken => DeactivateOnceAsync(actorUserId, actorName, id, reason, retryCancellationToken),
             cancellationToken);
@@ -829,7 +839,8 @@ public sealed class VehicleService(
 
         var (actorUserId, actorName) = ReadActor(actor);
 
-        var reactivated = await ExecuteWithBusyRetryAsync(
+        var reactivated = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "VehicleReactivationTransaction",
             retryCancellationToken => ReactivateOnceAsync(actorUserId, actorName, id, retryCancellationToken),
             cancellationToken);
@@ -1037,25 +1048,4 @@ public sealed class VehicleService(
         DateOnly? RegistrationExpiresOn,
         DateOnly? NextInspectionOn,
         decimal? ConsumptionNorm);
-
-    private async Task<T> ExecuteWithBusyRetryAsync<T>(
-        string operationName,
-        Func<CancellationToken, Task<T>> operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
-                operationName,
-                operation,
-                unitOfWork.DiscardFailedAttempt,
-                cancellationToken);
-        }
-        catch (Exception exception) when (SqliteBusyRetryPolicy.IsBusy(exception))
-        {
-            throw new ServiceUnavailableException(
-                "DATABASE_BUSY",
-                "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.");
-        }
-    }
 }

@@ -37,7 +37,11 @@ public sealed class DriverService(
         var page = query.Page;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
 
-        var drivers = await ExecuteWithBusyRetryAsync("DriverListRead", driverRepository.ListAllAsync, cancellationToken);
+        var drivers = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
+            "DriverListRead",
+            driverRepository.ListAllAsync,
+            cancellationToken);
 
         var search = ListSearch.Prepare(query.Search);
         // The phone is compared without its separators; with nothing left, it is not compared at all.
@@ -103,7 +107,8 @@ public sealed class DriverService(
         int? vehicleId,
         CancellationToken cancellationToken = default)
     {
-        var drivers = await ExecuteWithBusyRetryAsync(
+        var drivers = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "AssignableDriverListRead",
             async retryCancellationToken =>
             {
@@ -133,7 +138,8 @@ public sealed class DriverService(
 
     public async Task<DriverDto> GetDriverAsync(int id, CancellationToken cancellationToken = default)
     {
-        var driver = await ExecuteWithBusyRetryAsync(
+        var driver = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "DriverRead",
             retryCancellationToken => driverRepository.FindAsync(id, retryCancellationToken),
             cancellationToken);
@@ -158,7 +164,8 @@ public sealed class DriverService(
         var lastName = UserFieldNormalization.NormalizeWhitespace(request.LastName)
             ?? throw new ArgumentException("The last name was not validated before the service ran.", nameof(request));
 
-        var created = await ExecuteWithBusyRetryAsync(
+        var created = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "DriverCreateTransaction",
             retryCancellationToken => CreateOnceAsync(
                 actorUserId,
@@ -252,7 +259,8 @@ public sealed class DriverService(
         var sentVersion = request.Version
             ?? throw new ArgumentException("The version was not validated before the service ran.", nameof(request));
 
-        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+        var (updated, changed) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "DriverUpdateTransaction",
             retryCancellationToken => UpdateOnceAsync(
                 actorUserId,
@@ -372,7 +380,8 @@ public sealed class DriverService(
         var reason = UserFieldNormalization.NormalizeWhitespace(request.Reason)
             ?? throw new ArgumentException("The reason was not validated before the service ran.", nameof(request));
 
-        var (deactivated, removedFromVehicleId) = await ExecuteWithBusyRetryAsync(
+        var (deactivated, removedFromVehicleId) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "DriverDeactivationTransaction",
             retryCancellationToken => DeactivateOnceAsync(actorUserId, actorName, id, reason, retryCancellationToken),
             cancellationToken);
@@ -504,7 +513,8 @@ public sealed class DriverService(
 
         var (actorUserId, actorName) = ReadActor(actor);
 
-        var reactivated = await ExecuteWithBusyRetryAsync(
+        var reactivated = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "DriverReactivationTransaction",
             retryCancellationToken => ReactivateOnceAsync(actorUserId, actorName, id, retryCancellationToken),
             cancellationToken);
@@ -613,25 +623,4 @@ public sealed class DriverService(
 
     /// <summary>The driver's editable fields after normalization.</summary>
     private sealed record DriverValues(string FirstName, string LastName, string? PhoneNumber, string? Note);
-
-    private async Task<T> ExecuteWithBusyRetryAsync<T>(
-        string operationName,
-        Func<CancellationToken, Task<T>> operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
-                operationName,
-                operation,
-                unitOfWork.DiscardFailedAttempt,
-                cancellationToken);
-        }
-        catch (Exception exception) when (SqliteBusyRetryPolicy.IsBusy(exception))
-        {
-            throw new ServiceUnavailableException(
-                "DATABASE_BUSY",
-                "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.");
-        }
-    }
 }

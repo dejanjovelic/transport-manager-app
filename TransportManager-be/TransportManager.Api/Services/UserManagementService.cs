@@ -40,7 +40,11 @@ public sealed class UserManagementService(
         var page = query.Page;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
 
-        var users = await ExecuteWithBusyRetryAsync("UserListRead", ReadUsersAsync, cancellationToken);
+        var users = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
+            "UserListRead",
+            ReadUsersAsync,
+            cancellationToken);
 
         // Counted before filtering: the count is independent of the list's filters.
         var activeAccountCount = users.Count(user => user.IsActive);
@@ -83,7 +87,8 @@ public sealed class UserManagementService(
     {
         ArgumentNullException.ThrowIfNull(id);
 
-        var user = await ExecuteWithBusyRetryAsync(
+        var user = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "UserRead",
             retryCancellationToken => ReadUserAsync(id, retryCancellationToken),
             cancellationToken);
@@ -117,7 +122,8 @@ public sealed class UserManagementService(
             role);
         var temporaryPassword = temporaryPasswordGenerator.Generate();
 
-        var created = await ExecuteWithBusyRetryAsync(
+        var created = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "UserCreateTransaction",
             retryCancellationToken => CreateOnceAsync(
                 actorUserId,
@@ -261,7 +267,8 @@ public sealed class UserManagementService(
             UserFieldNormalization.TrimToNull(request.Email),
             UserFieldNormalization.NormalizePhoneNumber(request.PhoneNumber));
 
-        var (updated, changed) = await ExecuteWithBusyRetryAsync(
+        var (updated, changed) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "UserProfileUpdateTransaction",
             retryCancellationToken => UpdateProfileOnceAsync(
                 actorUserId,
@@ -403,7 +410,8 @@ public sealed class UserManagementService(
             throw new ArgumentException("The role was not validated before the service ran.", nameof(request));
         }
 
-        var (updated, previousRoles) = await ExecuteWithBusyRetryAsync(
+        var (updated, previousRoles) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "UserRoleChangeTransaction",
             retryCancellationToken => ChangeRoleOnceAsync(
                 actorUserId,
@@ -545,7 +553,8 @@ public sealed class UserManagementService(
 
         var (actorUserId, actorSecurityStamp) = ReadActor(actor);
 
-        var deactivated = await ExecuteWithBusyRetryAsync(
+        var deactivated = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "UserDeactivationTransaction",
             retryCancellationToken => DeactivateOnceAsync(actorUserId, actorSecurityStamp, id, retryCancellationToken),
             cancellationToken);
@@ -653,7 +662,8 @@ public sealed class UserManagementService(
         // Generated once: a retried attempt stores the same password that the response returns.
         var temporaryPassword = temporaryPasswordGenerator.Generate();
 
-        var reactivated = await ExecuteWithBusyRetryAsync(
+        var reactivated = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "UserReactivationTransaction",
             retryCancellationToken => ReactivateOnceAsync(
                 actorUserId,
@@ -768,7 +778,8 @@ public sealed class UserManagementService(
         // Generated once: a retried attempt stores the same password that the response returns.
         var temporaryPassword = temporaryPasswordGenerator.Generate();
 
-        var reset = await ExecuteWithBusyRetryAsync(
+        var reset = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "UserPasswordResetTransaction",
             retryCancellationToken => ResetPasswordOnceAsync(
                 actorUserId,
@@ -875,7 +886,8 @@ public sealed class UserManagementService(
 
         var (actorUserId, actorSecurityStamp) = ReadActor(actor);
 
-        var (unlocked, changed) = await ExecuteWithBusyRetryAsync(
+        var (unlocked, changed) = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "UserUnlockTransaction",
             retryCancellationToken => UnlockOnceAsync(actorUserId, actorSecurityStamp, id, retryCancellationToken),
             cancellationToken);
@@ -1097,27 +1109,6 @@ public sealed class UserManagementService(
         }
 
         return administrator;
-    }
-
-    private async Task<T> ExecuteWithBusyRetryAsync<T>(
-        string operationName,
-        Func<CancellationToken, Task<T>> operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
-                operationName,
-                operation,
-                unitOfWork.DiscardFailedAttempt,
-                cancellationToken);
-        }
-        catch (Exception exception) when (SqliteBusyRetryPolicy.IsBusy(exception))
-        {
-            throw new ServiceUnavailableException(
-                "DATABASE_BUSY",
-                "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.");
-        }
     }
 
     private static object Created<T>(T value) => new { Old = (object?)null, New = value };

@@ -33,7 +33,11 @@ public sealed class ClientService(
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
 
-        var clients = await ExecuteWithBusyRetryAsync("ClientListRead", clientRepository.ListAllAsync, cancellationToken);
+        var clients = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
+            "ClientListRead",
+            clientRepository.ListAllAsync,
+            cancellationToken);
         var matching = clients
             .Where(client => client.IsActive)
             .OrderBy(client => client.Name, SerbianComparer)
@@ -47,7 +51,8 @@ public sealed class ClientService(
 
     public async Task<ClientDto> GetClientAsync(int id, CancellationToken cancellationToken = default)
     {
-        var client = await ExecuteWithBusyRetryAsync(
+        var client = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "ClientRead",
             retryCancellationToken => clientRepository.FindAsync(id, retryCancellationToken),
             cancellationToken);
@@ -76,7 +81,8 @@ public sealed class ClientService(
         var city = UnicodeText.Compose(UserFieldNormalization.NormalizeWhitespace(request.City)
             ?? throw new ArgumentException("The city was not validated before the service ran.", nameof(request)));
 
-        var created = await ExecuteWithBusyRetryAsync(
+        var created = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
             "ClientCreateTransaction",
             // A new entity for every attempt: a failed one may have given it an identifier.
             retryCancellationToken => CreateOnceAsync(
@@ -192,25 +198,4 @@ public sealed class ClientService(
     }
 
     private static object Created<T>(T value) => new { Old = (object?)null, New = value };
-
-    private async Task<T> ExecuteWithBusyRetryAsync<T>(
-        string operationName,
-        Func<CancellationToken, Task<T>> operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await sqliteBusyRetryPolicy.ExecuteWhenFailureGuaranteesNoCommitAsync(
-                operationName,
-                operation,
-                unitOfWork.DiscardFailedAttempt,
-                cancellationToken);
-        }
-        catch (Exception exception) when (SqliteBusyRetryPolicy.IsBusy(exception))
-        {
-            throw new ServiceUnavailableException(
-                "DATABASE_BUSY",
-                "Baza podataka je trenutno zauzeta. Podaci nisu sačuvani. Pokušajte ponovo.");
-        }
-    }
 }
