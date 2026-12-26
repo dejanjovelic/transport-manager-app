@@ -30,7 +30,7 @@ function validationErrors(data: unknown): Record<string, string[]> | null {
 }
 
 /**
- * Classifies a failed write of a user, vehicle, or driver. `DATABASE_BUSY` is checked before the
+ * Classifies a failed write of a user, vehicle, driver, or client. `DATABASE_BUSY` is checked before the
  * connectivity check, because it is a `503` that is known not to have saved anything.
  */
 export function classifyWriteFailure(error: unknown): WriteFailure {

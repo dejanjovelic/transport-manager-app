@@ -76,6 +76,8 @@ public static class AuditOperations
 
     /// <summary>The driver was taken off the vehicle because the driver was deactivated.</summary>
     public const string VehicleDriverRemovedOnDriverDeactivation = "VehicleDriverRemovedOnDriverDeactivation";
+
+    public const string ClientCreated = "ClientCreated";
 }
 
 public static class AuditEntityTypes
@@ -85,4 +87,6 @@ public static class AuditEntityTypes
     public const string Driver = "Driver";
 
     public const string Vehicle = "Vehicle";
+
+    public const string Client = "Client";
 }

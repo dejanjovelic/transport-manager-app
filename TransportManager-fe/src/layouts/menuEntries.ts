@@ -1,4 +1,4 @@
-import { IdCard, LayoutDashboard, Truck, Users, type LucideIcon } from "lucide-react";
+import { Building2, IdCard, LayoutDashboard, Truck, Users, type LucideIcon } from "lucide-react";
 
 export interface MenuEntry {
   path: string;
@@ -27,6 +27,10 @@ const menuDefinition: { label: string; entries: MenuEntryDefinition[] }[] = [
       { path: "/vozaci", label: "Vozači", icon: IdCard },
       { path: "/vozila", label: "Vozila", icon: Truck },
     ],
+  },
+  {
+    label: "Šifarnici",
+    entries: [{ path: "/klijenti", label: "Klijenti", icon: Building2 }],
   },
   {
     label: "Administracija",

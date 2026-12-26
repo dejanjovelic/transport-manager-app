@@ -15,6 +15,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
 
+    public DbSet<Client> Clients => Set<Client>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -85,6 +87,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             vehicle.Property(entity => entity.DeactivatedByUserId).HasMaxLength(450);
             vehicle.Property(entity => entity.DeactivatedByName).HasMaxLength(256);
             vehicle.Property(entity => entity.Version).IsConcurrencyToken();
+        });
+
+        // SQLite does not enforce the lengths; the API enforces the field limits.
+        builder.Entity<Client>(client =>
+        {
+            client.Property(entity => entity.Name).HasMaxLength(200);
+            client.Property(entity => entity.NameKey).HasMaxLength(200);
+            client.Property(entity => entity.TaxNumber).HasMaxLength(30);
+            client.Property(entity => entity.TaxNumberKey).HasMaxLength(30);
+            client.Property(entity => entity.City).HasMaxLength(100);
+            // Catch two saves of one name or tax number that race past the service's check.
+            client.HasIndex(entity => entity.NameKey).IsUnique();
+            client.HasIndex(entity => entity.TaxNumberKey).IsUnique();
+            client.Property(entity => entity.Version).IsConcurrencyToken();
         });
     }
 }

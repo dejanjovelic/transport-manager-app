@@ -21,6 +21,7 @@ internal static class MigrationTestDatabase
     public const string VehiclesMigration = "20261212201735_AddVehicles";
     public const string PlateKeyMigration = "20261214164055_AddVehiclePlateKey";
     public const string CurrentDriverMigration = "20261216092816_AddVehicleCurrentDriver";
+    public const string ClientsMigration = "20261226075628_AddClients";
     public const string MarkerRoleName = "PreMigrationMarker";
 
     /// <summary>

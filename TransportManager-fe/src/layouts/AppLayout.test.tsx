@@ -133,26 +133,28 @@ describe("shared layout with the side menu", () => {
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   });
 
-  it("shows Početna, Vozači, Vozila, and Korisnici under their headings to an administrator", async () => {
+  it("shows Početna, Vozači, Vozila, Klijenti, and Korisnici under their headings to an administrator", async () => {
     start("/");
     await screen.findByText("Dobro došli, Petar.");
 
     const nav = menuNavigation();
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Početna", "Vozači", "Vozila", "Korisnici"]);
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Početna", "Vozači", "Vozila", "Klijenti", "Korisnici"]);
     expect(within(within(nav).getByRole("list", { name: "Glavni meni" })).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Početna",
       "Vozači",
       "Vozila",
     ]);
+    expect(within(within(nav).getByRole("list", { name: "Šifarnici" })).getByRole("link")).toHaveTextContent("Klijenti");
     expect(within(within(nav).getByRole("list", { name: "Administracija" })).getByRole("link")).toHaveTextContent("Korisnici");
   });
 
-  it.each(["Operator", "Viewer"])("shows only Početna, Vozači, and Vozila and no Administracija heading to a %s", async (role) => {
+  it.each(["Operator", "Viewer"])("shows only Početna, Vozači, Vozila, and Klijenti and no Administracija heading to a %s", async (role) => {
     start("/", { role });
     await screen.findByText("Dobro došli, Petar.");
 
     const nav = menuNavigation();
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Početna", "Vozači", "Vozila"]);
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Početna", "Vozači", "Vozila", "Klijenti"]);
+    expect(within(within(nav).getByRole("list", { name: "Šifarnici" })).getByRole("link")).toHaveTextContent("Klijenti");
     expect(within(nav).queryByText("Administracija")).not.toBeInTheDocument();
   });
 
@@ -290,6 +292,7 @@ describe("shared layout with the side menu", () => {
         menu.getByRole("link", { name: "Početna" }),
         menu.getByRole("link", { name: "Vozači" }),
         menu.getByRole("link", { name: "Vozila" }),
+        menu.getByRole("link", { name: "Klijenti" }),
         menu.getByRole("link", { name: "Korisnici" }),
         menu.getByRole("link", { name: "Promeni lozinku" }),
         menu.getByRole("button", { name: "Odjavi se" }),
