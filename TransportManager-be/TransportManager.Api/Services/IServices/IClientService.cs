@@ -24,4 +24,17 @@ public interface IClientService
         ClaimsPrincipal actor,
         CreateClientRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves a client's name, tax number, and city and its <c>ClientUpdated</c> audit entry in one
+    /// transaction, on behalf of the signed-in <paramref name="actor"/>. Checked in this order: an
+    /// unknown identifier is <c>CLIENT_NOT_FOUND</c>, a stale version is <c>CLIENT_VERSION_CONFLICT</c>,
+    /// and a tax number or name of another client is refused as on create. A save that changes
+    /// nothing returns the client as it is, without a new version or an audit entry.
+    /// </summary>
+    Task<ClientDto> UpdateClientAsync(
+        ClaimsPrincipal actor,
+        int id,
+        UpdateClientRequestDto request,
+        CancellationToken cancellationToken = default);
 }

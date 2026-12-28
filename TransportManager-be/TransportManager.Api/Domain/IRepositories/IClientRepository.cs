@@ -20,6 +20,12 @@ public interface IClientRepository
     /// </summary>
     Task<Client?> FindByTaxNumberKeyAsync(string taxNumberKey, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Reads one client with change tracking, so changes to it are written by the next save of the
+    /// unit of work; null when no client has the identifier.
+    /// </summary>
+    Task<Client?> FindForUpdateAsync(int id, CancellationToken cancellationToken = default);
+
     /// <summary>Adds a new client; it is written by the next save of the unit of work.</summary>
     void Add(Client client);
 }

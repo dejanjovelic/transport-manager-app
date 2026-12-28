@@ -5,6 +5,7 @@ export type ClientList = components["schemas"]["ClientListDto"];
 export type Client = components["schemas"]["ClientDto"];
 export type ClientListParams = NonNullable<paths["/api/clients"]["get"]["parameters"]["query"]>;
 export type CreateClientRequest = components["schemas"]["CreateClientRequestDto"];
+export type UpdateClientRequest = components["schemas"]["UpdateClientRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
 
 /** Query keys of client server state; `all` prefixes every client query, `list` every page. */
@@ -19,10 +20,30 @@ export async function getClients(params: ClientListParams): Promise<ClientList> 
   return response.data;
 }
 
+/** Reads one client with its current version. */
+export async function getClient(id: number): Promise<Client> {
+  const response = await api.get<Client>(`/clients/${id}`);
+  return response.data;
+}
+
 /** Creates an active client and returns it with its identifier and version. */
 export async function createClient(request: CreateClientRequest): Promise<Client> {
   const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
   const response = await api.post<Client>("/clients", request, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
+ * Saves a client's name, city, and tax number when `version` is still current, and returns the
+ * client with its new version (the same version after a save that changed nothing).
+ */
+export async function updateClient(id: number, request: UpdateClientRequest): Promise<Client> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.put<Client>(`/clients/${id}`, request, {
     headers: {
       "X-CSRF-TOKEN": antiforgery.data.requestToken,
     },

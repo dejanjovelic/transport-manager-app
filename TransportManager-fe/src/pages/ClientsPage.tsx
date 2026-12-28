@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { clientQueryKeys, getClients, type Client } from "../api/clients";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
 import { CardList, type RecordCard } from "../components/CardList";
 import { CreateClientDialog } from "../components/CreateClientDialog";
+import { EditClientDialog } from "../components/EditClientDialog";
 import { EmptyState } from "../components/EmptyState";
 import { ListPager } from "../components/ListPager";
 import { StatusPill } from "../components/StatusPill";
@@ -12,8 +13,30 @@ import { useAuth } from "../context/AuthContextDefinition";
 import { useHeldHeight } from "../utils/useHeldHeight";
 import { useNarrowLayout } from "../utils/useNarrowLayout";
 
-/** The card of one client in the narrow layout: the name with the state pill, the city, and the tax number. */
-function clientCard(client: Client): RecordCard {
+/** `Izmeni`, the same on a client's table row and its card. */
+function EditClientButton({ client, onEdit }: { client: Client; onEdit: (client: Client) => void }) {
+  return (
+    <button
+      type="button"
+      className="secondary"
+      aria-label={`Izmeni podatke klijenta ${client.name}`}
+      onClick={(event) => {
+        // Safari does not focus a pressed button; the dialog returns focus to what had it.
+        event.currentTarget.focus({ preventScroll: true });
+        onEdit(client);
+      }}
+    >
+      <Pencil aria-hidden="true" />
+      Izmeni
+    </button>
+  );
+}
+
+/**
+ * The card of one client in the narrow layout: the name with the state pill, the city, the tax
+ * number, and the actions. `onEdit` is absent for a role that can never change clients.
+ */
+function clientCard(client: Client, onEdit?: (client: Client) => void): RecordCard {
   return {
     heading: client.name,
     trailing: <StatusPill isActive={client.isActive} />,
@@ -23,6 +46,7 @@ function clientCard(client: Client): RecordCard {
         <div><dt>PIB</dt><dd>{client.taxNumber}</dd></div>
       </dl>
     ),
+    actions: onEdit ? <EditClientButton client={client} onEdit={onEdit} /> : undefined,
   };
 }
 
@@ -38,8 +62,9 @@ function ListFailure({ error }: { error: unknown }) {
 export function ClientsPage() {
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Client | null>(null);
   const narrow = useNarrowLayout();
-  // A viewer can never add clients, so the button is hidden; the API enforces the same rule.
+  // A viewer can never change clients, so the buttons are hidden; the API enforces the same rule.
   const role = useAuth().session?.role;
   const canChangeClients = role === "Operator" || role === "Administrator";
   const params = { page };
@@ -73,6 +98,9 @@ export function ClientsPage() {
           )}
         </div>
         {creating && <CreateClientDialog onClose={() => setCreating(false)} />}
+        {editing !== null && (
+          <EditClientDialog key={editing.id} client={editing} onClose={() => setEditing(null)} />
+        )}
         <div className="list-panel">
           <div className="list-panel__body" ref={listBody}>
             {clients.isPending && <p className="list-panel__status">Učitavanje klijenata...</p>}
@@ -82,7 +110,11 @@ export function ClientsPage() {
                 {list.items.length === 0 ? (
                   <EmptyState text="Nema klijenata za prikaz." />
                 ) : narrow ? (
-                  <CardList items={list.items} getKey={(client) => String(client.id)} renderCard={clientCard} />
+                  <CardList
+                    items={list.items}
+                    getKey={(client) => String(client.id)}
+                    renderCard={(client) => clientCard(client, canChangeClients ? setEditing : undefined)}
+                  />
                 ) : (
                   <div className="table-scroll">
                     <table className="data-table">
@@ -92,6 +124,8 @@ export function ClientsPage() {
                           <th scope="col">Grad</th>
                           <th scope="col">PIB</th>
                           <th scope="col">Status</th>
+                          {/* Hidden for a viewer, so the list has no empty column. */}
+                          {canChangeClients && <th scope="col" className="data-table__actions">Radnje</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -101,6 +135,11 @@ export function ClientsPage() {
                             <td>{client.city}</td>
                             <td>{client.taxNumber}</td>
                             <td><StatusPill isActive={client.isActive} /></td>
+                            {canChangeClients && (
+                              <td className="data-table__actions">
+                                <EditClientButton client={client} onEdit={setEditing} />
+                              </td>
+                            )}
                           </tr>
                         ))}
                       </tbody>

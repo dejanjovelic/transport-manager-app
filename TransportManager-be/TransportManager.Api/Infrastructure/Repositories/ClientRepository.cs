@@ -19,5 +19,8 @@ public sealed class ClientRepository(AppDbContext dbContext) : IClientRepository
         dbContext.Clients.AsNoTracking()
             .FirstOrDefaultAsync(client => client.TaxNumberKey == taxNumberKey, cancellationToken);
 
+    public Task<Client?> FindForUpdateAsync(int id, CancellationToken cancellationToken = default) =>
+        dbContext.Clients.FirstOrDefaultAsync(client => client.Id == id, cancellationToken);
+
     public void Add(Client client) => dbContext.Clients.Add(client);
 }

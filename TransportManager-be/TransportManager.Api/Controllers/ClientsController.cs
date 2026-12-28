@@ -9,8 +9,8 @@ using TransportManager.Api.Startup;
 namespace TransportManager.Api.Controllers;
 
 /// <summary>
-/// Reads use the fallback policy: any role with a normal session. Creating a client requires an
-/// operator or an administrator.
+/// Reads use the fallback policy: any role with a normal session. Creating and editing a client
+/// require an operator or an administrator.
 /// </summary>
 [ApiController]
 [Route("api/clients")]
@@ -55,4 +55,21 @@ public sealed class ClientsController(IClientService clientService) : Controller
         var created = await clientService.CreateClientAsync(User, request, cancellationToken);
         return CreatedAtAction(nameof(GetClient), new { id = created.Id }, created);
     }
+
+    // A 400 has the same two shapes as on create.
+    [HttpPut("{id:int}")]
+    [Authorize(Policy = AuthenticationPolicies.OperatorOrAdministrator)]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<ClientDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<ClientDto>> UpdateClient(
+        int id,
+        UpdateClientRequestDto request,
+        CancellationToken cancellationToken) =>
+        await clientService.UpdateClientAsync(User, id, request, cancellationToken);
 }

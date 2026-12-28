@@ -104,6 +104,38 @@ describe("client list page", () => {
     expect(screen.queryAllByRole("button", { name: "Novi klijent" })).toHaveLength(offered ? 1 : 0);
   });
 
+  it.each([
+    ["Operator", true],
+    ["Administrator", true],
+    ["Viewer", false],
+  ])("shows the actions column with Izmeni on every row to the right roles: %s %s", async (role, offered) => {
+    start("/klijenti", { role });
+
+    const table = await screen.findByRole("table");
+    expect(within(table).queryAllByRole("columnheader", { name: "Radnje" })).toHaveLength(offered ? 1 : 0);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(offered ? 5 : 4);
+    expect(within(table).queryAllByRole("button").map((button) => [button.textContent, button.getAttribute("aria-label")])).toEqual(
+      offered
+        ? [
+            ["Izmeni", "Izmeni podatke klijenta Metalac"],
+            ["Izmeni", "Izmeni podatke klijenta Šabac Trans"],
+          ]
+        : [],
+    );
+  });
+
+  it.each([
+    ["Operator", 2],
+    ["Viewer", 0],
+  ])("shows Izmeni on the cards to the right roles: %s %s", async (role, count) => {
+    setScreen("narrow");
+    start("/klijenti", { role });
+
+    await screen.findByRole("heading", { name: "Metalac", level: 2 });
+    expect(screen.queryAllByRole("button", { name: /^Izmeni podatke klijenta / })).toHaveLength(count);
+    expect(document.querySelectorAll(".record-card__actions")).toHaveLength(count);
+  });
+
   it("moves between pages", async () => {
     start("/klijenti", {
       clients: (config) => {

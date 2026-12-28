@@ -9,6 +9,8 @@ public static class ClientFieldMessages
         "PIB je obavezan, mora imati od 2 do 30 karaktera, može sadržati samo latinična slova A–Z, cifre, razmake i znakove - . / i mora imati bar jednu cifru.";
 
     public const string City = "Grad je obavezan i može imati najviše 100 karaktera.";
+
+    public const string Version = "Verzija klijenta je obavezna.";
 }
 
 /// <summary>Client field limits (docs/DESIGN.md, "Client and city pages").</summary>

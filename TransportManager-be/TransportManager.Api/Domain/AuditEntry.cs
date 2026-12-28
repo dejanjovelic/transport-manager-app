@@ -78,6 +78,8 @@ public static class AuditOperations
     public const string VehicleDriverRemovedOnDriverDeactivation = "VehicleDriverRemovedOnDriverDeactivation";
 
     public const string ClientCreated = "ClientCreated";
+
+    public const string ClientUpdated = "ClientUpdated";
 }
 
 public static class AuditEntityTypes
