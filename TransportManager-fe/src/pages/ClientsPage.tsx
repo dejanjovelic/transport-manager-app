@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, Plus } from "lucide-react";
+import { CircleCheck, CircleMinus, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import {
@@ -12,11 +12,13 @@ import {
 } from "../api/clients";
 import { isConnectivityFailure, isUnauthorized } from "../api/requestFailure";
 import { CardList, type RecordCard } from "../components/CardList";
+import { ClientStatusDialog } from "../components/ClientStatusDialog";
 import { CreateClientDialog } from "../components/CreateClientDialog";
 import { EditClientDialog } from "../components/EditClientDialog";
 import { EmptyState } from "../components/EmptyState";
 import { FilterBox, type FilterSummaryPart } from "../components/FilterBox";
 import { ListPager } from "../components/ListPager";
+import { RuleBlockedButton } from "../components/RuleBlockedButton";
 import { SearchField } from "../components/SearchField";
 import { StatusPill } from "../components/StatusPill";
 import { StatusSwitch } from "../components/StatusSwitch";
@@ -87,31 +89,62 @@ function ClientFilters({ filters, onChange }: { filters: Filters; onChange: (fil
   );
 }
 
-/** `Izmeni`, the same on a client's table row and its card. */
-function EditClientButton({ client, onEdit }: { client: Client; onEdit: (client: Client) => void }) {
+/** Why `Izmeni` is blocked on an inactive client (docs/DESIGN.md, "Client and city pages"). */
+const inactiveClientExplanation = "Neaktivan klijent se ne može menjati.";
+
+/** What the actions of a client open; absent for a role that can never change clients. */
+type ClientActionHandlers = {
+  onEdit: (client: Client) => void;
+  /** Absent for a role that can never deactivate or reactivate (everyone but an administrator). */
+  onChangeStatus?: (client: Client) => void;
+};
+
+/**
+ * The actions of one client, the same on its table row and its card: `Izmeni`, blocked with its
+ * reason on an inactive client, and for an administrator the status action as a button (docs/DESIGN.md,
+ * "Single row action as a button"). `idPrefix` keeps a card's bubble ids apart from the row's.
+ */
+function ClientActions({ client, idPrefix, actions }: { client: Client; idPrefix: string; actions: ClientActionHandlers }) {
+  const { onEdit, onChangeStatus } = actions;
+  // A client is a company, not a person, so the icons are the vehicles' ones.
+  const StatusIcon = client.isActive ? CircleMinus : CircleCheck;
   return (
-    <button
-      type="button"
-      className="secondary"
-      aria-label={`Izmeni podatke klijenta ${client.name}`}
-      onClick={(event) => {
-        // Safari does not focus a pressed button; the dialog returns focus to what had it.
-        event.currentTarget.focus({ preventScroll: true });
-        onEdit(client);
-      }}
-    >
-      <Pencil aria-hidden="true" />
-      Izmeni
-    </button>
+    <>
+      <RuleBlockedButton
+        className="secondary"
+        blockedReason={client.isActive ? null : inactiveClientExplanation}
+        reasonId={`${idPrefix}client-edit-disabled-${client.id}`}
+        ariaLabel={`Izmeni podatke klijenta ${client.name}`}
+        onClick={() => onEdit(client)}
+      >
+        <Pencil aria-hidden="true" />
+        Izmeni
+      </RuleBlockedButton>
+      {/* One button for both states, so it keeps focus when the dialog's success changes its label. */}
+      {onChangeStatus && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={(event) => {
+            // Safari does not focus a pressed button; the dialog returns focus to what had it.
+            event.currentTarget.focus({ preventScroll: true });
+            onChangeStatus(client);
+          }}
+        >
+          <StatusIcon aria-hidden="true" />
+          {client.isActive ? "Deaktiviraj" : "Ponovo aktiviraj"}
+        </button>
+      )}
+    </>
   );
 }
 
 /**
  * The card of one client in the narrow layout: the name with the state pill, the city, the tax
- * number, and the actions. `onEdit` is absent for a role that can never change clients. An inactive
- * client's card is muted, as an inactive driver's is.
+ * number, and the actions (none for a role that can never change clients). An inactive client's card
+ * is muted, as an inactive driver's is.
  */
-function clientCard(client: Client, onEdit?: (client: Client) => void): RecordCard {
+function clientCard(client: Client, actions?: ClientActionHandlers): RecordCard {
   return {
     heading: client.name,
     trailing: <StatusPill isActive={client.isActive} />,
@@ -121,7 +154,7 @@ function clientCard(client: Client, onEdit?: (client: Client) => void): RecordCa
         <div><dt>PIB</dt><dd>{client.taxNumber}</dd></div>
       </dl>
     ),
-    actions: onEdit ? <EditClientButton client={client} onEdit={onEdit} /> : undefined,
+    actions: actions ? <ClientActions client={client} idPrefix="card-" actions={actions} /> : undefined,
     className: client.isActive ? undefined : "client-card--inactive",
   };
 }
@@ -140,10 +173,15 @@ export function ClientsPage() {
   const [filters, setFilters] = useState(defaultFilters);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
+  const [changingStatus, setChangingStatus] = useState<Client | null>(null);
   const narrow = useNarrowLayout();
   // A viewer can never change clients, so the buttons are hidden; the API enforces the same rule.
   const role = useAuth().session?.role;
   const canChangeClients = role === "Operator" || role === "Administrator";
+  // Only an administrator deactivates and reactivates; for an operator the button is hidden, not blocked.
+  const actions: ClientActionHandlers | undefined = canChangeClients
+    ? { onEdit: setEditing, onChangeStatus: role === "Administrator" ? setChangingStatus : undefined }
+    : undefined;
   const params = toParams(filters, page);
   const clients = useQuery({
     queryKey: [...clientQueryKeys.list, params],
@@ -184,6 +222,9 @@ export function ClientsPage() {
         {editing !== null && (
           <EditClientDialog key={editing.id} client={editing} onClose={() => setEditing(null)} />
         )}
+        {changingStatus !== null && (
+          <ClientStatusDialog key={changingStatus.id} client={changingStatus} onClose={() => setChangingStatus(null)} />
+        )}
         <div className="list-panel">
           <ClientFilters filters={filters} onChange={changeFilters} />
           <div className="list-panel__body" ref={listBody}>
@@ -197,7 +238,7 @@ export function ClientsPage() {
                   <CardList
                     items={list.items}
                     getKey={(client) => String(client.id)}
-                    renderCard={(client) => clientCard(client, canChangeClients ? setEditing : undefined)}
+                    renderCard={(client) => clientCard(client, actions)}
                   />
                 ) : (
                   <div className="table-scroll">
@@ -219,9 +260,9 @@ export function ClientsPage() {
                             <td>{client.city}</td>
                             <td>{client.taxNumber}</td>
                             <td><StatusPill isActive={client.isActive} /></td>
-                            {canChangeClients && (
+                            {actions && (
                               <td className="data-table__actions">
-                                <EditClientButton client={client} onEdit={setEditing} />
+                                <ClientActions client={client} idPrefix="" actions={actions} />
                               </td>
                             )}
                           </tr>

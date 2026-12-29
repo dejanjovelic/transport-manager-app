@@ -32,6 +32,8 @@ const rememberedCodes = [
   "VEHICLE_ALREADY_ACTIVE",
   "DRIVER_ALREADY_INACTIVE",
   "DRIVER_ALREADY_ACTIVE",
+  "CLIENT_ALREADY_INACTIVE",
+  "CLIENT_ALREADY_ACTIVE",
   "CLIENT_NAME_TAKEN",
   "CLIENT_TAX_NUMBER_TAKEN",
 ];
@@ -114,7 +116,7 @@ describe("useVehicleDriverWriteOutcome", () => {
     expect(result.current.failed(rejection("DRIVER_VERSION_CONFLICT")).formMessages).toEqual([]);
   });
 
-  it.each(["DRIVER_INACTIVE", "DRIVER_ALREADY_ASSIGNED", "UNEXPECTED_ERROR", "USERNAME_TAKEN"])(
+  it.each(["DRIVER_INACTIVE", "CLIENT_INACTIVE", "DRIVER_ALREADY_ASSIGNED", "UNEXPECTED_ERROR", "USERNAME_TAKEN"])(
     "adds no hint to %s, which says nothing about an earlier attempt",
     (code) => {
       const { result } = setup("driver");

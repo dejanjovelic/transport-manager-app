@@ -80,6 +80,10 @@ public static class AuditOperations
     public const string ClientCreated = "ClientCreated";
 
     public const string ClientUpdated = "ClientUpdated";
+
+    public const string ClientDeactivated = "ClientDeactivated";
+
+    public const string ClientReactivated = "ClientReactivated";
 }
 
 public static class AuditEntityTypes

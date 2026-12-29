@@ -19,7 +19,7 @@ public interface IClientService
     /// Creates an active client at version 1 and its <c>ClientCreated</c> audit entry in one
     /// transaction, on behalf of the signed-in <paramref name="actor"/>. A repeated tax number is
     /// <c>CLIENT_TAX_NUMBER_TAKEN</c>, also when the name is repeated too; a repeated name alone is
-    /// <c>CLIENT_NAME_TAKEN</c>.
+    /// <c>CLIENT_NAME_TAKEN</c>. Both messages say so when the existing client is inactive.
     /// </summary>
     Task<ClientDto> CreateClientAsync(
         ClaimsPrincipal actor,
@@ -30,12 +30,28 @@ public interface IClientService
     /// Saves a client's name, tax number, and city and its <c>ClientUpdated</c> audit entry in one
     /// transaction, on behalf of the signed-in <paramref name="actor"/>. Checked in this order: an
     /// unknown identifier is <c>CLIENT_NOT_FOUND</c>, a stale version is <c>CLIENT_VERSION_CONFLICT</c>,
-    /// and a tax number or name of another client is refused as on create. A save that changes
-    /// nothing returns the client as it is, without a new version or an audit entry.
+    /// an inactive client is <c>CLIENT_INACTIVE</c>, and a tax number or name of another client is
+    /// refused as on create. A save that changes nothing returns the client as it is, without a new
+    /// version or an audit entry.
     /// </summary>
     Task<ClientDto> UpdateClientAsync(
         ClaimsPrincipal actor,
         int id,
         UpdateClientRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deactivates a client and writes its <c>ClientDeactivated</c> audit entry in one transaction,
+    /// on behalf of the signed-in administrator <paramref name="actor"/>. There is no reason and no
+    /// version: an unknown identifier is <c>CLIENT_NOT_FOUND</c>, and a client that is already
+    /// inactive is <c>CLIENT_ALREADY_INACTIVE</c>.
+    /// </summary>
+    Task<ClientDto> DeactivateClientAsync(ClaimsPrincipal actor, int id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reactivates a client and writes its <c>ClientReactivated</c> audit entry, under the same rules
+    /// as <see cref="DeactivateClientAsync"/>; a client that is already active is
+    /// <c>CLIENT_ALREADY_ACTIVE</c>.
+    /// </summary>
+    Task<ClientDto> ReactivateClientAsync(ClaimsPrincipal actor, int id, CancellationToken cancellationToken = default);
 }

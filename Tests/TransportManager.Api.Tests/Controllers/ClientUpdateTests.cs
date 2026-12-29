@@ -269,7 +269,7 @@ public sealed class ClientUpdateTests
         Assert.Single(await RecoveryTestData.AuditEntriesAsync(factory.Services));
     }
 
-    // Slice 04 adds the text about an inactive client; until then it still holds its values.
+    // An inactive client still holds its values, and the message then says that it is inactive.
     [Theory]
     [InlineData("čačak  prevoz", "300", true, NameTaken)]
     [InlineData("C\u030Cac\u030Cak Prevoz", "300", true, NameTaken)]
@@ -293,9 +293,10 @@ public sealed class ClientUpdateTests
             await PutUpdateAsync(client, edited.Id, name, taxNumber, "Bor", 1),
             HttpStatusCode.BadRequest,
             expectedCode,
-            expectedCode == NameTaken
+            (expectedCode == NameTaken
                 ? "Klijent Čačak Prevoz već postoji."
-                : "Klijent sa PIB-om ATU-123 već postoji: Čačak Prevoz.");
+                : "Klijent sa PIB-om ATU-123 već postoji: Čačak Prevoz.")
+            + (otherIsActive ? "" : " Neaktivan je. Obratite se administratoru da ga ponovo aktivira."));
 
         AssertStored((await ClientsAsync(factory)).Single(stored => stored.Id == edited.Id), expectedVersion: 1);
         Assert.Empty(await RecoveryTestData.AuditEntriesAsync(factory.Services));

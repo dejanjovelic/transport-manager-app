@@ -121,7 +121,7 @@ describe("client list page", () => {
     ["Operator", true],
     ["Administrator", true],
     ["Viewer", false],
-  ])("shows the actions column with Izmeni on every row to the right roles: %s %s", async (role, offered) => {
+  ])("shows the actions column with Izmeni on every row, and Deaktiviraj only to an administrator: %s %s", async (role, offered) => {
     start("/klijenti", { role });
 
     const table = await screen.findByRole("table");
@@ -129,12 +129,44 @@ describe("client list page", () => {
     expect(within(table).getAllByRole("columnheader")).toHaveLength(offered ? 5 : 4);
     expect(within(table).queryAllByRole("button").map((button) => [button.textContent, button.getAttribute("aria-label")])).toEqual(
       offered
-        ? [
-            ["Izmeni", "Izmeni podatke klijenta Metalac"],
-            ["Izmeni", "Izmeni podatke klijenta Šabac Trans"],
-          ]
+        ? ["Metalac", "Šabac Trans"].flatMap((name) => [
+            ["Izmeni", `Izmeni podatke klijenta ${name}`],
+            ...(role === "Administrator" ? [["Deaktiviraj", null]] : []),
+          ])
         : [],
     );
+  });
+
+  it.each(
+    (["wide", "narrow"] as const).flatMap((layout) => [
+      [layout, "Administrator", ["Izmeni", "Ponovo aktiviraj"]] as const,
+      [layout, "Operator", ["Izmeni"]] as const,
+      [layout, "Viewer", []] as const,
+    ]),
+  )("on a %s screen gives an inactive client the actions of a %s: %j, with Izmeni blocked and explained", async (layout, role, labels) => {
+    setScreen(layout);
+    const { server } = start("/klijenti", {
+      role,
+      clients: () => ({ status: 200, data: list([metalac, { ...sabacTrans, isActive: false }]) }),
+    });
+    const record = (await screen.findByText("Šabac Trans")).closest<HTMLElement>("tr, .record-card")!;
+
+    const buttons = within(record).queryAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual(labels);
+    if (role === "Viewer") {
+      return;
+    }
+    const edit = buttons[0];
+    expect(edit).toHaveAttribute("aria-disabled", "true");
+    expect(edit).toHaveAccessibleDescription("Neaktivan klijent se ne može menjati.");
+    await userEvent.click(edit);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(server.calls("get", "/clients/2")).toBe(0);
+    // The active client's edit is not blocked.
+    const activeEdit = screen.getByRole("button", { name: "Izmeni podatke klijenta Metalac" });
+    expect(activeEdit).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(activeEdit);
+    expect(screen.getByRole("dialog", { name: "Izmena podataka klijenta Metalac" })).toBeInTheDocument();
   });
 
   it.each([

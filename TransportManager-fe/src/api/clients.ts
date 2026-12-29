@@ -52,3 +52,31 @@ export async function updateClient(id: number, request: UpdateClientRequest): Pr
   });
   return response.data;
 }
+
+/**
+ * Deactivates a client, without a body or a version (the server checks the current state), and
+ * returns it inactive, with its new version.
+ */
+export async function deactivateClient(id: number): Promise<Client> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<Client>(`/clients/${id}/deactivate`, undefined, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}
+
+/**
+ * Reactivates a client, without a body or a version (the server checks the current state), and
+ * returns it active, with its new version.
+ */
+export async function reactivateClient(id: number): Promise<Client> {
+  const antiforgery = await api.get<AntiforgeryToken>("/auth/antiforgery");
+  const response = await api.post<Client>(`/clients/${id}/reactivate`, undefined, {
+    headers: {
+      "X-CSRF-TOKEN": antiforgery.data.requestToken,
+    },
+  });
+  return response.data;
+}

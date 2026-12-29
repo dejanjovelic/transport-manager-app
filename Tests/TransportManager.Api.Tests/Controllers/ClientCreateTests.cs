@@ -289,17 +289,22 @@ public sealed class ClientCreateTests
     }
 
     [Fact]
-    public async Task Inactive_client_still_holds_its_name_and_tax_number()
+    public async Task Inactive_client_still_holds_its_name_and_tax_number_and_the_message_says_it_is_inactive()
     {
         await using var factory = await CreateFactoryAsync();
         await SeedClientAsync(factory, "Metalac", "111", isActive: false);
         using var client = await SignInNewUserAsync(factory, UserRoles.Operator);
 
-        using var name = await ReadJsonAsync(await PostCreateAsync(client, "metalac", "222"));
-        using var taxNumber = await ReadJsonAsync(await PostCreateAsync(client, "Drugi", "1-1-1"));
-
-        Assert.Equal(NameTaken, name.RootElement.GetProperty("code").GetString());
-        Assert.Equal(TaxNumberTaken, taxNumber.RootElement.GetProperty("code").GetString());
+        await AssertApiErrorAsync(
+            await PostCreateAsync(client, "metalac", "222"),
+            HttpStatusCode.BadRequest,
+            NameTaken,
+            "Klijent Metalac već postoji. Neaktivan je. Obratite se administratoru da ga ponovo aktivira.");
+        await AssertApiErrorAsync(
+            await PostCreateAsync(client, "Drugi", "1-1-1"),
+            HttpStatusCode.BadRequest,
+            TaxNumberTaken,
+            "Klijent sa PIB-om 111 već postoji: Metalac. Neaktivan je. Obratite se administratoru da ga ponovo aktivira.");
         Assert.Single(await ClientsAsync(factory));
     }
 

@@ -236,9 +236,9 @@ public sealed class ClientService(
 
         try
         {
-            // Checks run in the order of docs/DESIGN.md: client exists, version, then the tax number
-            // and the name. The transaction holds the write lock, so nothing changes between these
-            // reads and the save.
+            // Checks run in the order of docs/DESIGN.md: client exists, version, client is active, then
+            // the tax number and the name. The transaction holds the write lock, so nothing changes
+            // between these reads and the save.
             var client = await clientRepository.FindForUpdateAsync(id, cancellationToken) ?? throw ClientNotFound();
 
             // The version the client sent is compared, never the one just loaded.
@@ -247,6 +247,14 @@ public sealed class ClientService(
                 throw new ConflictException(
                     "CLIENT_VERSION_CONFLICT",
                     "Klijent je u međuvremenu izmenjen. Učitajte ponovo i ponovite izmenu.");
+            }
+
+            // Before the unchanged-save check: an inactive client is read-only until reactivated.
+            if (!client.IsActive)
+            {
+                throw new BadRequestException(
+                    "CLIENT_INACTIVE",
+                    "Neaktivan klijent se ne može menjati. Da biste ga izmenili, ponovo ga aktivirajte.");
             }
 
             // Checked explicitly, not through EF Core change tracking (docs/DESIGN.md, "Unchanged
@@ -311,6 +319,107 @@ public sealed class ClientService(
         }
     }
 
+    public async Task<ClientDto> DeactivateClientAsync(
+        ClaimsPrincipal actor,
+        int id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+
+        var deactivated = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
+            "ClientDeactivationTransaction",
+            retryCancellationToken => ChangeIsActiveOnceAsync(
+                actorUserId, actorName, id, isActive: false, retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "Client {ClientId} deactivated by administrator {ActorUserId}", deactivated.Id, actorUserId);
+        return deactivated;
+    }
+
+    public async Task<ClientDto> ReactivateClientAsync(
+        ClaimsPrincipal actor,
+        int id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+
+        var (actorUserId, actorName) = ReadActor(actor);
+
+        var reactivated = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
+            unitOfWork,
+            "ClientReactivationTransaction",
+            retryCancellationToken => ChangeIsActiveOnceAsync(
+                actorUserId, actorName, id, isActive: true, retryCancellationToken),
+            cancellationToken);
+
+        logger.LogInformation(
+            "Client {ClientId} reactivated by administrator {ActorUserId}", reactivated.Id, actorUserId);
+        return reactivated;
+    }
+
+    /// <summary>Deactivates or reactivates the client; the two differ only in the state, the code, and the audit entry.</summary>
+    private async Task<ClientDto> ChangeIsActiveOnceAsync(
+        string actorUserId,
+        string actorName,
+        int id,
+        bool isActive,
+        CancellationToken cancellationToken)
+    {
+        // No transaction is open yet, so this only clears the change tracker: a retry reads fresh.
+        unitOfWork.DiscardFailedAttempt();
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // Checks run in the order of docs/DESIGN.md: client exists, then its state still allows
+            // the change. There is no version. The transaction holds the write lock, so of two
+            // requests at the same moment the second reads the first one's result.
+            var client = await clientRepository.FindForUpdateAsync(id, cancellationToken) ?? throw ClientNotFound();
+
+            if (client.IsActive == isActive)
+            {
+                throw isActive
+                    ? new BadRequestException("CLIENT_ALREADY_ACTIVE", "Klijent je već aktivan.")
+                    : new BadRequestException("CLIENT_ALREADY_INACTIVE", "Klijent je već neaktivan.");
+            }
+
+            client.IsActive = isActive;
+            client.Version++;
+
+            // The client is saved before the audit entry is added, so the order of the writes is
+            // fixed; both commit together or not at all.
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            auditEntryRepository.Add(new AuditEntry
+            {
+                OccurredAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                ActorType = AuditActorTypes.SignedInUser,
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                Operation = isActive ? AuditOperations.ClientReactivated : AuditOperations.ClientDeactivated,
+                EntityType = AuditEntityTypes.Client,
+                EntityId = client.Id.ToString(CultureInfo.InvariantCulture),
+                EntityKey = client.Name,
+                Changes = JsonSerializer.Serialize(new { IsActive = new { Old = !isActive, New = isActive } })
+            });
+            await unitOfWork.SaveAsync(cancellationToken);
+
+            // Built before commit: no database operation follows a successful commit.
+            var changed = mapper.Map<ClientDto>(client);
+            await unitOfWork.CommitAsync(cancellationToken);
+            return changed;
+        }
+        catch
+        {
+            unitOfWork.DiscardFailedAttempt();
+            throw;
+        }
+    }
+
     /// <summary>The client fields as they are stored.</summary>
     private sealed record ClientValues(string Name, string TaxNumber, string City);
 
@@ -329,7 +438,8 @@ public sealed class ClientService(
     /// <summary>
     /// The tax number comes first: when both are taken, also by two different clients, only its
     /// error is returned (docs/DESIGN.md, "Client and city pages"). The messages show the existing
-    /// client's data as it was stored. An edited client never conflicts with itself.
+    /// client's data as it was stored, and say so when that client is inactive. An edited client
+    /// never conflicts with itself.
     /// </summary>
     private async Task ThrowIfTakenAsync(
         string taxNumberKey,
@@ -342,15 +452,22 @@ public sealed class ClientService(
         {
             throw new BadRequestException(
                 "CLIENT_TAX_NUMBER_TAKEN",
-                $"Klijent sa PIB-om {taxNumberHolder.TaxNumber} već postoji: {taxNumberHolder.Name}.");
+                $"Klijent sa PIB-om {taxNumberHolder.TaxNumber} već postoji: {taxNumberHolder.Name}."
+                + InactiveHint(taxNumberHolder));
         }
 
         var nameHolder = await clientRepository.FindByNameKeyAsync(nameKey, cancellationToken);
         if (nameHolder is not null && nameHolder.Id != editedClientId)
         {
-            throw new BadRequestException("CLIENT_NAME_TAKEN", $"Klijent {nameHolder.Name} već postoji.");
+            throw new BadRequestException(
+                "CLIENT_NAME_TAKEN",
+                $"Klijent {nameHolder.Name} već postoji." + InactiveHint(nameHolder));
         }
     }
+
+    /// <summary>Continues a "taken" message when the existing client is inactive; empty for an active one.</summary>
+    private static string InactiveHint(Client holder) =>
+        holder.IsActive ? string.Empty : " Neaktivan je. Obratite se administratoru da ga ponovo aktivira.";
 
     private static bool IsComparisonKeyUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is SqliteException { SqliteErrorCode: 19 } sqliteException

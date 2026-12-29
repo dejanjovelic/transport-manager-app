@@ -12,7 +12,7 @@ namespace TransportManager.Api.Controllers;
 
 /// <summary>
 /// Reads use the fallback policy: any role with a normal session. Creating and editing a client
-/// require an operator or an administrator.
+/// require an operator or an administrator; deactivating and reactivating require an administrator.
 /// </summary>
 [ApiController]
 [Route("api/clients")]
@@ -77,4 +77,28 @@ public sealed class ClientsController(IClientService clientService) : Controller
         UpdateClientRequestDto request,
         CancellationToken cancellationToken) =>
         await clientService.UpdateClientAsync(User, id, request, cancellationToken);
+
+    [HttpPost("{id:int}/deactivate")]
+    [Authorize(Policy = AuthenticationPolicies.Administrator)]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<ClientDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<ClientDto>> DeactivateClient(int id, CancellationToken cancellationToken) =>
+        await clientService.DeactivateClientAsync(User, id, cancellationToken);
+
+    [HttpPost("{id:int}/reactivate")]
+    [Authorize(Policy = AuthenticationPolicies.Administrator)]
+    [ValidateAntiForgeryToken]
+    [ProducesResponseType<ClientDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorDto>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<ClientDto>> ReactivateClient(int id, CancellationToken cancellationToken) =>
+        await clientService.ReactivateClientAsync(User, id, cancellationToken);
 }
