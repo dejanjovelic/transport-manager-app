@@ -4,6 +4,8 @@ import { api } from "./api";
 export type ClientList = components["schemas"]["ClientListDto"];
 export type Client = components["schemas"]["ClientDto"];
 export type ClientListParams = NonNullable<paths["/api/clients"]["get"]["parameters"]["query"]>;
+export type ClientStatusFilter = components["schemas"]["ClientStatusFilter"];
+export type ClientSort = components["schemas"]["ClientSort"];
 export type CreateClientRequest = components["schemas"]["CreateClientRequestDto"];
 export type UpdateClientRequest = components["schemas"]["UpdateClientRequestDto"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenDto"];
@@ -14,7 +16,7 @@ export const clientQueryKeys = {
   list: ["clients", "list"] as const,
 };
 
-/** Reads one page (from 1) of the active clients, sorted by name. */
+/** Reads one page (from 1) of the client list with the given filter, search, and sort. */
 export async function getClients(params: ClientListParams): Promise<ClientList> {
   const response = await api.get<ClientList>("/clients", { params });
   return response.data;

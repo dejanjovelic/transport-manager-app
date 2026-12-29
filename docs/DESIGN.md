@@ -820,6 +820,7 @@ The context of the data-retention decision is described in [ADR-0003](adr/0003-a
 - Clients (`Klijenti`) and cities (`Gradovi`) each have their own page that works like the driver page. Every role with a normal session can open them. (Confirmed by the user on 2026-12-25.)
   - Their menu entries are in their own side-menu group `Šifarnici`, below the pages that people use every day.
   - Client list: columns `Naziv`, `Grad`, `PIB`, status, and actions; search by name, city, and tax number; status filter; sorting by name (the starting value) or city.
+    - Option texts on `/klijenti` (approved by the user on 2026-12-28, trips Slice 03): the status switch `Aktivni` / `Neaktivni` / `Svi`; the `Sortiranje` dropdown `Naziv`, `Grad`; the search placeholder `Naziv, grad ili PIB`.
   - City list: columns `Naziv`, `Poštanski broj`, `Država`, status, and actions; search by name and postal code; status and country filters; sorting by name (the starting value) or country.
   - The tax number is labelled `PIB` in the list, the form, and the messages, also for foreign tax numbers.
   - Row actions: an operator and an administrator see `Izmeni`; an administrator also sees `Deaktiviraj` or `Ponovo aktiviraj`, as a button in the row (it fits; see "Single row action as a button"). A viewer sees no buttons.

@@ -1,15 +1,16 @@
 using System.Security.Claims;
 using TransportManager.Api.Services.Dtos.Clients;
+using TransportManager.Api.Services.Models;
 
 namespace TransportManager.Api.Services.IServices;
 
 public interface IClientService
 {
     /// <summary>
-    /// Reads one page (from 1) of the active clients, sorted by name in the Serbian alphabet, with
-    /// the identifier as the tie-breaker.
+    /// Reads one page (from 1) of the clients that match the filter and the search, sorted in the
+    /// Serbian alphabet, with the name and then the identifier as the tie-breakers.
     /// </summary>
-    Task<ClientListDto> GetClientsAsync(int page, CancellationToken cancellationToken = default);
+    Task<ClientListDto> GetClientsAsync(ClientListQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>Reads one client, active or inactive; an unknown identifier is <c>CLIENT_NOT_FOUND</c>.</summary>
     Task<ClientDto> GetClientAsync(int id, CancellationToken cancellationToken = default);

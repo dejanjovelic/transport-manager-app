@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "../api/api";
 import type { Client, ClientList } from "../api/clients";
+import { filterBoxLine, filterBoxTitle, openFilterBox } from "../test/filterBox";
 import { renderApp } from "../test/renderApp";
-import { setScreen } from "../test/screenWidth";
+import { setScreen, type ScreenLayout } from "../test/screenWidth";
 import { defaultLifetime } from "../test/sessionFixtures";
 import { createSessionServer, reply, testUser, type Reply } from "../test/sessionTestServer";
 
@@ -70,7 +71,7 @@ describe("client list page", () => {
     ]);
     expect(screen.getByText(/^Prikazano/)).toHaveTextContent("Prikazano 2 od 2");
     const requests = server.adapter.mock.calls.filter(([config]) => config.url === "/clients");
-    expect(requests.map(([config]) => config.params)).toEqual([{ page: 1 }]);
+    expect(requests.map(([config]) => config.params)).toEqual([{ page: 1, status: "active", sort: "name" }]);
   });
 
   it("shows cards with the name as the heading and no table on a narrow screen", async () => {
@@ -84,6 +85,18 @@ describe("client list page", () => {
     expect(within(card).getAllByRole("definition").map((value) => value.textContent)).toEqual(["Gornji Milanovac", "100-123.456"]);
     expect(document.querySelectorAll(".record-card")).toHaveLength(2);
     expect(document.querySelector("table")).toBeNull();
+  });
+
+  it.each(["wide", "narrow"] as const)("mutes only an inactive client (%s screen)", async (layout) => {
+    setScreen(layout);
+    start("/klijenti", { clients: () => ({ status: 200, data: list([metalac, { ...sabacTrans, isActive: false }]) }) });
+
+    const record = async (name: string) => (await screen.findByText(name)).closest<HTMLElement>("tr, .record-card")!;
+    const className = layout === "wide" ? "users-table__row--inactive" : "client-card--inactive";
+    expect(within(await record("Metalac")).getByText("Aktivan")).toHaveClass("status-pill--active");
+    expect(await record("Metalac")).not.toHaveClass(className);
+    expect(within(await record("Šabac Trans")).getByText("Neaktivan")).toHaveClass("status-pill--inactive");
+    expect(await record("Šabac Trans")).toHaveClass(className);
   });
 
   it("shows no cards on a wide screen", async () => {
@@ -163,5 +176,187 @@ describe("client list page", () => {
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Lista klijenata trenutno nije dostupna."));
     expect(screen.queryByText("Učitavanje klijenata...")).not.toBeInTheDocument();
+  });
+});
+
+describe("client list filters", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  afterEach(() => {
+    // Ends any printing a failed print test left open, while the page is still mounted.
+    act(() => {
+      window.dispatchEvent(new Event("afterprint"));
+    });
+    api.defaults.adapter = originalAdapter;
+  });
+
+  /**
+   * Starts the list and waits for its first answer. Every read is recorded, and each answer names
+   * its request: `Klijent 1` for the first, and so on.
+   */
+  async function startRecording(layout: ScreenLayout = "wide") {
+    setScreen(layout);
+    const requests: Record<string, unknown>[] = [];
+    const { server } = start("/klijenti", {
+      clients: (config) => {
+        const params = { ...(config.params as Record<string, unknown>) };
+        requests.push(params);
+        return {
+          status: 200,
+          data: list([{ ...metalac, id: requests.length, name: `Klijent ${requests.length}` }], {
+            page: Number(params.page),
+            totalCount: 26,
+            totalPages: 2,
+          }),
+        };
+      },
+    });
+    expect(await screen.findByText("Klijent 1")).toBeInTheDocument();
+    return { server, requests, user: userEvent.setup() };
+  }
+
+  function statusButton(name: string) {
+    return within(screen.getByRole("group", { name: "Status" })).getByRole("button", { name });
+  }
+
+  function expectBox(title: string, line: string) {
+    expect(filterBoxTitle().textContent).toBe(title);
+    expect(filterBoxLine().textContent).toBe(line);
+  }
+
+  it("offers every control with its visible label and plain option texts", async () => {
+    const { requests } = await startRecording();
+
+    const labels = Array.from(document.querySelectorAll(".filter-bar .filter-bar__label")).map((label) => label.textContent);
+    expect(labels).toEqual(["Status", "Sortiranje", "Pretraga"]);
+    const status = screen.getByRole("group", { name: "Status" });
+    expect(within(status).getAllByRole("button").map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
+      ["Aktivni", "true"],
+      ["Neaktivni", "false"],
+      ["Svi", "false"],
+    ]);
+    const sort = screen.getByLabelText("Sortiranje");
+    expect(within(sort).getAllByRole("option").map((option) => option.textContent)).toEqual(["Naziv", "Grad"]);
+    expect(sort).toHaveValue("name");
+    expect(screen.getByLabelText("Pretraga")).toHaveValue("");
+    expect(screen.getByLabelText("Pretraga")).toHaveAttribute("placeholder", "Naziv, grad ili PIB");
+    expect(requests).toEqual([{ page: 1, status: "active", sort: "name" }]);
+  });
+
+  it.each(["wide", "narrow"] as const)(
+    "requests the list with each changed control and returns to the first page (%s screen)",
+    async (layout) => {
+      const { requests, user } = await startRecording(layout);
+      const last = () => requests.at(-1);
+      const nextPage = async () => {
+        await user.click(await screen.findByRole("button", { name: "Sledeća" }));
+        await waitFor(() => expect(last()).toMatchObject({ page: 2 }));
+      };
+      if (layout === "narrow") {
+        await openFilterBox(user);
+      }
+
+      await nextPage();
+      await user.click(statusButton("Svi"));
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "name" }));
+      expect(statusButton("Svi")).toHaveAttribute("aria-pressed", "true");
+
+      await nextPage();
+      await user.selectOptions(screen.getByLabelText("Sortiranje"), "Grad");
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "city" }));
+
+      // Typing alone sends nothing; the search applies on Pretraži, trimmed, from page 1.
+      await nextPage();
+      const countBeforeTyping = requests.length;
+      await user.type(screen.getByLabelText("Pretraga"), "  100-123  ");
+      expect(requests).toHaveLength(countBeforeTyping);
+      await user.click(screen.getByRole("button", { name: "Pretraži" }));
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "city", search: "100-123" }));
+
+      // Enter applies the search too; an emptied search is not sent.
+      await nextPage();
+      await user.clear(screen.getByLabelText("Pretraga"));
+      await user.type(screen.getByLabelText("Pretraga"), "bor{Enter}");
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "all", sort: "city", search: "bor" }));
+      await user.clear(screen.getByLabelText("Pretraga"));
+      await user.click(statusButton("Neaktivni"));
+      await waitFor(() => expect(last()).toEqual({ page: 1, status: "inactive", sort: "city" }));
+      expect(await screen.findByText(`Klijent ${requests.length}`)).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ["the status", () => userEvent.click(statusButton("Neaktivni")), { status: "inactive" }],
+    ["the sort", () => userEvent.selectOptions(screen.getByLabelText("Sortiranje"), "Grad"), { sort: "city" }],
+  ] as const)("applies typed but unsubmitted search text, trimmed, with a change of %s", async (_control, change, changed) => {
+    const { requests, user } = await startRecording();
+    await user.type(screen.getByLabelText("Pretraga"), " šab ");
+    expect(requests).toHaveLength(1);
+
+    await change();
+
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1]).toEqual({ page: 1, status: "active", sort: "name", ...changed, search: "šab" });
+    expect(screen.getByLabelText("Pretraga")).toHaveValue(" šab ");
+  });
+
+  it("sends no request when the already selected status button is clicked", async () => {
+    const { requests, user } = await startRecording();
+    await user.type(screen.getByLabelText("Pretraga"), "bor");
+
+    await user.click(statusButton("Aktivni"));
+    // The next real change is the next request, so a request from the click above would show between.
+    await user.click(statusButton("Svi"));
+
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ status: "all" }));
+    expect(requests).toEqual([
+      { page: 1, status: "active", sort: "name" },
+      { page: 1, status: "all", sort: "name", search: "bor" },
+    ]);
+  });
+
+  it("never shows the previous list under a newly selected status whose read fails", async () => {
+    const { server } = await startRecording();
+    server.on("get /clients", (config) => reply(config, { status: 500 }));
+
+    await userEvent.click(statusButton("Neaktivni"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lista klijenata trenutno nije dostupna.");
+    expect(statusButton("Neaktivni")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Klijent 1")).not.toBeInTheDocument();
+  });
+
+  it("starts with a closed filter box on a narrow screen and shows only applied filters in it, never the sort", async () => {
+    const { user } = await startRecording("narrow");
+
+    expectBox("Filteri", "Aktivni");
+    expect(filterBoxTitle()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("search")).not.toBeInTheDocument();
+
+    await openFilterBox(user);
+    await user.selectOptions(screen.getByLabelText("Sortiranje"), "Grad");
+    expectBox("Filteri", "Aktivni");
+    await user.type(screen.getByLabelText("Pretraga"), " petr ");
+    expectBox("Filteri", "Aktivni");
+    await user.click(screen.getByRole("button", { name: "Pretraži" }));
+    expectBox("Filteri (1)", "Aktivni · „petr“");
+    await user.click(statusButton("Neaktivni"));
+    expectBox("Filteri (2)", "Neaktivni · „petr“");
+
+    await user.click(filterBoxTitle());
+    expect(screen.queryByRole("search")).not.toBeInTheDocument();
+    expectBox("Filteri (2)", "Neaktivni · „petr“");
+  });
+
+  it("has no filter box on a wide screen or in print, where the filters are always visible", async () => {
+    await startRecording("wide");
+    expect(document.querySelector(".filter-box")).toBeNull();
+    expect(screen.getByRole("search")).toBeVisible();
+
+    setScreen("narrow");
+    expect(filterBoxTitle()).toBeVisible();
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(document.querySelector(".filter-box")).toBeNull();
+    expect(screen.getByRole("search")).toBeVisible();
   });
 });

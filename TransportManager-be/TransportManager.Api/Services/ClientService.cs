@@ -10,6 +10,7 @@ using TransportManager.Api.Infrastructure;
 using TransportManager.Api.Services.Dtos.Clients;
 using TransportManager.Api.Services.Exceptions;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Services.Validation;
 
 namespace TransportManager.Api.Services;
@@ -29,8 +30,10 @@ public sealed class ClientService(
     private static readonly StringComparer SerbianComparer =
         StringComparer.Create(CultureInfo.GetCultureInfo("sr-Latn-RS"), ignoreCase: false);
 
-    public async Task<ClientListDto> GetClientsAsync(int page, CancellationToken cancellationToken = default)
+    public async Task<ClientListDto> GetClientsAsync(ClientListQuery query, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(query);
+        var page = query.Page;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
 
         var clients = await sqliteBusyRetryPolicy.ExecuteOrThrowBusyAsync(
@@ -38,16 +41,47 @@ public sealed class ClientService(
             "ClientListRead",
             clientRepository.ListAllAsync,
             cancellationToken);
-        var matching = clients
-            .Where(client => client.IsActive)
-            .OrderBy(client => client.Name, SerbianComparer)
-            .ThenBy(client => client.Id)
+
+        // Names and cities are stored with each accented letter as one character, so the search text
+        // is converted the same way (docs/DESIGN.md, "Letters in one form").
+        var search = ListSearch.Prepare(query.Search is null ? null : UnicodeText.Compose(query.Search));
+        var matching = Sort(
+                clients
+                    .Where(client => query.Status switch
+                    {
+                        ClientStatusFilter.Active => client.IsActive,
+                        ClientStatusFilter.Inactive => !client.IsActive,
+                        _ => true
+                    })
+                    .Where(client => search is null || MatchesSearch(client, search)),
+                query.Sort)
             .ToList();
 
         var (pageClients, totalPages) = ListPaging.TakePage(matching, page);
         var items = mapper.Map<List<ClientDto>>(pageClients);
         return new ClientListDto(items, page, ListPaging.PageSize, matching.Count, totalPages);
     }
+
+    /// <summary>
+    /// Ascending in the chosen order, then by name and identifier, so clients with an equal sort
+    /// value keep their order across pages.
+    /// </summary>
+    private static IOrderedEnumerable<Client> Sort(IEnumerable<Client> clients, ClientSort sort)
+    {
+        var ordered = sort switch
+        {
+            ClientSort.City => clients
+                .OrderBy(client => client.City, SerbianComparer)
+                .ThenBy(client => client.Name, SerbianComparer),
+            _ => clients.OrderBy(client => client.Name, SerbianComparer)
+        };
+        return ordered.ThenBy(client => client.Id);
+    }
+
+    private static bool MatchesSearch(Client client, string upperSearch) =>
+        ListSearch.Contains(client.Name, upperSearch)
+        || ListSearch.Contains(client.City, upperSearch)
+        || ListSearch.Contains(client.TaxNumber, upperSearch);
 
     public async Task<ClientDto> GetClientAsync(int id, CancellationToken cancellationToken = default)
     {

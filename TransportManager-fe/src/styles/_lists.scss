@@ -982,8 +982,10 @@
 }
 
 // An inactive driver's card mutes the name and the vehicle, as an inactive vehicle's card does;
-// the phone number is muted on every card already. The `Neaktivan` pill keeps its look.
-.driver-card--inactive {
+// the phone number is muted on every card already. An inactive client's card mutes the name, the
+// city, and the tax number. The `Neaktivan` pill keeps its look.
+.driver-card--inactive,
+.client-card--inactive {
   .record-card__heading,
   .record-facts dt,
   .record-facts dd {

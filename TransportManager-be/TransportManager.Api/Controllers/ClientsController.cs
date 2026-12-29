@@ -1,9 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TransportManager.Api.Controllers.ModelBinding;
 using TransportManager.Api.Services.Dtos.Authentication;
 using TransportManager.Api.Services.Dtos.Clients;
 using TransportManager.Api.Services.IServices;
+using TransportManager.Api.Services.Models;
 using TransportManager.Api.Startup;
 
 namespace TransportManager.Api.Controllers;
@@ -25,8 +27,11 @@ public sealed class ClientsController(IClientService clientService) : Controller
     public async Task<ActionResult<ClientListDto>> GetClients(
         [FromQuery, Range(1, int.MaxValue, ErrorMessage = "Broj stranice mora biti najmanje 1.")]
         int page = 1,
+        [ModelBinder(typeof(EnumNameModelBinder))] ClientStatusFilter status = ClientStatusFilter.Active,
+        [FromQuery] string? search = null,
+        [ModelBinder(typeof(EnumNameModelBinder))] ClientSort sort = ClientSort.Name,
         CancellationToken cancellationToken = default) =>
-        await clientService.GetClientsAsync(page, cancellationToken);
+        await clientService.GetClientsAsync(new ClientListQuery(page, status, search, sort), cancellationToken);
 
     // Only whole numbers match, so any other identifier is an unknown /api path (an empty 404).
     [HttpGet("{id:int}")]

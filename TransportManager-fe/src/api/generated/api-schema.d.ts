@@ -451,6 +451,9 @@ export interface paths {
             parameters: {
                 query?: {
                     page?: number | string;
+                    status?: components["schemas"]["ClientStatusFilter"];
+                    search?: string;
+                    sort?: components["schemas"]["ClientSort"];
                 };
                 header?: never;
                 path?: never;
@@ -3024,6 +3027,10 @@ export interface components {
             /** Format: int32 */
             totalPages: number | string;
         };
+        /** @enum {unknown} */
+        ClientSort: "name" | "city";
+        /** @enum {unknown} */
+        ClientStatusFilter: "active" | "inactive" | "all";
         CreateClientRequestDto: {
             name: string;
             taxNumber: string;
