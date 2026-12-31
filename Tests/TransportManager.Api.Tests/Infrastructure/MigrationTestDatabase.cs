@@ -22,6 +22,7 @@ internal static class MigrationTestDatabase
     public const string PlateKeyMigration = "20261214164055_AddVehiclePlateKey";
     public const string CurrentDriverMigration = "20261216092816_AddVehicleCurrentDriver";
     public const string ClientsMigration = "20261226075628_AddClients";
+    public const string CitiesMigration = "20261229205618_AddCities";
     public const string MarkerRoleName = "PreMigrationMarker";
 
     /// <summary>
@@ -125,6 +126,25 @@ internal static class MigrationTestDatabase
 
     public static async Task<List<string>> VehicleStatusCodesAsync(string databasePath) =>
         (await VehicleStatusesAsync(databasePath)).Select(status => status.Split('|')[1]).ToList();
+
+    public static Task InsertCountryAsync(string databasePath, int id, string code, string name) =>
+        ExecuteAsync(databasePath, $"INSERT INTO Countries (Id, Code, Name) VALUES ({id}, '{code}', '{name}');");
+
+    /// <summary>Every country as <c>Id|Code|Name</c>, sorted by code.</summary>
+    public static async Task<List<string>> CountriesAsync(string databasePath)
+    {
+        await using var connection = await OpenAsync(databasePath);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id || '|' || Code || '|' || Name FROM Countries ORDER BY Code;";
+        await using var reader = await command.ExecuteReaderAsync();
+        var countries = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            countries.Add(reader.GetString(0));
+        }
+
+        return countries;
+    }
 
     public static Task<long> TableCountAsync(string databasePath, string table) =>
         ScalarAsync(databasePath, $"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}';");

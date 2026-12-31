@@ -17,11 +17,14 @@ const unknownOutcome = {
     "Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje vozača u listi pre ponovnog pokušaja.",
   client:
     "Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje klijenta u listi pre ponovnog pokušaja.",
+  city:
+    "Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje grada u listi pre ponovnog pokušaja.",
 };
 const rememberedHint = {
   vehicle: "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje vozila u listi.",
   driver: "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje vozača u listi.",
   client: "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje klijenta u listi.",
+  city: "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje grada u listi.",
 };
 const rememberedCodes = [
   "VEHICLE_PLATE_TAKEN",
@@ -36,6 +39,7 @@ const rememberedCodes = [
   "CLIENT_ALREADY_ACTIVE",
   "CLIENT_NAME_TAKEN",
   "CLIENT_TAX_NUMBER_TAKEN",
+  "CITY_TAKEN",
 ];
 
 function failure(status: number, data: unknown = "") {
@@ -65,7 +69,7 @@ function setup(record: VehicleDriverRecord) {
 }
 
 describe("useVehicleDriverWriteOutcome", () => {
-  it.each<VehicleDriverRecord>(["vehicle", "driver", "client"])(
+  it.each<VehicleDriverRecord>(["vehicle", "driver", "client", "city"])(
     "shows the %s unknown-outcome text and marks only the given queries stale",
     (record) => {
       const { result, queryClient } = setup(record);
@@ -92,7 +96,7 @@ describe("useVehicleDriverWriteOutcome", () => {
     expect(queryClient.getQueryState(["drivers", "list", { page: 1 }])?.isInvalidated).toBe(false);
   });
 
-  it.each(rememberedCodes.flatMap((code) => (["vehicle", "driver", "client"] as const).map((record) => [code, record] as const)))(
+  it.each(rememberedCodes.flatMap((code) => (["vehicle", "driver", "client", "city"] as const).map((record) => [code, record] as const)))(
     "adds the remembered-outcome hint to %s after an unknown outcome (%s wording)",
     (code, record) => {
       const { result } = setup(record);

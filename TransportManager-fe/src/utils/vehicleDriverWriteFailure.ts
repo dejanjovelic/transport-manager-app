@@ -1,5 +1,5 @@
-/** The record a vehicle, driver, or client dialog writes; it chooses the wording of the messages. */
-export type VehicleDriverRecord = "vehicle" | "driver" | "client";
+/** The record a vehicle, driver, client, or city dialog writes; it chooses the wording of the messages. */
+export type VehicleDriverRecord = "vehicle" | "driver" | "client" | "city";
 
 /** The unknown-outcome text of each record (docs/DESIGN.md, "Vehicle and driver planning decisions"). */
 export const vehicleDriverUnknownOutcomeMessages: Record<VehicleDriverRecord, string> = {
@@ -9,6 +9,8 @@ export const vehicleDriverUnknownOutcomeMessages: Record<VehicleDriverRecord, st
     "Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje vozača u listi pre ponovnog pokušaja.",
   client:
     "Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje klijenta u listi pre ponovnog pokušaja.",
+  city:
+    "Veza sa serverom je prekinuta. Nije poznato da li je izmena sačuvana. Proverite stanje grada u listi pre ponovnog pokušaja.",
 };
 
 /** Added to a rejection that an earlier attempt with an unknown outcome may have caused. */
@@ -16,6 +18,7 @@ export const vehicleDriverRememberedOutcomeHints: Record<VehicleDriverRecord, st
   vehicle: "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje vozila u listi.",
   driver: "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje vozača u listi.",
   client: "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje klijenta u listi.",
+  city: "Moguće je da je prethodni pokušaj ipak sačuvan. Proverite stanje grada u listi.",
 };
 
 /** Rejections that a repeated save gets when an earlier attempt with an unknown outcome was saved. */
@@ -32,6 +35,7 @@ const rememberedOutcomeCodes = new Set([
   "CLIENT_ALREADY_ACTIVE",
   "CLIENT_NAME_TAKEN",
   "CLIENT_TAX_NUMBER_TAKEN",
+  "CITY_TAKEN",
 ]);
 
 /**

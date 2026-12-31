@@ -17,6 +17,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<Client> Clients => Set<Client>();
 
+    public DbSet<Country> Countries => Set<Country>();
+
+    public DbSet<City> Cities => Set<City>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -101,6 +105,31 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             client.HasIndex(entity => entity.NameKey).IsUnique();
             client.HasIndex(entity => entity.TaxNumberKey).IsUnique();
             client.Property(entity => entity.Version).IsConcurrencyToken();
+        });
+
+        builder.Entity<Country>(country =>
+        {
+            country.Property(entity => entity.Name).HasMaxLength(100);
+            country.Property(entity => entity.Code).HasMaxLength(2);
+            country.HasIndex(entity => entity.Code).IsUnique();
+        });
+
+        // SQLite does not enforce the lengths; the API enforces the field limits.
+        builder.Entity<City>(city =>
+        {
+            city.Property(entity => entity.Name).HasMaxLength(100);
+            city.Property(entity => entity.NameKey).HasMaxLength(100);
+            city.Property(entity => entity.PostalCode).HasMaxLength(12);
+            city.Property(entity => entity.PostalCodeKey).HasMaxLength(12);
+            // A country that a city uses cannot be deleted.
+            city.HasOne(entity => entity.Country)
+                .WithMany()
+                .HasForeignKey(entity => entity.CountryId)
+                .OnDelete(DeleteBehavior.Restrict);
+            // Only a city that repeats all three is refused. Catches two saves of one city that race
+            // past the service's check.
+            city.HasIndex(entity => new { entity.CountryId, entity.PostalCodeKey, entity.NameKey }).IsUnique();
+            city.Property(entity => entity.Version).IsConcurrencyToken();
         });
     }
 }

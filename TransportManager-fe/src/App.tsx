@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { DialogLayerProvider } from "./components/DialogLayer";
 import { TemporaryPasswordProvider } from "./context/TemporaryPasswordContext";
 import { AppLayout } from "./layouts/AppLayout";
+import { CitiesPage } from "./pages/CitiesPage";
 import { ClientsPage } from "./pages/ClientsPage";
 import { DriversPage } from "./pages/DriversPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -27,6 +28,7 @@ export function App() {
               <Route path="/vozaci" element={<DriversPage />} />
               <Route path="/vozila" element={<VehiclesPage />} />
               <Route path="/klijenti" element={<ClientsPage />} />
+              <Route path="/gradovi" element={<CitiesPage />} />
               <Route element={<AdministratorRoute />}>
                 <Route path="/korisnici" element={<UsersPage />} />
               </Route>

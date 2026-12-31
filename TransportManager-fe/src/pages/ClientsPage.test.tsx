@@ -49,7 +49,7 @@ describe("client list page", () => {
 
     expect(await screen.findByRole("heading", { name: "Klijenti", level: 1 })).toBeInTheDocument();
     expect(await screen.findByRole("cell", { name: "Metalac" })).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "Šifarnici" })).getByRole("link")).toHaveAttribute("aria-current", "page");
+    expect(within(screen.getByRole("list", { name: "Šifarnici" })).getByRole("link", { name: "Klijenti" })).toHaveAttribute("aria-current", "page");
   });
 
   it("sends an anonymous visitor to sign-in without reading clients", async () => {

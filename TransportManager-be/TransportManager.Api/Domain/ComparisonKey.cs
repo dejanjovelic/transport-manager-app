@@ -25,4 +25,11 @@ public static class ComparisonKey
     public static string ForTaxNumber(string taxNumber) =>
         string.Concat(taxNumber.Where(character => !char.IsWhiteSpace(character) && character is not ('-' or '.' or '/')))
             .ToUpper(SerbianLatin);
+
+    /// <summary>
+    /// A postal code without whitespace and hyphens, in upper case: <c>110 00</c> becomes <c>11000</c>.
+    /// </summary>
+    public static string ForPostalCode(string postalCode) =>
+        string.Concat(postalCode.Where(character => !char.IsWhiteSpace(character) && character is not '-'))
+            .ToUpper(SerbianLatin);
 }

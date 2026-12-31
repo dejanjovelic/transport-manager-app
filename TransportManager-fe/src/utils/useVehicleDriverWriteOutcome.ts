@@ -8,7 +8,7 @@ import {
 import { classifyWriteFailure, type WriteFailure } from "./writeFailure";
 
 export interface VehicleDriverWriteOutcomeOptions {
-  /** Chooses the vehicle, driver, or client wording. */
+  /** Chooses the vehicle, driver, client, or city wording. */
   record: VehicleDriverRecord;
   /** Queries whose data an unknown outcome may have made stale. */
   staleQueryKeys: QueryKey[];
@@ -21,8 +21,8 @@ export interface HandledVehicleDriverWriteFailure {
 }
 
 /**
- * The shared failure handling of the vehicle, driver, and client dialogs and side panels. It remembers an
- * unknown outcome until a save from the dialog succeeds; the dialog unmounts on close, which
+ * The shared failure handling of the vehicle, driver, client, and city dialogs and side panels. It
+ * remembers an unknown outcome until a save from the dialog succeeds; the dialog unmounts on close, which
  * forgets it too. Nothing is ever resent automatically.
  */
 export function useVehicleDriverWriteOutcome({ record, staleQueryKeys }: VehicleDriverWriteOutcomeOptions) {

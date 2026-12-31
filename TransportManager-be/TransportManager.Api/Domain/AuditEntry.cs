@@ -84,6 +84,8 @@ public static class AuditOperations
     public const string ClientDeactivated = "ClientDeactivated";
 
     public const string ClientReactivated = "ClientReactivated";
+
+    public const string CityCreated = "CityCreated";
 }
 
 public static class AuditEntityTypes
@@ -95,4 +97,6 @@ public static class AuditEntityTypes
     public const string Vehicle = "Vehicle";
 
     public const string Client = "Client";
+
+    public const string City = "City";
 }

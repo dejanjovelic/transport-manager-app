@@ -183,6 +183,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IVehicleService, VehicleService>();
         services.AddScoped<IClientRepository, ClientRepository>();
         services.AddScoped<IClientService, ClientService>();
+        services.AddScoped<ICountryRepository, CountryRepository>();
+        services.AddScoped<ICountryService, CountryService>();
+        services.AddScoped<ICityRepository, CityRepository>();
+        services.AddScoped<ICityService, CityService>();
         // The license key comes from configuration (user secrets in development, server
         // configuration outside the publish files in production), never from Git. Without a key
         // AutoMapper still maps and only logs a license warning.

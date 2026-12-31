@@ -35,6 +35,24 @@ public sealed class StartupProductionSeedTests
     }
 
     [Fact]
+    public async Task Starting_twice_leaves_exactly_the_47_countries_and_an_existing_one_unchanged()
+    {
+        using var factory = new AuthenticationWebApplicationFactory();
+        await MigrationTestDatabase.CreateAtCurrentSchemaAsync(factory.DatabasePath);
+        await MigrationTestDatabase.InsertCountryAsync(factory.DatabasePath, 420, "RS", "Republika Srbija");
+        _ = factory.Server;
+        var afterFirstStart = await MigrationTestDatabase.CountriesAsync(factory.DatabasePath);
+
+        // A second host with the same configuration starts on the same database file.
+        using var secondStart = factory.WithWebHostBuilder(_ => { });
+        _ = secondStart.Server;
+
+        Assert.Equal(47, afterFirstStart.Count);
+        Assert.Contains("420|RS|Republika Srbija", afterFirstStart);
+        Assert.Equal(afterFirstStart, await MigrationTestDatabase.CountriesAsync(factory.DatabasePath));
+    }
+
+    [Fact]
     public async Task Normal_start_keeps_an_existing_administrator_role_with_a_random_id()
     {
         using var factory = new AuthenticationWebApplicationFactory();
